@@ -15,6 +15,7 @@ Ship the first version of the Fleet CLI as a globally installable npm package th
 - Implement configuration discovery that prefers a local `.fleet.yml` and falls back to `$HOME/.config/fleet/fleet.yml`, with clear errors if neither exists.
 - Support manifests that list boats with required metadata, per-boat target directories, optional descriptions, default branches, and include files for layering context-specific manifests (e.g., personal vs. work fleets).
 - Provide `fleet checkout`, `fleet status`, and `fleet update` commands that operate on all boats, handling missing clones and dirty working trees gracefully.
+- Add an `init` command that scaffolds a commented `.fleet.yml` manifest stub in the current directory without overwriting existing manifests.
 
 # Non-Goals
 - Adding advanced git automation beyond checkout, status, and rebase-based update flows.
@@ -28,6 +29,7 @@ Ship the first version of the Fleet CLI as a globally installable npm package th
 - `fleet checkout` clones all missing boats into their configured target directories without touching existing clones.
 - `fleet status` emits one-line summaries showing branch, clean/dirty state, and flags unstaged changes or missing repositories at each boat’s target path.
 - `fleet update` rebases clean boats onto their remote branch from each target path, aborting and warning when conflicts occur, and skipping dirty or missing boats with warnings.
+- `fleet init` creates a commented `.fleet.yml` stub in the current working directory, guiding users on includes and boat metadata without overwriting existing manifests.
 - `openspec validate add-fleet-cli --strict` passes.
 
 # Rollout & Monitoring

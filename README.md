@@ -10,6 +10,12 @@ npm install -g @oceantales/fleet
 
 1. Create a manifest in your workspace:
 
+   ```bash
+   fleet init
+   ```
+
+   Edit the generated `.fleet.yml` stub or replace it with your own manifest:
+
    ```yaml
    # .fleet.yml
    boats:
@@ -46,6 +52,7 @@ By default Fleet looks for `.fleet.yml` in the current directory. If not found, 
 
 ## Commands
 
+- `fleet init` — scaffolds a commented `.fleet.yml` manifest in the current directory.
 - `fleet checkout` — clones all boats that are not yet present at their configured targets.
 - `fleet status` — prints the branch and clean/dirty indicators for each boat (staged/unstaged counts).
 - `fleet update` — fetches and rebases clean boats onto their remote branch, skipping dirty or missing repositories with warnings.

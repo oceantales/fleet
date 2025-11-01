@@ -3,9 +3,10 @@ import { loadFleetConfig, FleetConfigError } from './lib/config.js';
 import { checkoutBoats } from './commands/checkout.js';
 import { reportStatus } from './commands/status.js';
 import { updateBoats } from './commands/update.js';
+import { initFleetManifest } from './commands/init.js';
 
 function printUsage() {
-  console.log(`Fleet CLI\n\nUsage:\n  fleet <command>\n\nCommands:\n  checkout        Clone all missing boats to their target paths\n  status          Show branch and git status per boat\n  update          Rebase clean boats onto their origin branch\n`);
+  console.log(`Fleet CLI\n\nUsage:\n  fleet <command>\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  checkout        Clone all missing boats to their target paths\n  status          Show branch and git status per boat\n  update          Rebase clean boats onto their origin branch\n`);
 }
 
 async function main() {
@@ -14,6 +15,11 @@ async function main() {
 
   if (!command || command === 'help' || command === '--help' || command === '-h') {
     printUsage();
+    return;
+  }
+
+  if (command === 'init') {
+    await initFleetManifest({ cwd: process.cwd() });
     return;
   }
 

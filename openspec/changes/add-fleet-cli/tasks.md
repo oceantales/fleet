@@ -19,6 +19,10 @@
   - Acceptance:
     - Verifies clean working tree before rebasing onto remote branch from the boat’s target.
     - Aborts on conflicts, warning the user, and skips dirty or missing boats with warnings while continuing processing.
+- [x] `fleet init`
+  - Acceptance:
+    - Creates a commented `.fleet.yml` stub in the current directory without overwriting existing files.
+    - Stub documents includes, boat metadata (name, remote, target), default branch guidance, and description notes.
 - [x] Documentation & release prep
   - Acceptance:
     - README quickstart covers installation, config format, and command usage.

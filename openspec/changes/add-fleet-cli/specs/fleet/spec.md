@@ -114,3 +114,16 @@ The `fleet update` command MUST iterate over each checked-out boat at its `targe
 - **GIVEN** `/repos/ocean-app` encounters conflicts while rebasing onto `origin/main`
 - **WHEN** `fleet update` runs
 - **THEN** Fleet aborts the rebase and informs the user to resolve conflicts manually
+
+### Requirement: Init Command
+The `fleet init` command MUST create a commented `.fleet.yml` manifest stub in the current working directory when no manifest exists. The stub MUST include guidance comments for `includes`, `boats`, `name`, `remote`, `target`, and optional fields. The command MUST refuse to overwrite an existing manifest and instead print a warning.
+
+#### Scenario: Scaffold new manifest
+- **GIVEN** the working directory has no `.fleet.yml`
+- **WHEN** `fleet init` runs
+- **THEN** Fleet writes `.fleet.yml` with a commented template that documents includes, boats, origin remote, target directory, and optional branch/description
+
+#### Scenario: Do not overwrite existing manifest
+- **GIVEN** the working directory already contains `.fleet.yml`
+- **WHEN** `fleet init` runs
+- **THEN** Fleet leaves the file untouched and prints a warning that initialization was skipped
