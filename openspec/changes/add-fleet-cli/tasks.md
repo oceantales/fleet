@@ -1,0 +1,29 @@
+## 1. Implementation Plan
+- [ ] Package scaffold
+  - Acceptance:
+    - `package.json` defines name `@oceantales/fleet`, version placeholder, `bin.fleet` entry, and minimal dependencies.
+    - CLI entry point script resolves configuration and accepts subcommands.
+- [ ] Configuration loading & validation
+  - Acceptance:
+    - Loader checks cwd `.fleet.yml`, then `$HOME/.config/fleet/fleet.yml`.
+    - Manifest parser enforces `boats` schema, default branch, include resolution, and duplicate detection with descriptive errors.
+- [ ] `fleet checkout`
+  - Acceptance:
+    - Iterates boats, clones missing repos into `<boat.name>` directories.
+    - Skips existing directories with informative output.
+- [ ] `fleet status`
+  - Acceptance:
+    - Reports branch + clean/dirty summary per boat in single-line format.
+    - Flags missing clones distinctly.
+- [ ] `fleet update`
+  - Acceptance:
+    - Verifies clean working tree before rebasing onto remote branch.
+    - Skips dirty or missing boats with warnings and continues processing.
+- [ ] Documentation & release prep
+  - Acceptance:
+    - README quickstart covers installation, config format, and command usage.
+    - Publish checklist prepared for `npm publish` including versioning and changelog snippet.
+- [ ] Validation
+  - Acceptance:
+    - Automated tests (unit/integration) cover config parsing and command behaviors.
+    - `openspec validate add-fleet-cli --strict` passes.
