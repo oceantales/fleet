@@ -13,7 +13,7 @@ Ship the first version of the Fleet CLI as a globally installable npm package th
 # Goals
 - Deliver an npm package `@oceantales/fleet` that provides a `fleet` command when installed globally.
 - Implement configuration discovery that prefers a local `.fleet.yml` and falls back to `$HOME/.config/fleet/fleet.yml`, with clear errors if neither exists.
-- Support manifests that list boats with required metadata, optional descriptions, default branches, and include files for layering context-specific manifests (e.g., personal vs. work fleets).
+- Support manifests that list boats with required metadata, per-boat target directories, optional descriptions, default branches, and include files for layering context-specific manifests (e.g., personal vs. work fleets).
 - Provide `fleet checkout`, `fleet status`, and `fleet update` commands that operate on all boats, handling missing clones and dirty working trees gracefully.
 
 # Non-Goals
@@ -24,10 +24,10 @@ Ship the first version of the Fleet CLI as a globally installable npm package th
 # Acceptance Criteria
 - Installing `npm i -g @oceantales/fleet` exposes a runnable `fleet` executable on the PATH.
 - Running any Fleet command loads configuration from the local manifest when present, otherwise from `$HOME/.config/fleet/fleet.yml`, and exits with a descriptive error if both are missing.
-- Fleet validates manifests: boats require name + remote, branch defaults to `main`, duplicate boat names across includes fail with actionable messaging, and includes enable separate context files without re-declaring boats twice.
-- `fleet checkout` clones all missing boats into directories named after each boat without touching existing clones.
-- `fleet status` emits one-line summaries showing branch, clean/dirty state, and flags unstaged changes or missing repositories.
-- `fleet update` rebases clean boats onto their remote branch, skipping dirty or missing boats with warnings.
+- Fleet validates manifests: boats require name, remote, and target; branch defaults to `main`; duplicate boat names across includes fail with actionable messaging; and includes enable separate context files without re-declaring boats twice.
+- `fleet checkout` clones all missing boats into their configured target directories without touching existing clones.
+- `fleet status` emits one-line summaries showing branch, clean/dirty state, and flags unstaged changes or missing repositories at each boat’s target path.
+- `fleet update` rebases clean boats onto their remote branch from each target path, aborting and warning when conflicts occur, and skipping dirty or missing boats with warnings.
 - `openspec validate add-fleet-cli --strict` passes.
 
 # Rollout & Monitoring

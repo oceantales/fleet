@@ -27,7 +27,7 @@ The CLI MUST resolve the active fleet configuration by searching the current wor
 - **THEN** the CLI exits with a non-zero code and explains that no Fleet config could be located
 
 ### Requirement: Fleet Manifest Schema
-The Fleet manifest MUST define boats (the Fleet term for individual git repositories) under a top-level `boats` array. Each boat MUST provide a unique `name` and a `remote` git URL. Boats MAY provide `description` text and MAY specify a `branch` name, which defaults to `main` when omitted.
+The Fleet manifest MUST define boats (the Fleet term for individual git repositories) under a top-level `boats` array. Each boat MUST provide a unique `name`, a `remote` git URL, and a `target` directory where the repository will live on disk. Boats MAY provide `description` text and MAY specify a `branch` name, which defaults to `main` when omitted.
 
 #### Scenario: Default branch when omitted
 - **GIVEN** a boat entry provides `name` and `remote`
@@ -36,12 +36,17 @@ The Fleet manifest MUST define boats (the Fleet term for individual git reposito
 - **THEN** the boat uses the branch `main`
 
 #### Scenario: Reject invalid entries
-- **GIVEN** a boat entry is missing `name` or `remote`
+- **GIVEN** a boat entry is missing `name`, `remote`, or `target`
 - **WHEN** Fleet loads the configuration
 - **THEN** the CLI rejects the manifest with a validation error describing the missing fields
 
+#### Scenario: Resolve relative target paths
+- **GIVEN** a manifest defines a boat with `target: repos/ocean-app`
+- **WHEN** Fleet loads the configuration from `/work/fleet.yml`
+- **THEN** the boat target resolves to `/work/repos/ocean-app`
+
 ### Requirement: Fleet Manifest Includes
-A manifest MAY declare other manifests under a top-level `includes` array. Each include MUST be a path to another YAML file. Paths MUST resolve relative to the including file unless they are absolute. Included manifests MUST be merged depth-first so that boats defined in later files extend the fleet. Name collisions MUST be rejected with a helpful error. Includes SHOULD support layering context-specific fleets (for example, a personal manifest that includes a work manifest shared by a team).
+A manifest MAY declare other manifests under a top-level `includes` array. Each include MUST be a path to another YAML file. Paths MUST resolve relative to the including file unless they are absolute. Included manifests MUST be merged depth-first so that boats defined in later files extend the fleet. Name collisions MUST be rejected with a helpful error. Includes SHOULD support layering context-specific fleets (for example, a personal manifest that includes a work manifest shared by a team). When a local `.fleet.yml` is present, Fleet MUST NOT automatically load the home manifest unless explicitly included.
 
 #### Scenario: Merge included manifests
 - **GIVEN** `~/.config/fleet/fleet.yml` includes `~/work/team/fleet.yml`
@@ -54,52 +59,58 @@ A manifest MAY declare other manifests under a top-level `includes` array. Each 
 - **WHEN** Fleet loads the configuration
 - **THEN** Fleet raises an error indicating the duplicate name and the include that introduced it
 
+#### Scenario: Local manifest does not inherit home manifest implicitly
+- **GIVEN** the working directory contains `.fleet.yml`
+- **AND** `$HOME/.config/fleet/fleet.yml` defines additional boats but is not listed in `includes`
+- **WHEN** Fleet loads the configuration
+- **THEN** only boats from the local manifest (and its explicit includes) are present
+
 ### Requirement: Checkout Command
-The `fleet checkout` command MUST clone every configured boat whose repository directory does not yet exist beneath the target workspace. The default workspace MUST be the current working directory, and the directory name MUST match the boat `name`. Existing clones MUST be left untouched.
+The `fleet checkout` command MUST clone every configured boat whose repository directory does not yet exist at the boat’s `target` path. Clone operations MUST honor absolute targets and resolve relative targets against the manifest that defined the boat. Existing clones MUST be left untouched.
 
 #### Scenario: Clone missing boats
-- **GIVEN** a boat named `ocean-app` with remote `git@github.com:oceantales/ocean-app.git`
-- **AND** no folder `./ocean-app` exists
+- **GIVEN** a boat named `ocean-app` with remote `git@github.com:oceantales/ocean-app.git` and target `/repos/ocean-app`
+- **AND** no folder `/repos/ocean-app` exists
 - **WHEN** `fleet checkout` runs
-- **THEN** Fleet executes `git clone git@github.com:oceantales/ocean-app.git ocean-app`
+- **THEN** Fleet executes `git clone git@github.com:oceantales/ocean-app.git /repos/ocean-app`
 
 #### Scenario: Skip existing boats
-- **GIVEN** a boat named `ocean-app` already cloned at `./ocean-app`
+- **GIVEN** a boat named `ocean-app` already cloned at its target path
 - **WHEN** `fleet checkout` runs
 - **THEN** Fleet skips cloning and notes that the boat already exists
 
 ### Requirement: Status Command
-The `fleet status` command MUST summarize each boat on a single line containing the boat name, the checked-out branch, and the condensed git status (clean/dirty with counts of staged and unstaged changes). Repositories that are missing MUST be flagged distinctly.
+The `fleet status` command MUST summarize each boat on a single line containing the boat name, the checked-out branch, and the condensed git status (clean/dirty with counts of staged and unstaged changes) by inspecting the boat’s `target` directory. Repositories that are missing at their target MUST be flagged distinctly.
 
 #### Scenario: Report clean repository
-- **GIVEN** `./ocean-app` is on branch `main` with no local changes
+- **GIVEN** `/repos/ocean-app` is on branch `main` with no local changes
 - **WHEN** `fleet status` runs
 - **THEN** the output line for `ocean-app` notes `main` and indicates the boat is clean
 
-#### Scenario: Highlight dirty repository
-- **GIVEN** `./ocean-app` has unstaged changes on branch `feature/x`
+- **GIVEN** `/repos/ocean-app` has unstaged changes on branch `feature/x`
 - **WHEN** `fleet status` runs
 - **THEN** the output line includes `feature/x` and indicates there are unstaged changes
 
-#### Scenario: Identify missing repository
-- **GIVEN** a boat `ocean-app` is listed in the manifest but `./ocean-app` does not exist
+- **GIVEN** a boat `ocean-app` is listed in the manifest but `/repos/ocean-app` does not exist
 - **WHEN** `fleet status` runs
 - **THEN** the output line flags the boat as missing or unchecked out
 
 ### Requirement: Update Command
-The `fleet update` command MUST iterate over each checked-out boat, ensure the working tree is clean, and rebase the configured branch onto its remote counterpart. Boats with local changes MUST be skipped and surfaced with a warning in the summary. Missing boats MUST be reported without attempting to clone.
+The `fleet update` command MUST iterate over each checked-out boat at its `target` directory, ensure the working tree is clean, and rebase the configured branch onto its remote counterpart. Boats with local changes MUST be skipped and surfaced with a warning in the summary. Missing boats MUST be reported without attempting to clone. When the rebase cannot proceed cleanly, Fleet MUST abort the rebase and instruct the user to resolve conflicts.
 
-#### Scenario: Rebase clean repository
-- **GIVEN** `./ocean-app` is on branch `main` with no local changes
+- **GIVEN** `/repos/ocean-app` is on branch `main` with no local changes
 - **WHEN** `fleet update` runs
 - **THEN** Fleet fetches from `origin` and rebases `main` onto `origin/main`
 
-#### Scenario: Warn when local changes detected
-- **GIVEN** `./ocean-app` has unstaged changes
+- **GIVEN** `/repos/ocean-app` has unstaged changes
 - **WHEN** `fleet update` runs
 - **THEN** Fleet skips rebasing that boat and prints a warning that local changes must be resolved first
 
-#### Scenario: Report missing repository
-- **GIVEN** a boat `ocean-app` is listed but not cloned
+- **GIVEN** a boat `ocean-app` is listed but `/repos/ocean-app` is not cloned
 - **WHEN** `fleet update` runs
 - **THEN** Fleet notes that the boat is missing and continues processing remaining boats without error
+
+#### Scenario: Abort on rebase conflicts
+- **GIVEN** `/repos/ocean-app` encounters conflicts while rebasing onto `origin/main`
+- **WHEN** `fleet update` runs
+- **THEN** Fleet aborts the rebase and informs the user to resolve conflicts manually

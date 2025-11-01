@@ -1,0 +1,24 @@
+{
+  "name": "@oceantales/fleet",
+  "version": "0.1.0",
+  "description": "Lightweight CLI to manage a fleet of git repositories",
+  "type": "module",
+  "bin": {
+    "fleet": "bin/fleet.js"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": [
+    "git",
+    "cli",
+    "fleet",
+    "repositories"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {},
+  "engines": {
+    "node": ">=18"
+  }
+}
