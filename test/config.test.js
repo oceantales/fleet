@@ -24,6 +24,45 @@ test('loads local manifest before home manifest', async () => {
   assert.equal(config.boats[0].target, path.resolve(tempDir, 'repos/app'));
 });
 
+test('loads ancestor manifest when running inside nested directories', async () => {
+  const tempDir = await createTempDir();
+  await writeFile(
+    path.join(tempDir, '.fleet.yml'),
+    'boats:\n  - name: root-app\n    remote: git@example.com:root.git\n    target: repos/root\n',
+    'utf8',
+  );
+
+  const nestedDir = path.join(tempDir, 'nested', 'service');
+  await mkdir(nestedDir, { recursive: true });
+
+  const config = await loadFleetConfig({ cwd: nestedDir });
+  assert.equal(config.manifestPath, path.join(tempDir, '.fleet.yml'));
+  assert.equal(config.boats.length, 1);
+  assert.equal(config.boats[0].name, 'root-app');
+});
+
+test('prefers current directory manifest over ancestor manifest', async () => {
+  const tempDir = await createTempDir();
+  await writeFile(
+    path.join(tempDir, '.fleet.yml'),
+    'boats:\n  - name: root-app\n    remote: git@example.com:root.git\n    target: repos/root\n',
+    'utf8',
+  );
+
+  const nestedDir = path.join(tempDir, 'nested');
+  await mkdir(nestedDir, { recursive: true });
+  await writeFile(
+    path.join(nestedDir, '.fleet.yml'),
+    'boats:\n  - name: nested-app\n    remote: git@example.com:nested.git\n    target: repos/nested\n',
+    'utf8',
+  );
+
+  const config = await loadFleetConfig({ cwd: nestedDir });
+  assert.equal(config.manifestPath, path.join(nestedDir, '.fleet.yml'));
+  assert.equal(config.boats.length, 1);
+  assert.equal(config.boats[0].name, 'nested-app');
+});
+
 test('merges included manifests depth-first', async () => {
   const tempDir = await createTempDir();
   await mkdir(path.join(tempDir, 'work'), { recursive: true });

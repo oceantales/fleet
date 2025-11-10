@@ -21,6 +21,13 @@ export async function updateBoats(boats) {
       continue;
     }
 
+    try {
+      await runGit(['fetch', 'origin'], { cwd: repoPath, capture: false });
+    } catch (error) {
+      console.error(`[error] ${boat.name}: failed to fetch origin - ${error.message}`);
+      continue;
+    }
+
     let statusLines;
     try {
       statusLines = await ensureCleanWorkingTree(repoPath);
@@ -33,13 +40,6 @@ export async function updateBoats(boats) {
       console.warn(
         `[skip] ${boat.name}: local changes detected (${statusLines.length} files); resolve before updating`,
       );
-      continue;
-    }
-
-    try {
-      await runGit(['fetch', 'origin'], { cwd: repoPath, capture: false });
-    } catch (error) {
-      console.error(`[error] ${boat.name}: failed to fetch origin - ${error.message}`);
       continue;
     }
 

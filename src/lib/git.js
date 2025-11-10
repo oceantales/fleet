@@ -36,18 +36,19 @@ export async function runGit(args, { cwd, capture = true } = {}) {
   return '';
 }
 
-export async function getGitStatusSummary(cwd) {
-  const branchOutput = await execFileAsync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], {
+export async function getGitStatusSummary(
+  cwd,
+  { defaultBranch = 'main', includeRemote = false, rebaseBaseRef = null } = {},
+) {
+  const execOptions = {
     cwd,
     maxBuffer: 10 * 1024 * 1024,
     env: process.env,
-  });
+  };
 
-  const statusOutput = await execFileAsync('git', ['status', '--porcelain'], {
-    cwd,
-    maxBuffer: 10 * 1024 * 1024,
-    env: process.env,
-  });
+  const branchOutput = await execFileAsync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], execOptions);
+
+  const statusOutput = await execFileAsync('git', ['status', '--porcelain'], execOptions);
 
   const branch = branchOutput.stdout.trim();
   const lines = statusOutput.stdout
@@ -65,23 +66,139 @@ export async function getGitStatusSummary(cwd) {
     if (line.length >= 2) {
       const second = line[1];
       if (second !== ' ') {
-        if (line[0] === '?') {
-          unstaged += 1;
-        } else {
-          unstaged += 1;
-        }
+        unstaged += 1;
       }
     }
   }
 
   const isClean = lines.length === 0;
 
-  return {
+  const summary = {
     branch,
     staged,
     unstaged,
     isClean,
   };
+
+  if (includeRemote) {
+    const fallbackBranch = defaultBranch || 'main';
+    const { ref, source } = await detectUpstreamRef({ cwd, fallbackBranch, execOptions });
+    const sync = await calculateSyncState({ cwd, execOptions, ref, source });
+    summary.sync = sync;
+  }
+
+  if (rebaseBaseRef) {
+    summary.rebase = await determineRebaseState({
+      cwd,
+      execOptions,
+      baseRef: rebaseBaseRef,
+    });
+  }
+
+  return summary;
+}
+
+async function detectUpstreamRef({ cwd, fallbackBranch, execOptions }) {
+  let ref = null;
+  let source = 'none';
+
+  try {
+    const upstream = await execFileAsync('git', ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'], execOptions);
+    const value = upstream.stdout.trim();
+    if (value && value !== 'HEAD') {
+      ref = value;
+      source = 'upstream';
+    }
+  } catch {
+    // ignore; fall back below
+  }
+
+  if (!ref && fallbackBranch) {
+    ref = `origin/${fallbackBranch}`;
+    source = 'boat-branch';
+  }
+
+  return { ref, source };
+}
+
+async function calculateSyncState({ cwd, execOptions, ref, source }) {
+  if (!ref) {
+    return {
+      ref: null,
+      source,
+      exists: false,
+      ahead: 0,
+      behind: 0,
+      isInSync: false,
+    };
+  }
+
+  try {
+    await execFileAsync('git', ['rev-parse', '--verify', ref], execOptions);
+  } catch {
+    return {
+      ref,
+      source,
+      exists: false,
+      ahead: 0,
+      behind: 0,
+      isInSync: false,
+    };
+  }
+
+  try {
+    const divergence = await execFileAsync('git', ['rev-list', '--left-right', '--count', `HEAD...${ref}`], execOptions);
+    const [aheadStr, behindStr] = divergence.stdout.trim().split(/\s+/);
+    const ahead = Number.parseInt(aheadStr, 10) || 0;
+    const behind = Number.parseInt(behindStr, 10) || 0;
+    return {
+      ref,
+      source,
+      exists: true,
+      ahead,
+      behind,
+      isInSync: ahead === 0 && behind === 0,
+    };
+  } catch {
+    return {
+      ref,
+      source,
+      exists: true,
+      ahead: 0,
+      behind: 0,
+      isInSync: false,
+    };
+  }
+}
+
+async function determineRebaseState({ cwd, execOptions, baseRef }) {
+  const info = {
+    baseRef,
+    status: 'unknown',
+    reason: 'missing-base',
+  };
+
+  try {
+    await execFileAsync('git', ['rev-parse', '--verify', baseRef], execOptions);
+  } catch {
+    return info;
+  }
+
+  info.reason = null;
+
+  try {
+    await execFileAsync('git', ['merge-base', '--is-ancestor', baseRef, 'HEAD'], execOptions);
+    info.status = 'clean';
+    return info;
+  } catch (error) {
+    if (typeof error.code === 'number' && error.code === 1) {
+      info.status = 'needs';
+      return info;
+    }
+    info.status = 'unknown';
+    info.reason = 'error';
+    return info;
+  }
 }
 
 export async function ensureCleanWorkingTree(cwd) {

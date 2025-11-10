@@ -37,9 +37,9 @@ export class FleetConfigLoader {
   }
 
   async resolveRootManifest() {
-    const localPath = path.join(this.cwd, '.fleet.yml');
-    if (await pathExists(localPath)) {
-      return localPath;
+    const manifestPath = await this.findManifestUpwards();
+    if (manifestPath) {
+      return manifestPath;
     }
 
     const homePath = path.join(os.homedir(), '.config', 'fleet', 'fleet.yml');
@@ -48,8 +48,26 @@ export class FleetConfigLoader {
     }
 
     throw new FleetConfigError(
-      `No Fleet configuration found. Create .fleet.yml in ${this.cwd} or ${homePath}.`,
+      `No Fleet configuration found. Create .fleet.yml in this directory, any parent, or ${homePath}.`,
     );
+  }
+
+  async findManifestUpwards() {
+    let currentDir = path.resolve(this.cwd);
+    while (true) {
+      const candidate = path.join(currentDir, '.fleet.yml');
+      if (await pathExists(candidate)) {
+        return candidate;
+      }
+
+      const parent = path.dirname(currentDir);
+      if (parent === currentDir) {
+        break;
+      }
+      currentDir = parent;
+    }
+
+    return null;
   }
 
   async collectFromManifest(manifestPath) {

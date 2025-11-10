@@ -44,7 +44,7 @@ npm install -g @oceantales/fleet
 
    ```bash
    fleet checkout       # Clone missing boats into their configured targets
-   fleet status         # One-line status summary per boat
+   fleet status         # Actionable status summary per boat (-v for all boats)
    fleet update         # Rebase clean branches onto their origin counterpart
    ```
 
@@ -54,7 +54,7 @@ By default Fleet looks for `.fleet.yml` in the current directory. If not found, 
 
 - `fleet init` — scaffolds a commented `.fleet.yml` manifest in the current directory.
 - `fleet checkout` — clones all boats that are not yet present at their configured targets.
-- `fleet status` — prints the branch and clean/dirty indicators for each boat (staged/unstaged counts).
+- `fleet status` — prints bold, color-coded lines for each boat that needs attention (missing, dirty, out-of-sync). Pass `-v|--verbose` to show every boat and `--show-rebase` to highlight branches not rebased onto `origin/main`.
 - `fleet update` — fetches and rebases clean boats onto their remote branch, skipping dirty or missing repositories with warnings.
 
 ## Development

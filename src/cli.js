@@ -6,7 +6,7 @@ import { updateBoats } from './commands/update.js';
 import { initFleetManifest } from './commands/init.js';
 
 function printUsage() {
-  console.log(`Fleet CLI\n\nUsage:\n  fleet <command>\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  checkout        Clone all missing boats to their target paths\n  status          Show branch and git status per boat\n  update          Rebase clean boats onto their origin branch\n`);
+  console.log(`Fleet CLI\n\nUsage:\n  fleet <command>\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  checkout        Clone all missing boats to their target paths\n  status          Show branch and git status per boat (flags: -v|--verbose, --show-rebase)\n  update          Rebase clean boats onto their origin branch\n`);
 }
 
 async function main() {
@@ -45,7 +45,23 @@ async function main() {
       break;
     }
     case 'status': {
-      await reportStatus(boats);
+      const statusArgs = argv.slice(1);
+      let verbose = false;
+      let showRebase = false;
+
+      for (const arg of statusArgs) {
+        if (arg === '-v' || arg === '--verbose') {
+          verbose = true;
+        } else if (arg === '--show-rebase') {
+          showRebase = true;
+        } else {
+          console.error(`Unknown option for status: ${arg}`);
+          process.exitCode = 1;
+          return;
+        }
+      }
+
+      await reportStatus(boats, { verbose, showRebase });
       break;
     }
     case 'update': {
