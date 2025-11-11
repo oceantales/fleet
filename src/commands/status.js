@@ -36,7 +36,7 @@ function formatMissingLine(boat, styles) {
   return `${styles.bold(boat.name)}: ${styles.red('missing (not cloned)')}`;
 }
 
-function formatStatusLine({ boat, summary, styles, verbose, showRebase }) {
+function formatStatusLine({ boat, summary, styles, showAll, showRebase }) {
   const boatName = styles.bold(boat.name);
   const branchText = summary.branch ? ` on ${styles.cyan(summary.branch)}` : '';
   const prefix = `${boatName}${branchText}`;
@@ -68,7 +68,7 @@ function formatStatusLine({ boat, summary, styles, verbose, showRebase }) {
       }
       const detail = divergence.length > 0 ? divergence.join(', ') : 'out of sync';
       parts.push(styles.yellow(`${detail} vs ${ref}`));
-    } else if (verbose) {
+    } else if (showAll) {
       parts.push(styles.cyan(`in sync with ${ref}`));
     }
   }
@@ -80,7 +80,7 @@ function formatStatusLine({ boat, summary, styles, verbose, showRebase }) {
     } else if (status === 'unknown') {
       const detail = reason === 'missing-base' ? `${baseRef} unavailable` : 'unable to determine rebase status';
       parts.push(styles.red(`rebase baseline ${detail}`));
-    } else if (verbose) {
+    } else if (showAll) {
       parts.push(styles.cyan(`contains ${baseRef}`));
     }
   }
@@ -88,7 +88,7 @@ function formatStatusLine({ boat, summary, styles, verbose, showRebase }) {
   return `${prefix}: ${parts.join('; ')}`;
 }
 
-export async function reportStatus(boats, { verbose = false, showRebase = false } = {}) {
+export async function reportStatus(boats, { showAll = false, showRebase = false } = {}) {
   const styles = createStyles();
 
   for (const boat of boats) {
@@ -112,11 +112,11 @@ export async function reportStatus(boats, { verbose = false, showRebase = false 
       const rebaseAttention =
         showRebase && summary.rebase && (summary.rebase.status === 'needs' || summary.rebase.status === 'unknown');
 
-      if (!verbose && !isActionable && !rebaseAttention) {
+      if (!showAll && !isActionable && !rebaseAttention) {
         continue;
       }
 
-      console.log(formatStatusLine({ boat, summary, styles, verbose, showRebase }));
+      console.log(formatStatusLine({ boat, summary, styles, showAll, showRebase }));
     } catch (error) {
       const message = `${styles.bold(boat.name)}: ${styles.red(`failed to read status - ${error.message}`)}`;
       console.error(message);

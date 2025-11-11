@@ -98,9 +98,9 @@ The `fleet status` command MUST summarize each boat on a single line with the bo
 - **WHEN** `fleet status` runs without flags
 - **THEN** only missing, dirty, or out-of-sync boats are printed
 
-#### Scenario: Verbose flag shows every boat
+#### Scenario: `--all` flag shows every boat
 - **GIVEN** a fleet with actionable and clean boats
-- **WHEN** the user runs `fleet status -v`
+- **WHEN** the user runs `fleet status -a`
 - **THEN** every boat is printed regardless of cleanliness or sync state
 
 #### Scenario: Status lines highlight formatting details

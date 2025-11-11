@@ -8,7 +8,7 @@ import { initFleetManifest } from './commands/init.js';
 import { addBoatEntry } from './commands/add.js';
 
 function printUsage() {
-  console.log(`Fleet CLI\n\nUsage:\n  fleet <command>\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  add             Append a boat to the nearest manifest (fleet add <remote> [name] [description])\n  checkout        Clone all missing boats to their target paths\n  status          Show branch and git status per boat (flags: -v|--verbose, --show-rebase)\n  update          Rebase clean boats onto their origin branch\n  push            Push clean branches that are ahead of origin\n`);
+  console.log(`Fleet CLI\n\nUsage:\n  fleet <command>\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  add             Append a boat to the nearest manifest (fleet add <remote> [name] [description])\n  checkout        Clone all missing boats to their target paths\n  status          Show branch and git status per boat (flags: -a|--all, --show-rebase)\n  update          Rebase clean boats onto their origin branch\n  push            Push clean branches that are ahead of origin\n`);
 }
 
 async function main() {
@@ -68,12 +68,12 @@ async function main() {
     }
     case 'status': {
       const statusArgs = argv.slice(1);
-      let verbose = false;
+      let showAll = false;
       let showRebase = false;
 
       for (const arg of statusArgs) {
-        if (arg === '-v' || arg === '--verbose') {
-          verbose = true;
+        if (arg === '-a' || arg === '--all') {
+          showAll = true;
         } else if (arg === '--show-rebase') {
           showRebase = true;
         } else {
@@ -83,7 +83,7 @@ async function main() {
         }
       }
 
-      await reportStatus(boats, { verbose, showRebase });
+      await reportStatus(boats, { showAll, showRebase });
       break;
     }
     case 'update': {

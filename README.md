@@ -50,7 +50,7 @@ npm install -g @oceantales/fleet
 
    ```bash
    fleet checkout       # Clone missing boats into their configured targets
-   fleet status         # Actionable status summary per boat (-v for all boats)
+   fleet status         # Actionable status summary per boat (-a for all boats)
    fleet update         # Rebase clean branches onto their origin counterpart
    fleet push           # Push clean branches that are ahead of origin
    ```
@@ -62,7 +62,7 @@ By default Fleet looks for `.fleet.yml` in the current directory. If not found, 
 - `fleet init` — scaffolds a commented `.fleet.yml` manifest in the current directory.
 - `fleet add <remote> [name] [description]` — appends a new boat to the nearest manifest, inferring the name/target when omitted.
 - `fleet checkout` — clones all boats that are not yet present at their configured targets.
-- `fleet status` — prints bold, color-coded lines for each boat that needs attention (missing, dirty, out-of-sync). Pass `-v|--verbose` to show every boat and `--show-rebase` to highlight branches not rebased onto `origin/main`.
+- `fleet status` — prints bold, color-coded lines for each boat that needs attention (missing, dirty, out-of-sync). Pass `-a|--all` to show every boat and `--show-rebase` to highlight branches not rebased onto `origin/main`.
 - `fleet update` — fetches and rebases clean boats onto their remote branch, skipping dirty or missing repositories with warnings.
 - `fleet push` — fetches `origin` and pushes each clean boat whose branch is ahead of `origin/<branch>`, skipping dirty, missing, or in-sync boats.
 
