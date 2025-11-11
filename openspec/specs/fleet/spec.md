@@ -12,23 +12,30 @@ Fleet MUST be published as an installable npm package named `@oceantales/fleet` 
 - **THEN** the `fleet` command is available on the PATH and executes the Fleet CLI
 
 ### Requirement: Fleet Configuration Discovery
-The CLI MUST resolve the active fleet configuration by searching the current working directory for `.fleet.yml`; if absent, it MUST load the file at `$HOME/.config/fleet/fleet.yml` when it exists. The command MUST exit with a descriptive error when neither location provides a configuration.
+The CLI MUST resolve the active fleet configuration by searching for `.fleet.yml` starting at the current working directory and walking up through parent directories until it finds one. If none are found, it MUST load the file at `$HOME/.config/fleet/fleet.yml` when it exists, otherwise exit with a descriptive error.
 
-#### Scenario: Use local .fleet.yml when present
-- **GIVEN** the working directory contains `.fleet.yml`
-- **WHEN** any Fleet command executes
-- **THEN** the CLI loads configuration from that file only
+#### Scenario: Walk up to ancestor manifest
+- **GIVEN** `.fleet.yml` exists in `/work/project/.fleet.yml`
+- **AND** the user runs `fleet` from `/work/project/apps/api`
+- **WHEN** Fleet searches for configuration
+- **THEN** it discovers `/work/project/.fleet.yml` and loads it
+
+#### Scenario: Prefer current directory manifest when present
+- **GIVEN** `/work/project/.fleet.yml` exists
+- **AND** `/work/project/apps/api/.fleet.yml` also exists
+- **WHEN** Fleet runs from `/work/project/apps/api`
+- **THEN** it loads the manifest in that directory rather than the ancestor
 
 #### Scenario: Fallback to home config
-- **GIVEN** the working directory has no `.fleet.yml`
+- **GIVEN** no `.fleet.yml` exists between the working directory and filesystem root
 - **AND** `$HOME/.config/fleet/fleet.yml` exists
 - **WHEN** a Fleet command executes
 - **THEN** the CLI loads configuration from the home config path
 
 #### Scenario: Error when no configuration found
-- **GIVEN** neither the working directory nor `$HOME/.config/fleet/fleet.yml` exist
+- **GIVEN** neither the directory walk nor the home config locate a manifest
 - **WHEN** a Fleet command executes
-- **THEN** the CLI exits with a non-zero code and explains that no Fleet config could be located
+- **THEN** the CLI exits with a non-zero code explaining how to create `.fleet.yml`
 
 ### Requirement: Fleet Manifest Schema
 The Fleet manifest MUST define boats (the Fleet term for individual git repositories) under a top-level `boats` array. Each boat MUST provide a unique `name`, a `remote` git URL, and a `target` directory where the repository will live on disk. Boats MAY provide `description` text and MAY specify a `branch` name, which defaults to `main` when omitted.
@@ -84,23 +91,30 @@ The `fleet checkout` command MUST clone every configured boat whose repository d
 - **THEN** Fleet skips cloning and notes that the boat already exists
 
 ### Requirement: Status Command
-The `fleet status` command MUST summarize each boat on a single line containing the boat name, the checked-out branch, and the condensed git status (clean/dirty with counts of staged and unstaged changes) by inspecting the boat’s `target` directory. Repositories that are missing at their target MUST be flagged distinctly.
+The `fleet status` command MUST summarize each boat on a single line with the boat name, branch, and condensed git status. By default it SHOULD show only actionable boats (missing, dirty, or out of sync with their remote) and offer formatting/filtering controls that surface more detail when requested.
 
-#### Scenario: Report clean repository
-- **GIVEN** `/repos/ocean-app` is on branch `main` with no local changes
-- **WHEN** `fleet status` runs
-- **THEN** the output line for `ocean-app` notes `main` and indicates the boat is clean
+#### Scenario: Default output filters to actionable boats
+- **GIVEN** some boats are clean and in sync while others are dirty or diverged
+- **WHEN** `fleet status` runs without flags
+- **THEN** only missing, dirty, or out-of-sync boats are printed
 
-- **GIVEN** `/repos/ocean-app` has unstaged changes on branch `feature/x`
-- **WHEN** `fleet status` runs
-- **THEN** the output line includes `feature/x` and indicates there are unstaged changes
+#### Scenario: Verbose flag shows every boat
+- **GIVEN** a fleet with actionable and clean boats
+- **WHEN** the user runs `fleet status -v`
+- **THEN** every boat is printed regardless of cleanliness or sync state
 
-- **GIVEN** a boat `ocean-app` is listed in the manifest but `/repos/ocean-app` does not exist
-- **WHEN** `fleet status` runs
-- **THEN** the output line flags the boat as missing or unchecked out
+#### Scenario: Status lines highlight formatting details
+- **GIVEN** Fleet prints any status line
+- **THEN** the boat name is bolded and state labels are color-coded (with `NO_COLOR`/non-TTY fallbacks)
+- **AND** missing boats are clearly labeled even when filtered output would otherwise hide them
+
+#### Scenario: Optional rebase indicator
+- **GIVEN** the user runs `fleet status --show-rebase`
+- **WHEN** a boat’s branch is not a descendant of `origin/main`
+- **THEN** the status line notes that a rebase is needed; otherwise no note is shown
 
 ### Requirement: Update Command
-The `fleet update` command MUST iterate over each checked-out boat at its `target` directory, ensure the working tree is clean, and rebase the configured branch onto its remote counterpart. Boats with local changes MUST be skipped and surfaced with a warning in the summary. Missing boats MUST be reported without attempting to clone. When the rebase cannot proceed cleanly, Fleet MUST abort the rebase and instruct the user to resolve conflicts.
+The `fleet update` command MUST iterate over each checked-out boat at its `target` directory, fetch `origin` to refresh remote refs, ensure the working tree is clean, and rebase the configured branch onto its remote counterpart. Boats with local changes MUST be skipped and surfaced with a warning in the summary. Missing boats MUST be reported without attempting to clone. When the rebase cannot proceed cleanly, Fleet MUST abort the rebase and instruct the user to resolve conflicts.
 
 - **GIVEN** `/repos/ocean-app` is on branch `main` with no local changes
 - **WHEN** `fleet update` runs
@@ -108,7 +122,7 @@ The `fleet update` command MUST iterate over each checked-out boat at its `targe
 
 - **GIVEN** `/repos/ocean-app` has unstaged changes
 - **WHEN** `fleet update` runs
-- **THEN** Fleet skips rebasing that boat and prints a warning that local changes must be resolved first
+- **THEN** Fleet fetches from `origin`, then skips rebasing that boat and prints a warning that local changes must be resolved first
 
 - **GIVEN** a boat `ocean-app` is listed but `/repos/ocean-app` is not cloned
 - **WHEN** `fleet update` runs
@@ -118,6 +132,24 @@ The `fleet update` command MUST iterate over each checked-out boat at its `targe
 - **GIVEN** `/repos/ocean-app` encounters conflicts while rebasing onto `origin/main`
 - **WHEN** `fleet update` runs
 - **THEN** Fleet aborts the rebase and informs the user to resolve conflicts manually
+
+### Requirement: Push Command
+The `fleet push` command MUST inspect each boat, fetch `origin`, and push the boat’s configured branch only when the working tree is clean and the branch is ahead of its tracked remote.
+
+#### Scenario: Push clean boats that are ahead
+- **GIVEN** a boat’s branch has local commits that are ahead of `origin/<branch>`
+- **WHEN** `fleet push` runs
+- **THEN** Fleet executes `git push origin <branch>` for that boat and reports success
+
+#### Scenario: Skip dirty or missing boats
+- **GIVEN** a boat has local modifications or is missing entirely
+- **WHEN** `fleet push` runs
+- **THEN** Fleet fetches (if the repo exists) and skips pushing that boat with an explanatory warning, or reports the boat as missing
+
+#### Scenario: Skip boats already in sync
+- **GIVEN** a boat’s branch matches its remote counterpart
+- **WHEN** `fleet push` runs
+- **THEN** Fleet reports that the boat is already in sync and does not push
 
 ### Requirement: Init Command
 The `fleet init` command MUST create a commented `.fleet.yml` manifest stub in the current working directory when no manifest exists. The stub MUST include guidance comments for `includes`, `boats`, `name`, `remote`, `target`, and optional fields. The command MUST refuse to overwrite an existing manifest and instead print a warning.
@@ -131,4 +163,3 @@ The `fleet init` command MUST create a commented `.fleet.yml` manifest stub in t
 - **GIVEN** the working directory already contains `.fleet.yml`
 - **WHEN** `fleet init` runs
 - **THEN** Fleet leaves the file untouched and prints a warning that initialization was skipped
-

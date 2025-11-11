@@ -3,10 +3,12 @@ import { loadFleetConfig, FleetConfigError } from './lib/config.js';
 import { checkoutBoats } from './commands/checkout.js';
 import { reportStatus } from './commands/status.js';
 import { updateBoats } from './commands/update.js';
+import { pushBoats } from './commands/push.js';
 import { initFleetManifest } from './commands/init.js';
+import { addBoatEntry } from './commands/add.js';
 
 function printUsage() {
-  console.log(`Fleet CLI\n\nUsage:\n  fleet <command>\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  checkout        Clone all missing boats to their target paths\n  status          Show branch and git status per boat (flags: -v|--verbose, --show-rebase)\n  update          Rebase clean boats onto their origin branch\n`);
+  console.log(`Fleet CLI\n\nUsage:\n  fleet <command>\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  add             Append a boat to the nearest manifest (fleet add <remote> [name] [description])\n  checkout        Clone all missing boats to their target paths\n  status          Show branch and git status per boat (flags: -v|--verbose, --show-rebase)\n  update          Rebase clean boats onto their origin branch\n  push            Push clean branches that are ahead of origin\n`);
 }
 
 async function main() {
@@ -40,6 +42,26 @@ async function main() {
   const boats = fleet.boats;
 
   switch (command) {
+    case 'add': {
+      const remote = argv[1];
+      const nameArg = argv[2];
+      const descriptionText = argv.slice(3).join(' ').trim();
+      const description = descriptionText.length > 0 ? descriptionText : undefined;
+
+      try {
+        await addBoatEntry({
+          manifestPath: fleet.manifestPath,
+          existingBoats: boats,
+          remote,
+          name: nameArg,
+          description,
+        });
+      } catch (error) {
+        console.error(error.message);
+        process.exitCode = 1;
+      }
+      break;
+    }
     case 'checkout': {
       await checkoutBoats(boats);
       break;
@@ -66,6 +88,10 @@ async function main() {
     }
     case 'update': {
       await updateBoats(boats);
+      break;
+    }
+    case 'push': {
+      await pushBoats(boats);
       break;
     }
     default: {
