@@ -1,8 +1,70 @@
-import { spawn } from 'child_process';
+import { spawn, execFile } from 'child_process';
 import { promisify } from 'util';
-import { execFile } from 'child_process';
 
 const execFileAsync = promisify(execFile);
+
+class GitCommandError extends Error {
+  constructor(message, { cause, code } = {}) {
+    super(message);
+    this.name = 'GitCommandError';
+    this.cause = cause;
+    this.code = code ?? cause?.code ?? null;
+  }
+}
+
+function inferHint(output) {
+  if (!output) {
+    return null;
+  }
+  const text = output.toLowerCase();
+  if (text.includes('permission denied') || text.includes('access denied')) {
+    return 'Verify that your SSH keys or access tokens allow cloning this repository.';
+  }
+  if (text.includes('could not resolve host') || text.includes('unable to access')) {
+    return 'Check your internet connection or proxy/VPN settings.';
+  }
+  if (text.includes('could not read from remote repository')) {
+    return 'Ensure the repository exists and you have permission to read it.';
+  }
+  return null;
+}
+
+function createGitError({ error, args, cwd, stderr }) {
+  if (error?.code === 'ENOENT') {
+    return new GitCommandError(
+      'Git executable not found. Install Git and ensure it is available on your PATH.',
+      { cause: error, code: error.code },
+    );
+  }
+
+  const command = `git ${args.join(' ')}`;
+  const location = cwd ? ` in ${cwd}` : '';
+  const rawOutput =
+    typeof stderr === 'string'
+      ? stderr
+      : Buffer.isBuffer(stderr)
+        ? stderr.toString('utf8')
+        : '';
+  const output = rawOutput.trim();
+  const hint = inferHint(output || error?.message || '');
+  const parts = [`${command} failed${location}.`];
+  if (output) {
+    parts.push(output);
+  }
+  if (hint) {
+    parts.push(`Hint: ${hint}`);
+  }
+
+  return new GitCommandError(parts.join('\n'), { cause: error, code: error?.code });
+}
+
+async function execGit(args, options = {}) {
+  try {
+    return await execFileAsync('git', args, options);
+  } catch (error) {
+    throw createGitError({ error, args, cwd: options.cwd, stderr: error?.stderr });
+  }
+}
 
 export async function runGit(args, { cwd, capture = true } = {}) {
   const options = {
@@ -12,7 +74,7 @@ export async function runGit(args, { cwd, capture = true } = {}) {
   };
 
   if (capture) {
-    const { stdout } = await execFileAsync('git', args, options);
+    const { stdout } = await execGit(args, options);
     return stdout;
   }
 
@@ -23,12 +85,20 @@ export async function runGit(args, { cwd, capture = true } = {}) {
       stdio: 'inherit',
     });
 
-    child.on('error', reject);
+    child.on('error', (error) => {
+      reject(createGitError({ error, args, cwd }));
+    });
     child.on('exit', (code) => {
       if (code === 0) {
         resolve();
       } else {
-        reject(new Error(`git ${args.join(' ')} exited with code ${code}`));
+        const message = `git ${args.join(' ')} exited with code ${code}${cwd ? ` in ${cwd}` : ''}`;
+        reject(
+          new GitCommandError(
+            `${message}. See git output above for details.`,
+            { code },
+          ),
+        );
       }
     });
   });
@@ -46,9 +116,9 @@ export async function getGitStatusSummary(
     env: process.env,
   };
 
-  const branchOutput = await execFileAsync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], execOptions);
+  const branchOutput = await execGit(['rev-parse', '--abbrev-ref', 'HEAD'], execOptions);
 
-  const statusOutput = await execFileAsync('git', ['status', '--porcelain'], execOptions);
+  const statusOutput = await execGit(['status', '--porcelain'], execOptions);
 
   const branch = branchOutput.stdout.trim();
   const lines = statusOutput.stdout
@@ -103,7 +173,10 @@ async function detectUpstreamRef({ cwd, fallbackBranch, execOptions }) {
   let source = 'none';
 
   try {
-    const upstream = await execFileAsync('git', ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'], execOptions);
+    const upstream = await execGit(
+      ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'],
+      execOptions,
+    );
     const value = upstream.stdout.trim();
     if (value && value !== 'HEAD') {
       ref = value;
@@ -134,7 +207,7 @@ async function calculateSyncState({ cwd, execOptions, ref, source }) {
   }
 
   try {
-    await execFileAsync('git', ['rev-parse', '--verify', ref], execOptions);
+    await execGit(['rev-parse', '--verify', ref], execOptions);
   } catch {
     return {
       ref,
@@ -147,7 +220,10 @@ async function calculateSyncState({ cwd, execOptions, ref, source }) {
   }
 
   try {
-    const divergence = await execFileAsync('git', ['rev-list', '--left-right', '--count', `HEAD...${ref}`], execOptions);
+    const divergence = await execGit(
+      ['rev-list', '--left-right', '--count', `HEAD...${ref}`],
+      execOptions,
+    );
     const [aheadStr, behindStr] = divergence.stdout.trim().split(/\s+/);
     const ahead = Number.parseInt(aheadStr, 10) || 0;
     const behind = Number.parseInt(behindStr, 10) || 0;
@@ -179,7 +255,7 @@ async function determineRebaseState({ cwd, execOptions, baseRef }) {
   };
 
   try {
-    await execFileAsync('git', ['rev-parse', '--verify', baseRef], execOptions);
+    await execGit(['rev-parse', '--verify', baseRef], execOptions);
   } catch {
     return info;
   }
@@ -187,7 +263,7 @@ async function determineRebaseState({ cwd, execOptions, baseRef }) {
   info.reason = null;
 
   try {
-    await execFileAsync('git', ['merge-base', '--is-ancestor', baseRef, 'HEAD'], execOptions);
+    await execGit(['merge-base', '--is-ancestor', baseRef, 'HEAD'], execOptions);
     info.status = 'clean';
     return info;
   } catch (error) {
@@ -202,18 +278,19 @@ async function determineRebaseState({ cwd, execOptions, baseRef }) {
 }
 
 export async function ensureCleanWorkingTree(cwd) {
-  try {
-    const statusOutput = await execFileAsync('git', ['status', '--porcelain'], {
+  const statusOutput = await execGit(
+    ['status', '--porcelain'],
+    {
       cwd,
       maxBuffer: 10 * 1024 * 1024,
       env: process.env,
-    });
-    const lines = statusOutput.stdout
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean);
-    return lines;
-  } catch (error) {
-    throw new Error(`Failed to read git status in ${cwd}: ${error.message}`);
-  }
+    },
+  );
+  const lines = statusOutput.stdout
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+  return lines;
 }
+
+export { GitCommandError };

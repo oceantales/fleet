@@ -1,4 +1,5 @@
 import process from 'process';
+import { createRequire } from 'module';
 import { loadFleetConfig, FleetConfigError } from './lib/config.js';
 import { checkoutBoats } from './commands/checkout.js';
 import { reportStatus } from './commands/status.js';
@@ -7,8 +8,11 @@ import { pushBoats } from './commands/push.js';
 import { initFleetManifest } from './commands/init.js';
 import { addBoatEntry } from './commands/add.js';
 
+const require = createRequire(import.meta.url);
+const pkg = require('../package.json');
+
 function printUsage() {
-  console.log(`Fleet CLI\n\nUsage:\n  fleet <command>\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  add             Append a boat to the nearest manifest (fleet add <remote> [name] [description])\n  checkout        Clone all missing boats to their target paths\n  status          Show branch and git status per boat (flags: -a|--all, --show-rebase)\n  update          Rebase clean boats onto their origin branch\n  push            Push clean branches that are ahead of origin\n`);
+  console.log(`Fleet CLI\n\nUsage:\n  fleet <command>\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  add             Append a boat to the nearest manifest (fleet add <remote> [name] [description])\n  checkout        Clone all missing boats to their target paths\n  status          Show branch and git status per boat (flags: -a|--all, --show-rebase)\n  update          Rebase clean boats onto their origin branch\n  push            Push clean branches that are ahead of origin\n  --version       Print the installed Fleet version\n`);
 }
 
 async function main() {
@@ -17,6 +21,11 @@ async function main() {
 
   if (!command || command === 'help' || command === '--help' || command === '-h') {
     printUsage();
+    return;
+  }
+
+  if (command === '--version' || command === '-v') {
+    console.log(`fleet v${pkg.version}`);
     return;
   }
 
