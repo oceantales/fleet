@@ -16,7 +16,7 @@ npm install -g @oceantales/fleet
 Verify your install with:
 
 ```bash
-fleet --version
+fleet version
 ```
 
 ## Quick Start
@@ -62,7 +62,7 @@ fleet --version
 4. Run Fleet commands from any workspace:
 
    ```bash
-   fleet --version     # Print the CLI version and exit
+   fleet version       # Print the CLI version and exit
    fleet checkout      # Clone missing boats into their configured targets
    fleet status        # Actionable status summary per boat (-a for all boats)
    fleet update        # Rebase clean branches onto their origin counterpart
@@ -78,7 +78,7 @@ By default Fleet looks for `.fleet.yml` in the current directory. If not found, 
 - `fleet checkout` — clones all boats that are not yet present at their configured targets.
 - `fleet status` — prints bold, color-coded lines for each boat that needs attention (missing, dirty, out-of-sync). Pass `-a|--all` to show every boat and `--show-rebase` to highlight branches not rebased onto `origin/main`.
 - `fleet update` — fetches and rebases clean boats onto their remote branch, skipping dirty or missing repositories with warnings.
-- `fleet --version` — prints the installed Fleet version.
+- `fleet version` — prints the installed Fleet version.
 - `fleet push` — fetches `origin` and pushes each clean boat whose branch is ahead of `origin/<branch>`, skipping dirty, missing, or in-sync boats.
 
 ### YAML Parser Notes

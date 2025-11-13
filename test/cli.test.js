@@ -27,12 +27,18 @@ async function runCliWithArgs(args) {
   return output.trim();
 }
 
-test('fleet --version reports the package version', { concurrency: false }, async () => {
+test('fleet version reports the package version', { concurrency: false }, async () => {
+  const output = await runCliWithArgs(['version']);
+  assert.equal(output, `fleet v${pkg.version}`);
+});
+
+test('legacy --version flag still works', { concurrency: false }, async () => {
   const output = await runCliWithArgs(['--version']);
   assert.equal(output, `fleet v${pkg.version}`);
 });
 
-test('fleet -v reports the package version', { concurrency: false }, async () => {
-  const output = await runCliWithArgs(['-v']);
-  assert.equal(output, `fleet v${pkg.version}`);
+test('fleet add -h prints command-specific help', { concurrency: false }, async () => {
+  const output = await runCliWithArgs(['add', '-h']);
+  assert.match(output, /fleet add <remote> \[name\] \[description\]/);
+  assert.match(output, /Append a boat to the nearest manifest/);
 });

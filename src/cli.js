@@ -10,26 +10,145 @@ import { addBoatEntry } from './commands/add.js';
 
 const require = createRequire(import.meta.url);
 const pkg = require('../package.json');
+const HELP_FLAGS = new Set(['-h', '--help']);
 
-function printUsage() {
-  console.log(`Fleet CLI\n\nUsage:\n  fleet <command>\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  add             Append a boat to the nearest manifest (fleet add <remote> [name] [description])\n  checkout        Clone all missing boats to their target paths\n  status          Show branch and git status per boat (flags: -a|--all, --show-rebase)\n  update          Rebase clean boats onto their origin branch\n  push            Push clean branches that are ahead of origin\n  --version       Print the installed Fleet version\n`);
+function hasHelpFlag(args = []) {
+  return args.some((arg) => HELP_FLAGS.has(arg));
+}
+
+function printUsage(topic) {
+  if (topic && printCommandUsage(topic)) {
+    return;
+  }
+
+  console.log(`Fleet CLI\n\nUsage:\n  fleet <command> [options]\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  add             Append a boat to the nearest manifest (fleet add <remote> [name] [description])\n  checkout        Clone all missing boats to their target paths\n  status          Show branch and git status per boat (flags: -a|--all, --show-rebase)\n  update          Rebase clean boats onto their origin branch\n  push            Push clean branches that are ahead of origin\n  version         Print the installed Fleet version\n\nUse "fleet help <command>" for detailed examples and flags.`);
+}
+
+function printCommandUsage(command) {
+  switch (command) {
+    case 'init': {
+      console.log(`Usage:
+  fleet init
+
+Description:
+  Scaffold a commented .fleet.yml in the current directory.
+
+Options:
+  -h, --help    Show this help message`);
+      return true;
+    }
+    case 'add': {
+      console.log(`Usage:
+  fleet add <remote> [name] [description]
+
+Description:
+  Append a boat to the nearest manifest. Name/target default to the
+  repository name derived from the remote.
+
+Options:
+  -h, --help    Show this help message`);
+      return true;
+    }
+    case 'checkout': {
+      console.log(`Usage:
+  fleet checkout
+
+Description:
+  Clone all missing boats to their configured targets.
+
+Options:
+  -h, --help    Show this help message`);
+      return true;
+    }
+    case 'status': {
+      console.log(`Usage:
+  fleet status [options]
+
+Description:
+  Show branch and git status per boat, focusing on repos that need attention.
+
+Options:
+  -a, --all        Show every boat, even if clean and in sync.
+  --show-rebase    Include rebase guidance vs origin/main.
+  -h, --help       Show this help message`);
+      return true;
+    }
+    case 'update': {
+      console.log(`Usage:
+  fleet update
+
+Description:
+  Fetch and rebase clean boats onto their remote branch.
+
+Options:
+  -h, --help    Show this help message`);
+      return true;
+    }
+    case 'push': {
+      console.log(`Usage:
+  fleet push
+
+Description:
+  Fetch origin and push branches that are ahead of their tracking branch.
+
+Options:
+  -h, --help    Show this help message`);
+      return true;
+    }
+    case 'version': {
+      console.log(`Usage:
+  fleet version
+
+Description:
+  Print the installed Fleet version.
+
+Options:
+  -h, --help    Show this help message`);
+      return true;
+    }
+    default:
+      return false;
+  }
 }
 
 async function main() {
   const argv = process.argv.slice(2);
-  const command = argv[0];
+  const commandRaw = argv[0];
 
-  if (!command || command === 'help' || command === '--help' || command === '-h') {
+  if (!commandRaw) {
     printUsage();
     return;
   }
 
-  if (command === '--version' || command === '-v') {
+  if (commandRaw === 'help') {
+    printUsage(argv[1]);
+    return;
+  }
+
+  if (commandRaw === '--help' || commandRaw === '-h') {
+    printUsage();
+    return;
+  }
+
+  const normalizedCommand =
+    commandRaw === '--version' || commandRaw === '-v' ? 'version' : commandRaw;
+  const commandArgs = argv.slice(1);
+
+  if (hasHelpFlag(commandArgs)) {
+    if (!printCommandUsage(normalizedCommand)) {
+      console.error(`Unknown command: ${normalizedCommand}`);
+      printUsage();
+      process.exitCode = 1;
+    }
+    return;
+  }
+
+  if (normalizedCommand === 'version') {
     console.log(`fleet v${pkg.version}`);
     return;
   }
 
-  if (command === 'init') {
+  if (normalizedCommand === 'init') {
     await initFleetManifest({ cwd: process.cwd() });
     return;
   }
@@ -50,11 +169,11 @@ async function main() {
 
   const boats = fleet.boats;
 
-  switch (command) {
+  switch (normalizedCommand) {
     case 'add': {
-      const remote = argv[1];
-      const nameArg = argv[2];
-      const descriptionText = argv.slice(3).join(' ').trim();
+      const remote = commandArgs[0];
+      const nameArg = commandArgs[1];
+      const descriptionText = commandArgs.slice(2).join(' ').trim();
       const description = descriptionText.length > 0 ? descriptionText : undefined;
 
       try {
@@ -76,7 +195,7 @@ async function main() {
       break;
     }
     case 'status': {
-      const statusArgs = argv.slice(1);
+      const statusArgs = commandArgs;
       let showAll = false;
       let showRebase = false;
 
@@ -104,7 +223,7 @@ async function main() {
       break;
     }
     default: {
-      console.error(`Unknown command: ${command}`);
+      console.error(`Unknown command: ${normalizedCommand}`);
       printUsage();
       process.exitCode = 1;
     }
