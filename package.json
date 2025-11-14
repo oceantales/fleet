@@ -6,6 +6,13 @@
   "bin": {
     "fleet": "bin/fleet.js"
   },
+  "files": [
+    "bin",
+    "src",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
   "scripts": {
     "test": "node --test"
   },
@@ -15,7 +22,15 @@
     "fleet",
     "repositories"
   ],
-  "author": "",
+  "author": "Tim Heinsohn",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/oceantales/fleet.git"
+  },
+  "bugs": {
+    "url": "https://github.com/oceantales/fleet/issues"
+  },
+  "homepage": "https://github.com/oceantales/fleet#readme",
   "license": "MIT",
   "dependencies": {},
   "engines": {
