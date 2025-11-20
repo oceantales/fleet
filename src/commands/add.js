@@ -3,7 +3,7 @@ import path from 'node:path';
 import { FleetConfigError } from '../lib/config.js';
 import { parseSimpleYaml, SimpleYamlError } from '../lib/simple-yaml.js';
 
-function deriveNameFromRemote(remote) {
+export function deriveNameFromRemote(remote) {
   if (!remote || typeof remote !== 'string') {
     return null;
   }
@@ -105,33 +105,39 @@ function parseManifestFile(rawContent, manifestPath) {
   }
 }
 
-export async function addBoatEntry({
+export async function appendBoatToManifest({
   manifestPath,
   existingBoats,
-  remote,
-  name,
-  description,
+  boat,
+  operationLabel = 'add',
 }) {
+  const { name, remote, target, description } = boat ?? {};
+
   if (!remote) {
-    throw new FleetConfigError('Remote URL is required: fleet add <remote> [name] [description]');
+    throw new FleetConfigError(
+      `Remote URL is required: fleet ${operationLabel} <remote> [name] [description]`,
+    );
   }
 
-  const duplicateRemote = existingBoats.find((boat) => boat.remote === remote);
+  if (!name) {
+    throw new FleetConfigError('Boat name is required before writing to the manifest.');
+  }
+
+  if (!target) {
+    throw new FleetConfigError('Target path is required before writing to the manifest.');
+  }
+
+  const duplicateRemote = existingBoats.find((existingBoat) => existingBoat.remote === remote);
   if (duplicateRemote) {
     throw new FleetConfigError(
       `Remote "${remote}" already exists under boat "${duplicateRemote.name}".`,
     );
   }
 
-  const candidateName = name || deriveNameFromRemote(remote);
-  if (!candidateName) {
-    throw new FleetConfigError('Unable to derive repository name from remote. Please specify a name explicitly.');
-  }
-
-  const duplicate = existingBoats.find((boat) => boat.name === candidateName);
-  if (duplicate) {
+  const duplicateName = existingBoats.find((existingBoat) => existingBoat.name === name);
+  if (duplicateName) {
     throw new FleetConfigError(
-      `Boat "${candidateName}" already exists in manifest ${duplicate.source}. Choose a different name.`,
+      `Boat "${name}" already exists in manifest ${duplicateName.source}. Choose a different name.`,
     );
   }
 
@@ -141,36 +147,30 @@ export async function addBoatEntry({
   } catch (error) {
     if (error.code === 'ENOENT') {
       throw new FleetConfigError(
-        `Cannot add boat because manifest ${manifestPath} does not exist. Run "fleet init" first.`,
+        `Cannot ${operationLabel} boat because manifest ${manifestPath} does not exist. Run "fleet init" first.`,
       );
     }
     throw error;
   }
-
-  const manifestDir = path.dirname(manifestPath);
-  const defaultTarget = path.join(manifestDir, candidateName);
 
   const manifestData = parseManifestFile(manifestContent, manifestPath);
   const updatedBoats = Array.isArray(manifestData.boats)
     ? [...manifestData.boats]
     : [];
 
-  const nameAlreadyPresent = updatedBoats.some((boat) => boat.name === candidateName);
+  const nameAlreadyPresent = updatedBoats.some((boatEntry) => boatEntry.name === name);
   if (nameAlreadyPresent) {
     throw new FleetConfigError(
-      `Boat "${candidateName}" already exists in ${manifestPath}.`,
+      `Boat "${name}" already exists in ${manifestPath}.`,
     );
   }
 
-  const newBoat = {};
-  newBoat.name = candidateName;
-  newBoat.remote = remote;
-  newBoat.target = defaultTarget;
-  if (description) {
-    newBoat.description = description;
-  }
-
-  updatedBoats.push(newBoat);
+  updatedBoats.push({
+    name,
+    remote,
+    target,
+    description,
+  });
 
   const serialized = serializeManifest({
     includes: manifestData.includes,
@@ -179,10 +179,43 @@ export async function addBoatEntry({
 
   await writeFile(manifestPath, serialized, 'utf8');
 
-  console.log(`[add] Added "${candidateName}" to ${manifestPath}`);
+  console.log(`[${operationLabel}] Added "${name}" to ${manifestPath}`);
   console.log(`      remote: ${remote}`);
-  console.log(`      target: ${defaultTarget}`);
+  console.log(`      target: ${target}`);
   if (description) {
     console.log(`      description: ${description}`);
   }
+}
+
+export async function addBoatEntry({
+  manifestPath,
+  existingBoats,
+  remote,
+  name,
+  description,
+  operationLabel = 'add',
+}) {
+  if (!remote) {
+    throw new FleetConfigError('Remote URL is required: fleet add <remote> [name] [description]');
+  }
+
+  const candidateName = name || deriveNameFromRemote(remote);
+  if (!candidateName) {
+    throw new FleetConfigError('Unable to derive repository name from remote. Please specify a name explicitly.');
+  }
+
+  const manifestDir = path.dirname(manifestPath);
+  const defaultTarget = path.join(manifestDir, candidateName);
+
+  await appendBoatToManifest({
+    manifestPath,
+    existingBoats,
+    boat: {
+      name: candidateName,
+      remote,
+      target: defaultTarget,
+      description,
+    },
+    operationLabel,
+  });
 }

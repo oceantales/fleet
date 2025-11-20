@@ -37,8 +37,8 @@ test('legacy --version flag still works', { concurrency: false }, async () => {
   assert.equal(output, `fleet v${pkg.version}`);
 });
 
-test('fleet add -h prints command-specific help', { concurrency: false }, async () => {
-  const output = await runCliWithArgs(['add', '-h']);
-  assert.match(output, /fleet add <remote> \[name\] \[description\]/);
-  assert.match(output, /Append a boat to the nearest manifest/);
+test('fleet acquire -h prints command-specific help', { concurrency: false }, async () => {
+  const output = await runCliWithArgs(['acquire', '-h']);
+  assert.match(output, /fleet acquire <remote\|path> \[name\] \[description\]/);
+  assert.match(output, /remote hub or existing boat berth/i);
 });

@@ -6,7 +6,7 @@ import { reportStatus } from './commands/status.js';
 import { updateBoats } from './commands/update.js';
 import { pushBoats } from './commands/push.js';
 import { initFleetManifest } from './commands/init.js';
-import { addBoatEntry } from './commands/add.js';
+import { acquireBoat } from './commands/acquire.js';
 
 const require = createRequire(import.meta.url);
 const pkg = require('../package.json');
@@ -21,7 +21,7 @@ function printUsage(topic) {
     return;
   }
 
-  console.log(`Fleet CLI\n\nUsage:\n  fleet <command> [options]\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  add             Append a boat to the nearest manifest (fleet add <remote> [name] [description])\n  checkout        Clone all missing boats to their target paths\n  status          Show branch and git status per boat (flags: -a|--all, --show-rebase)\n  update          Rebase clean boats onto their origin branch\n  push            Push clean branches that are ahead of origin\n  version         Print the installed Fleet version\n\nUse "fleet help <command>" for detailed examples and flags.`);
+  console.log(`Fleet CLI\n\nUsage:\n  fleet <command> [options]\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  acquire         Acquire a boat from a remote hub or existing boat berth (fleet acquire <remote|path> [name] [description])\n  checkout        Clone all missing boats to their target paths\n  status          Show branch and git status per boat (flags: -a|--all, --show-rebase)\n  update          Rebase clean boats onto their origin branch\n  push            Push clean branches that are ahead of origin\n  version         Print the installed Fleet version\n\nUse "fleet help <command>" for detailed examples and flags.`);
 }
 
 function printCommandUsage(command) {
@@ -37,13 +37,13 @@ Options:
   -h, --help    Show this help message`);
       return true;
     }
-    case 'add': {
+    case 'acquire': {
       console.log(`Usage:
-  fleet add <remote> [name] [description]
+  fleet acquire <remote|path> [name] [description]
 
 Description:
-  Append a boat to the nearest manifest. Name/target default to the
-  repository name derived from the remote.
+  Acquire a boat from a remote hub or existing boat berth. For paths,
+  Fleet reads the repo's origin and uses the repo path as the target.
 
 Options:
   -h, --help    Show this help message`);
@@ -170,17 +170,17 @@ async function main() {
   const boats = fleet.boats;
 
   switch (normalizedCommand) {
-    case 'add': {
-      const remote = commandArgs[0];
+    case 'acquire': {
+      const target = commandArgs[0];
       const nameArg = commandArgs[1];
       const descriptionText = commandArgs.slice(2).join(' ').trim();
       const description = descriptionText.length > 0 ? descriptionText : undefined;
 
       try {
-        await addBoatEntry({
+        await acquireBoat({
           manifestPath: fleet.manifestPath,
           existingBoats: boats,
-          remote,
+          target,
           name: nameArg,
           description,
         });
