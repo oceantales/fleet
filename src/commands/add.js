@@ -54,7 +54,15 @@ function serializeManifest({ includes = [], vessels = [] }) {
   if (includes.length > 0) {
     lines.push('includes:');
     for (const entry of includes) {
-      lines.push(`  - ${formatScalar(entry)}`);
+      if (typeof entry === 'object' && entry !== null) {
+        const { path: includePath, name } = entry;
+        lines.push('  - path: ' + formatScalar(includePath));
+        if (name) {
+          lines.push('    name: ' + formatScalar(name));
+        }
+      } else {
+        lines.push(`  - ${formatScalar(entry)}`);
+      }
     }
     if (vessels.length > 0) {
       lines.push('');
@@ -201,7 +209,7 @@ export async function appendVesselToManifest({
   }
 }
 
-export async function appendIncludeToManifest({ manifestPath, includePath, operationLabel = 'add' }) {
+export async function appendIncludeToManifest({ manifestPath, includePath, includeName, operationLabel = 'add' }) {
   if (!includePath) {
     throw new FleetConfigError('Include path is required when adding a sub-fleet.');
   }
@@ -220,17 +228,25 @@ export async function appendIncludeToManifest({ manifestPath, includePath, opera
 
   const manifestData = parseManifestFile(manifestContent, manifestPath);
   const manifestDir = path.dirname(manifestPath);
-  const normalized = normalizeIncludePath(includePath, manifestDir);
+  const normalizedPath = normalizeIncludePath(includePath, manifestDir);
 
   const updatedIncludes = Array.isArray(manifestData.includes)
     ? [...manifestData.includes]
     : [];
 
-  if (updatedIncludes.includes(normalized)) {
-    throw new FleetConfigError(`Sub-fleet ${normalized} is already included in ${manifestPath}.`);
+  const alreadyIncluded = updatedIncludes.some((entry) => {
+    if (typeof entry === 'string') return normalizeIncludePath(entry, manifestDir) === normalizedPath;
+    if (typeof entry === 'object' && entry !== null) {
+      return normalizeIncludePath(entry.path, manifestDir) === normalizedPath;
+    }
+    return false;
+  });
+
+  if (alreadyIncluded) {
+    throw new FleetConfigError(`Sub-fleet ${normalizedPath} is already included in ${manifestPath}.`);
   }
 
-  updatedIncludes.push(normalized);
+  updatedIncludes.push(includeName ? { path: normalizedPath, name: includeName } : normalizedPath);
 
   const existingVessels = Array.isArray(manifestData.vessels)
     ? manifestData.vessels
@@ -245,7 +261,8 @@ export async function appendIncludeToManifest({ manifestPath, includePath, opera
 
   await writeFile(manifestPath, serialized, 'utf8');
 
-  console.log(`[${operationLabel}] Included sub-fleet ${normalized} in ${manifestPath}`);
+  const label = includeName ? `${includeName} (${normalizedPath})` : normalizedPath;
+  console.log(`[${operationLabel}] Included sub-fleet ${label} in ${manifestPath}`);
 }
 
 export async function addVesselEntry({

@@ -85,7 +85,7 @@ test('acquire --fleet rejects duplicate include', { concurrency: false }, async 
   await writeFile(subFleetPath, 'vessels: []\n', 'utf8');
   await writeFile(
     manifestPath,
-    `includes:\n  - ${subFleetPath}\nvessels: []\n`,
+    `includes:\n  - path: ${subFleetPath}\nvessels: []\n`,
     'utf8',
   );
 
@@ -114,4 +114,25 @@ test('acquire --fleet errors when manifest missing', { concurrency: false }, asy
       }),
     /Sub-fleet manifest not found/i,
   );
+});
+
+test('acquire --fleet-name stores label', { concurrency: false }, async () => {
+  const tempDir = await createTempDir();
+  const manifestPath = path.join(tempDir, '.fleet.yml');
+  await writeFile(manifestPath, 'vessels: []\n', 'utf8');
+
+  const subFleetDir = path.join(tempDir, 'data');
+  await mkdir(subFleetDir, { recursive: true });
+  const subFleetPath = path.join(subFleetDir, '.fleet.yml');
+  await writeFile(subFleetPath, 'vessels: []\n', 'utf8');
+
+  await acquireVessel({
+    manifestPath,
+    existingVessels: [],
+    fleetPath: subFleetDir,
+    fleetName: 'platform'
+  });
+
+  const manifestContents = await readFile(manifestPath, 'utf8');
+  assert.match(manifestContents, /name: platform/);
 });

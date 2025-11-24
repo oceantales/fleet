@@ -95,9 +95,10 @@ export async function acquireVessel({
   name,
   description,
   fleetPath,
+  fleetName,
 }) {
   if (fleetPath) {
-    await includeSubFleet({ manifestPath, fleetPath, operationLabel: 'acquire' });
+    await includeSubFleet({ manifestPath, fleetPath, fleetName, operationLabel: 'acquire' });
     return;
   }
 
@@ -131,7 +132,7 @@ export async function acquireVessel({
   });
 }
 
-async function includeSubFleet({ manifestPath, fleetPath, operationLabel }) {
+async function includeSubFleet({ manifestPath, fleetPath, fleetName, operationLabel }) {
   const manifestDir = path.dirname(manifestPath);
   const resolvedInput = path.isAbsolute(fleetPath)
     ? fleetPath
@@ -150,7 +151,7 @@ async function includeSubFleet({ manifestPath, fleetPath, operationLabel }) {
     );
   }
 
-  await appendIncludeToManifest({ manifestPath, includePath: finalPath, operationLabel });
+  await appendIncludeToManifest({ manifestPath, includePath: finalPath, includeName: fleetName, operationLabel });
 }
 
 async function statMaybe(filePath) {

@@ -41,7 +41,7 @@ Options:
       console.log(`Usage:
   fleet acquire <remote|path> [name] [description]
 
-  fleet acquire --fleet <path>
+  fleet acquire --fleet <path> [--fleet-name <name>]
 
 Description:
   Acquire a vessel from a remote hub or existing vessel berth. For paths,
@@ -52,6 +52,7 @@ Description:
 
 Options:
   --fleet <path>  Include the specified sub-fleet (.fleet.yml) instead of adding a vessel
+  --fleet-name    Optional label to store with the included sub-fleet
   -h, --help    Show this help message`);
       return true;
     }
@@ -180,6 +181,7 @@ async function main() {
     case 'acquire': {
       let fleetPath = null;
       const positional = [];
+      let fleetName = null;
       for (let i = 0; i < commandArgs.length; i += 1) {
         const arg = commandArgs[i];
         if (arg === '--fleet') {
@@ -190,6 +192,17 @@ async function main() {
             return;
           }
           fleetPath = next;
+          i += 1;
+          continue;
+        }
+        if (arg === '--fleet-name') {
+          const next = commandArgs[i + 1];
+          if (!next || next.startsWith('-')) {
+            console.error('Missing name after --fleet-name');
+            process.exitCode = 1;
+            return;
+          }
+          fleetName = next;
           i += 1;
           continue;
         }
@@ -215,6 +228,7 @@ async function main() {
           name: nameArg,
           description,
           fleetPath,
+          fleetName,
         });
       } catch (error) {
         console.error(error.message);
@@ -246,7 +260,7 @@ async function main() {
         }
       }
 
-      await reportStatus(vessels, { showAll, showRebase, deep });
+      await reportStatus(vessels, { showAll, showRebase, deep, rootManifestPath: fleet.manifestPath });
       break;
     }
     case 'update': {

@@ -25,11 +25,12 @@ export class FleetConfigLoader {
     this.cwd = cwd;
     this.visited = new Set();
     this.vesselMap = new Map();
+    this.manifestNames = new Map();
   }
 
   async load() {
     const manifestPath = await this.resolveRootManifest();
-    await this.collectFromManifest(manifestPath);
+    await this.collectFromManifest(manifestPath, null);
     const vessels = Array.from(this.vesselMap.values());
     return {
       manifestPath,
@@ -72,7 +73,7 @@ export class FleetConfigLoader {
     return null;
   }
 
-  async collectFromManifest(manifestPath) {
+  async collectFromManifest(manifestPath, manifestLabel) {
     const resolved = path.resolve(manifestPath);
 
     if (this.visited.has(resolved)) {
@@ -98,10 +99,14 @@ export class FleetConfigLoader {
       }
     }
 
+    if (manifestLabel && !this.manifestNames.has(resolved)) {
+      this.manifestNames.set(resolved, manifestLabel);
+    }
+
     const includes = Array.isArray(parsed?.includes) ? parsed.includes : [];
-    for (const includePath of includes) {
-      const childPath = this.resolveIncludePath(includePath, path.dirname(resolved));
-      await this.collectFromManifest(childPath);
+    for (const includeEntry of includes) {
+      const { includePath, includeName } = this.normalizeIncludeEntry(includeEntry, path.dirname(resolved));
+      await this.collectFromManifest(includePath, includeName);
     }
 
     const vessels = this.extractVessels(parsed, resolved);
@@ -162,7 +167,28 @@ export class FleetConfigLoader {
       branch: branch && typeof branch === 'string' ? branch : 'main',
       target: resolvedTarget,
       source: sourcePath,
+      sourceName: this.manifestNames.get(path.resolve(sourcePath)),
     });
+  }
+
+  normalizeIncludeEntry(entry, baseDir) {
+    if (typeof entry === 'string') {
+      return { includePath: this.resolveIncludePath(entry, baseDir), includeName: undefined };
+    }
+
+    if (typeof entry === 'object' && entry !== null) {
+      const { path: includePathValue, name } = entry;
+      if (!includePathValue || typeof includePathValue !== 'string') {
+        throw new FleetConfigError('Include object must provide a string "path".');
+      }
+      if (name !== undefined && typeof name !== 'string') {
+        throw new FleetConfigError('Include name must be a string when provided.');
+      }
+      const resolvedPath = this.resolveIncludePath(includePathValue, baseDir);
+      return { includePath: resolvedPath, includeName: name };
+    }
+
+    throw new FleetConfigError('Invalid include entry; expected string path or object with path/name.');
   }
 
   resolveIncludePath(includeValue, baseDir) {

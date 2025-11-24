@@ -8,6 +8,11 @@ The `fleet acquire` command SHALL add a vessel to the nearest Fleet manifest or,
 - **THEN** Fleet appends `/work/platform/.fleet.yml` to the nearest manifest's `includes` array (resolving the path relative to that manifest when not absolute)
 - **AND** writes nothing to `vessels`
 
+#### Scenario: Include a named sub-fleet
+- **GIVEN** a `.fleet.yml` exists at `/work/platform/.fleet.yml`
+- **WHEN** the user runs `fleet acquire --fleet /work/platform --fleet-name platform`
+- **THEN** Fleet appends an include entry with `path: /work/platform/.fleet.yml` and `name: platform` to the nearest manifest
+
 #### Scenario: Reject duplicate include
 - **GIVEN** the nearest manifest already includes `/work/platform/.fleet.yml`
 - **WHEN** the user runs `fleet acquire --fleet /work/platform/.fleet.yml`
