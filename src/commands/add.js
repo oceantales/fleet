@@ -109,6 +109,18 @@ function parseManifestFile(rawContent, manifestPath) {
   }
 }
 
+function normalizeIncludePath(includePath, manifestDir) {
+  if (typeof includePath !== 'string' || includePath.trim().length === 0) {
+    throw new FleetConfigError('Include path must be a non-empty string.');
+  }
+
+  if (path.isAbsolute(includePath)) {
+    return includePath;
+  }
+
+  return path.resolve(manifestDir, includePath);
+}
+
 export async function appendVesselToManifest({
   manifestPath,
   existingVessels,
@@ -187,6 +199,53 @@ export async function appendVesselToManifest({
   if (description) {
     console.log(`      description: ${description}`);
   }
+}
+
+export async function appendIncludeToManifest({ manifestPath, includePath, operationLabel = 'add' }) {
+  if (!includePath) {
+    throw new FleetConfigError('Include path is required when adding a sub-fleet.');
+  }
+
+  let manifestContent;
+  try {
+    manifestContent = await readFile(manifestPath, 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      throw new FleetConfigError(
+        `Cannot ${operationLabel} include because manifest ${manifestPath} does not exist. Run "fleet init" first.`,
+      );
+    }
+    throw error;
+  }
+
+  const manifestData = parseManifestFile(manifestContent, manifestPath);
+  const manifestDir = path.dirname(manifestPath);
+  const normalized = normalizeIncludePath(includePath, manifestDir);
+
+  const updatedIncludes = Array.isArray(manifestData.includes)
+    ? [...manifestData.includes]
+    : [];
+
+  if (updatedIncludes.includes(normalized)) {
+    throw new FleetConfigError(`Sub-fleet ${normalized} is already included in ${manifestPath}.`);
+  }
+
+  updatedIncludes.push(normalized);
+
+  const existingVessels = Array.isArray(manifestData.vessels)
+    ? manifestData.vessels
+    : Array.isArray(manifestData.boats)
+      ? manifestData.boats
+      : [];
+
+  const serialized = serializeManifest({
+    includes: updatedIncludes,
+    vessels: existingVessels,
+  });
+
+  await writeFile(manifestPath, serialized, 'utf8');
+
+  console.log(`[${operationLabel}] Included sub-fleet ${normalized} in ${manifestPath}`);
 }
 
 export async function addVesselEntry({

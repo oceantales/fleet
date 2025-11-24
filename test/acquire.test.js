@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, mkdir } from 'node:fs/promises';
+import { mkdtemp, writeFile, mkdir, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { loadFleetConfig } from '../src/lib/config.js';
@@ -56,4 +56,62 @@ test('acquire captures an existing local repo', { concurrency: false }, async ()
   const vessel = after.vessels.find((b) => b.name === 'captured');
   assert.ok(vessel);
   assert.equal(vessel.target, repoDir);
+});
+
+test('acquire --fleet adds a sub-fleet include', { concurrency: false }, async () => {
+  const tempDir = await createTempDir();
+  const manifestPath = path.join(tempDir, '.fleet.yml');
+  await writeFile(manifestPath, 'vessels: []\n', 'utf8');
+
+  const subFleetDir = path.join(tempDir, 'platform');
+  await mkdir(subFleetDir, { recursive: true });
+  const subFleetPath = path.join(subFleetDir, '.fleet.yml');
+  await writeFile(subFleetPath, 'vessels: []\n', 'utf8');
+
+  await acquireVessel({
+    manifestPath,
+    existingVessels: [],
+    fleetPath: subFleetDir,
+  });
+
+  const manifestContents = await readFile(manifestPath, 'utf8');
+  assert.match(manifestContents, new RegExp(`includes:\n  - ${subFleetPath.replace(/\\/g, '\\\\')}`));
+});
+
+test('acquire --fleet rejects duplicate include', { concurrency: false }, async () => {
+  const tempDir = await createTempDir();
+  const manifestPath = path.join(tempDir, '.fleet.yml');
+  const subFleetPath = path.join(tempDir, '.fleet.yml.sub');
+  await writeFile(subFleetPath, 'vessels: []\n', 'utf8');
+  await writeFile(
+    manifestPath,
+    `includes:\n  - ${subFleetPath}\nvessels: []\n`,
+    'utf8',
+  );
+
+  await assert.rejects(
+    () =>
+      acquireVessel({
+        manifestPath,
+        existingVessels: [],
+        fleetPath: subFleetPath,
+      }),
+    /already included/i,
+  );
+});
+
+test('acquire --fleet errors when manifest missing', { concurrency: false }, async () => {
+  const tempDir = await createTempDir();
+  const manifestPath = path.join(tempDir, '.fleet.yml');
+  await writeFile(manifestPath, 'vessels: []\n', 'utf8');
+
+  await assert.rejects(
+    () =>
+      acquireVessel({
+        manifestPath,
+        existingVessels: [],
+        fleetPath: path.join(tempDir, 'missing'),
+      }),
+    /Sub-fleet manifest not found/i,
+  );
 });

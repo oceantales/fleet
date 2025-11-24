@@ -21,7 +21,7 @@ function printUsage(topic) {
     return;
   }
 
-  console.log(`Fleet CLI\n\nUsage:\n  fleet <command> [options]\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  acquire         Acquire a vessel from a remote hub or existing vessel berth (fleet acquire <remote|path> [name] [description])\n  checkout        Clone all missing vessels to their target paths\n  status          Show branch and git status per vessel (flags: -a|--all, --show-rebase)\n  update          Rebase clean vessels onto their origin branch\n  push            Push clean branches that are ahead of origin\n  version         Print the installed Fleet version\n\nUse "fleet help <command>" for detailed examples and flags.`);
+  console.log(`Fleet CLI\n\nUsage:\n  fleet <command> [options]\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  acquire         Acquire a vessel or include a sub-fleet (.fleet.yml)\n  checkout        Clone all missing vessels to their target paths\n  status          Show branch and git status per vessel (flags: -a|--all, --show-rebase)\n  update          Rebase clean vessels onto their origin branch\n  push            Push clean branches that are ahead of origin\n  version         Print the installed Fleet version\n\nUse "fleet help <command>" for detailed examples and flags.`);
 }
 
 function printCommandUsage(command) {
@@ -41,11 +41,17 @@ Options:
       console.log(`Usage:
   fleet acquire <remote|path> [name] [description]
 
+  fleet acquire --fleet <path>
+
 Description:
   Acquire a vessel from a remote hub or existing vessel berth. For paths,
   Fleet reads the repo's origin and uses the repo path as the target.
 
+  With --fleet, include another fleet manifest (sub-fleet) into the nearest
+  manifest's includes list instead of adding a vessel entry.
+
 Options:
+  --fleet <path>  Include the specified sub-fleet (.fleet.yml) instead of adding a vessel
   -h, --help    Show this help message`);
       return true;
     }
@@ -171,9 +177,33 @@ async function main() {
 
   switch (normalizedCommand) {
     case 'acquire': {
-      const target = commandArgs[0];
-      const nameArg = commandArgs[1];
-      const descriptionText = commandArgs.slice(2).join(' ').trim();
+      let fleetPath = null;
+      const positional = [];
+      for (let i = 0; i < commandArgs.length; i += 1) {
+        const arg = commandArgs[i];
+        if (arg === '--fleet') {
+          const next = commandArgs[i + 1];
+          if (!next || next.startsWith('-')) {
+            console.error('Missing path after --fleet');
+            process.exitCode = 1;
+            return;
+          }
+          fleetPath = next;
+          i += 1;
+          continue;
+        }
+        positional.push(arg);
+      }
+
+      if (fleetPath && positional.length > 0) {
+        console.error('Do not mix --fleet with vessel parameters. Provide only --fleet <path>.');
+        process.exitCode = 1;
+        return;
+      }
+
+      const target = positional[0];
+      const nameArg = positional[1];
+      const descriptionText = positional.slice(2).join(' ').trim();
       const description = descriptionText.length > 0 ? descriptionText : undefined;
 
       try {
@@ -183,6 +213,7 @@ async function main() {
           target,
           name: nameArg,
           description,
+          fleetPath,
         });
       } catch (error) {
         console.error(error.message);

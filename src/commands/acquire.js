@@ -1,8 +1,14 @@
-import { stat } from 'node:fs/promises';
+import { access, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { constants } from 'node:fs';
 import { FleetConfigError } from '../lib/config.js';
 import { runGit } from '../lib/git.js';
-import { addVesselEntry, appendVesselToManifest, deriveNameFromRemote } from './add.js';
+import {
+  addVesselEntry,
+  appendIncludeToManifest,
+  appendVesselToManifest,
+  deriveNameFromRemote,
+} from './add.js';
 
 async function pathIsDirectory(maybePath) {
   try {
@@ -88,7 +94,13 @@ export async function acquireVessel({
   target,
   name,
   description,
+  fleetPath,
 }) {
+  if (fleetPath) {
+    await includeSubFleet({ manifestPath, fleetPath, operationLabel: 'acquire' });
+    return;
+  }
+
   if (!target) {
     throw new FleetConfigError(
       'Target is required: fleet acquire <remote|path> [name] [description]',
@@ -117,4 +129,43 @@ export async function acquireVessel({
     description,
     operationLabel: 'acquire',
   });
+}
+
+async function includeSubFleet({ manifestPath, fleetPath, operationLabel }) {
+  const manifestDir = path.dirname(manifestPath);
+  const resolvedInput = path.isAbsolute(fleetPath)
+    ? fleetPath
+    : path.resolve(manifestDir, fleetPath);
+
+  const stats = await statMaybe(resolvedInput);
+  let finalPath = resolvedInput;
+  if (stats && stats.isDirectory()) {
+    finalPath = path.join(resolvedInput, '.fleet.yml');
+  }
+
+  const exists = await pathExists(finalPath);
+  if (!exists) {
+    throw new FleetConfigError(
+      `Sub-fleet manifest not found at ${fleetPath}. Provide a directory containing .fleet.yml or the manifest file path.`,
+    );
+  }
+
+  await appendIncludeToManifest({ manifestPath, includePath: finalPath, operationLabel });
+}
+
+async function statMaybe(filePath) {
+  try {
+    return await stat(filePath);
+  } catch {
+    return null;
+  }
+}
+
+async function pathExists(filePath) {
+  try {
+    await access(filePath, constants.F_OK);
+    return true;
+  } catch {
+    return false;
+  }
 }

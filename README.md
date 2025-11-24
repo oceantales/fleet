@@ -55,11 +55,12 @@ fleet version
        target: ~/Projects/personal/blog
    ```
 
-3. Acquire repositories as you go (remote hub or existing vessel berth):
+3. Acquire repositories as you go (remote hub or existing vessel berth) or include sub-fleets:
 
    ```bash
    fleet acquire git@github.com:oceantales/new-service.git new-service "Internal API gateway"
    fleet acquire ~/Projects/personal/blog blog "Personal blog"
+   fleet acquire --fleet ~/platform/.fleet.yml   # include another manifest into your fleet
    ```
 
 4. Run Fleet commands from any workspace:
@@ -78,6 +79,7 @@ By default Fleet looks for `.fleet.yml` in the current directory. If not found, 
 
 - `fleet init` — scaffolds a commented `.fleet.yml` manifest in the current directory.
 - `fleet acquire <remote|path> [name] [description]` — acquires a vessel from a remote hub or existing vessel berth; for paths it reads the repo’s origin and uses the repo path as the target.
+- `fleet acquire --fleet <path>` — adds another Fleet manifest to the current manifest’s `includes` list (accepts a directory containing `.fleet.yml` or a direct path to the file).
 - `fleet checkout` — clones all vessels that are not yet present at their configured targets.
 - `fleet status` — prints bold, color-coded lines for each vessel that needs attention (missing, dirty, out-of-sync). Pass `-a|--all` to show every vessel and `--show-rebase` to highlight branches not rebased onto `origin/main`.
 - `fleet update` — fetches and rebases clean vessels onto their remote branch, skipping dirty or missing repositories with warnings.
