@@ -84,7 +84,7 @@ Options:
     }
     case 'status': {
       console.log(`Usage:
-  fleet status [options]
+  fleet status [options] [vessel|sub-fleet|path]
 
 Description:
   Show branch and git status per vessel, focusing on repos that need attention.
@@ -305,6 +305,7 @@ async function main() {
       let showAll = false;
       let showRebase = false;
       let deep = false;
+      let targetArg = null;
 
       for (const arg of statusArgs) {
         if (arg === '-a' || arg === '--all') {
@@ -313,6 +314,8 @@ async function main() {
           showRebase = true;
         } else if (arg === '--deep') {
           deep = true;
+        } else if (!arg.startsWith('-') && targetArg === null) {
+          targetArg = arg;
         } else {
           console.error(`Unknown option for status: ${arg}`);
           process.exitCode = 1;
@@ -320,7 +323,13 @@ async function main() {
         }
       }
 
-      await reportStatus(vessels, { showAll, showRebase, deep, rootManifestPath: fleet.manifestPath });
+      await reportStatus(vessels, {
+        showAll,
+        showRebase,
+        deep,
+        rootManifestPath: fleet.manifestPath,
+        targetArg,
+      });
       break;
     }
     case 'update': {

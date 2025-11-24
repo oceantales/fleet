@@ -1,6 +1,7 @@
 import { access } from 'fs/promises';
 import path from 'path';
 import os from 'os';
+import { FleetConfigError } from '../lib/config.js';
 import { constants } from 'fs';
 import { getGitStatusSummary } from '../lib/git.js';
 
@@ -92,7 +93,7 @@ function formatStatusLine({ vessel, summary, styles, showAll, showRebase }) {
 
 export async function reportStatus(
   vessels,
-  { showAll = false, showRebase = false, deep = false, rootManifestPath } = {},
+  { showAll = false, showRebase = false, deep = false, rootManifestPath, targetArg } = {},
 ) {
   const styles = createStyles();
 
@@ -121,8 +122,10 @@ export async function reportStatus(
   }
 
   const homeManifestPath = path.join(os.homedir(), '.config', 'fleet', 'fleet.yml');
+  const scopedEntries = scopeEntries(entries, { targetArg, homeManifestPath, rootManifestPath, cwd: process.cwd() });
+
   const lines = formatFleetStatusLines({
-    entries,
+    entries: scopedEntries,
     showAll,
     showRebase,
     deep,
@@ -134,6 +137,46 @@ export async function reportStatus(
   for (const line of lines) {
     console.log(line);
   }
+}
+
+export function scopeEntries(entries, { targetArg, homeManifestPath, rootManifestPath, cwd }) {
+  if (!targetArg) return entries;
+
+  const vesselMatch = entries.filter((e) => e.vessel.name === targetArg);
+  if (vesselMatch.length === 1) return vesselMatch;
+
+  const targetPath = resolveManifestPath(targetArg, cwd);
+
+  const targetManifest = entries.find((e) => path.resolve(e.vessel.source) === targetPath);
+  if (targetManifest) {
+    const manifestPath = path.resolve(targetManifest.vessel.source);
+    return entries.filter((e) => isDescendantManifest(e.vessel.source, manifestPath));
+  }
+
+  // maybe include names on sourceName
+  const namedMatch = entries.filter((e) => e.vessel.sourceName === targetArg);
+  if (namedMatch.length > 0) {
+    const manifests = new Set(namedMatch.map((e) => path.resolve(e.vessel.source)));
+    return entries.filter((e) => manifests.has(path.resolve(e.vessel.source)) || Array.from(manifests).some((m) => isDescendantManifest(e.vessel.source, m)));
+  }
+
+  const knownVessels = entries.map((e) => e.vessel.name).filter(Boolean);
+  const knownManifests = Array.from(new Set(entries.map((e) => e.vessel.sourceName || path.basename(e.vessel.source))));
+  throw new FleetConfigError(
+    `Target "${targetArg}" not found. Known vessels: ${knownVessels.join(', ')}; fleets: ${knownManifests.join(', ')}`,
+  );
+}
+
+function resolveManifestPath(arg, cwd) {
+  const abs = path.isAbsolute(arg) ? arg : path.resolve(cwd, arg);
+  if (abs.endsWith('.fleet.yml')) return abs;
+  return path.join(abs, '.fleet.yml');
+}
+
+function isDescendantManifest(source, ancestorManifest) {
+  const sourceDir = path.dirname(path.resolve(source));
+  const ancestorDir = path.dirname(path.resolve(ancestorManifest));
+  return sourceDir === ancestorDir || sourceDir.startsWith(ancestorDir + path.sep);
 }
 
 function makeFleetLabel(manifestPath, cwd, styles, fleetName) {
