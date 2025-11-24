@@ -49,7 +49,7 @@ function formatScalar(value) {
   return JSON.stringify(value);
 }
 
-function serializeManifest({ includes = [], vessels = [] }) {
+export function serializeManifest({ includes = [], vessels = [] }) {
   const lines = [];
   if (includes.length > 0) {
     lines.push('includes:');
@@ -67,12 +67,17 @@ function serializeManifest({ includes = [], vessels = [] }) {
     if (vessels.length > 0) {
       lines.push('');
     }
+  } else {
+    lines.push('includes: []');
+    if (vessels.length > 0) {
+      lines.push('');
+    }
   }
 
-  lines.push('vessels:');
   if (vessels.length === 0) {
-    lines.push('  []');
+    lines.push('vessels: []');
   } else {
+    lines.push('vessels:');
     for (const vessel of vessels) {
       const keys = Object.keys(vessel);
       if (!keys.includes('name')) {

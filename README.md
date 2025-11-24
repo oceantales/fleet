@@ -70,6 +70,7 @@ fleet version
    fleet checkout      # Clone missing vessels into their configured targets
   fleet status        # Actionable status summary per vessel (-a for all vessels)
   fleet status --deep # Group by sub-fleet and expand tree (use -a to show clean fleets)
+  fleet abandon app   # Remove a vessel (adrift keeps files, --scuttle deletes)
    fleet update        # Rebase clean branches onto their origin counterpart
    fleet push          # Push clean branches that are ahead of origin
    ```
@@ -82,6 +83,7 @@ By default Fleet looks for `.fleet.yml` in the current directory. If not found, 
 - `fleet acquire <remote|path> [name] [description]` — acquires a vessel from a remote hub or existing vessel berth; for paths it reads the repo’s origin and uses the repo path as the target.
 - `fleet acquire --fleet <path>` — adds another Fleet manifest to the current manifest’s `includes` list (accepts a directory containing `.fleet.yml` or a direct path to the file).
 - `fleet acquire --fleet <path> --fleet-name <name>` — includes a sub-fleet and stores a friendly name used in status output.
+- `fleet abandon <vessel> [--adrift|--scuttle] [-y|--yes]` — remove a vessel from the manifest; default adrift keeps files, `--scuttle` deletes the directory (prompts unless `-y`).
 - `fleet checkout` — clones all vessels that are not yet present at their configured targets.
 - `fleet status` — prints bold, color-coded lines for each vessel that needs attention (missing, dirty, out-of-sync). Pass `-a|--all` to show every vessel and `--show-rebase` to highlight branches not rebased onto `origin/main`.
 - `fleet status` without `--deep` groups sub-fleets under the current directory into single lines (clean ones hidden unless `--all`). With `--deep`, sub-fleets expand into tree sections; `--all` still controls whether clean fleets/vessels appear.

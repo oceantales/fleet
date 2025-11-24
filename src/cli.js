@@ -21,7 +21,7 @@ function printUsage(topic) {
     return;
   }
 
-  console.log(`Fleet CLI\n\nUsage:\n  fleet <command> [options]\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  acquire         Acquire a vessel or include a sub-fleet (.fleet.yml)\n  checkout        Clone all missing vessels to their target paths\n  status          Show branch and git status per vessel (flags: -a|--all, --show-rebase)\n  update          Rebase clean vessels onto their origin branch\n  push            Push clean branches that are ahead of origin\n  version         Print the installed Fleet version\n\nUse "fleet help <command>" for detailed examples and flags.`);
+  console.log(`Fleet CLI\n\nUsage:\n  fleet <command> [options]\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  acquire         Acquire a vessel or include a sub-fleet (.fleet.yml)\n  abandon         Remove a vessel (adrift or scuttle)\n  checkout        Clone all missing vessels to their target paths\n  status          Show branch and git status per vessel (flags: -a|--all, --show-rebase)\n  update          Rebase clean vessels onto their origin branch\n  push            Push clean branches that are ahead of origin\n  version         Print the installed Fleet version\n\nUse "fleet help <command>" for detailed examples and flags.`);
 }
 
 function printCommandUsage(command) {
@@ -35,6 +35,21 @@ Description:
 
 Options:
   -h, --help    Show this help message`);
+      return true;
+    }
+    case 'abandon': {
+      console.log(`Usage:
+  fleet abandon <vessel> [--scuttle|--adrift] [-y|--yes]
+
+Description:
+  Remove a vessel from the manifest. Default is adrift (keep files). Use
+  --scuttle to also delete the target directory (prompts unless -y is given).
+
+Options:
+  --adrift        Remove from manifest only (default)
+  --scuttle       Remove and delete target directory
+  -y, --yes       Skip confirmation when scuttling
+  -h, --help      Show this help message`);
       return true;
     }
     case 'acquire': {
@@ -242,6 +257,41 @@ async function main() {
         });
       } catch (error) {
         console.error(error.message);
+        process.exitCode = 1;
+      }
+      break;
+    }
+    case 'abandon': {
+      const nameArg = commandArgs.find((arg) => !arg.startsWith('-'));
+      const options = new Set(commandArgs.filter((arg) => arg.startsWith('-')));
+      const scuttle = options.has('--scuttle');
+      const adrift = options.has('--adrift');
+      const assumeYes = options.has('-y') || options.has('--yes');
+
+      if (scuttle && adrift) {
+        console.error('Choose either --scuttle or --adrift, not both.');
+        process.exitCode = 1;
+        return;
+      }
+
+      const modeScuttle = scuttle || (!adrift && options.has('--scuttle'));
+
+      if (!nameArg) {
+        console.error('Vessel name required: fleet abandon <name> [--scuttle|--adrift] [-y|--yes]');
+        process.exitCode = 1;
+        return;
+      }
+
+      try {
+        const { abandonVessel } = await import('./commands/abandon.js');
+        await abandonVessel({
+          manifestPath: fleet.manifestPath,
+          vesselName: nameArg,
+          scuttle: modeScuttle,
+          assumeYes,
+        });
+      } catch (error) {
+        console.error(error.message ?? error);
         process.exitCode = 1;
       }
       break;
