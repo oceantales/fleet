@@ -15,3 +15,13 @@ The command MUST support a `--deep` flag that expands fleet entries into grouped
 Existing flags (`-a|--all`, `--show-rebase`) MUST continue to work in combination with grouping and `--deep`.
 
 Fleet includes MAY provide a `name` alongside `path`; when present, status output MUST prefer the name for the fleet label (falling back to the path when missing).
+
+#### Scenario: Aggregated output hides clean fleets
+- **GIVEN** a root fleet with vessels across the root manifest and an included sub-fleet, where one sub-fleet vessel is dirty and all others are clean
+- **WHEN** the user runs `fleet status`
+- **THEN** the output shows one line for the sub-fleet with the dirty vessel listed, and omits clean fleets and clean vessels unless `--all` is provided
+
+#### Scenario: Deep mode expands grouped fleets
+- **GIVEN** a fleet with an included sub-fleet containing three vessels, one of which is out of sync
+- **WHEN** the user runs `fleet status --deep`
+- **THEN** the output shows a fleet summary line followed by child lines for each vessel in that fleet, showing all vessels when `--all` is passed and only attention-needed vessels otherwise
