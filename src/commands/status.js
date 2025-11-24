@@ -1,4 +1,5 @@
 import { access } from 'fs/promises';
+import path from 'path';
 import { constants } from 'fs';
 import { getGitStatusSummary } from '../lib/git.js';
 
@@ -88,15 +89,17 @@ function formatStatusLine({ vessel, summary, styles, showAll, showRebase }) {
   return `${prefix}: ${parts.join('; ')}`;
 }
 
-export async function reportStatus(vessels, { showAll = false, showRebase = false } = {}) {
+export async function reportStatus(vessels, { showAll = false, showRebase = false, deep = false } = {}) {
   const styles = createStyles();
+
+  const entries = [];
 
   for (const vessel of vessels) {
     const repoPath = vessel.target;
     const isPresent = await exists(repoPath);
 
     if (!isPresent) {
-      console.log(formatMissingLine(vessel, styles));
+      entries.push({ vessel, status: 'missing' });
       continue;
     }
 
@@ -107,19 +110,99 @@ export async function reportStatus(vessels, { showAll = false, showRebase = fals
         rebaseBaseRef: showRebase ? DEFAULT_REBASE_REF : null,
       });
 
-      const syncState = summary.sync ?? { isInSync: true };
-      const isActionable = !summary.isClean || !syncState.isInSync;
-      const rebaseAttention =
-        showRebase && summary.rebase && (summary.rebase.status === 'needs' || summary.rebase.status === 'unknown');
-
-      if (!showAll && !isActionable && !rebaseAttention) {
-        continue;
-      }
-
-      console.log(formatStatusLine({ vessel, summary, styles, showAll, showRebase }));
+      entries.push({ vessel, summary });
     } catch (error) {
-      const message = `${styles.bold(vessel.name)}: ${styles.red(`failed to read status - ${error.message}`)}`;
-      console.error(message);
+      entries.push({ vessel, error: error.message });
     }
   }
+
+  const lines = formatFleetStatusLines({ entries, showAll, showRebase, deep, styles, cwd: process.cwd() });
+  for (const line of lines) {
+    console.log(line);
+  }
+}
+
+function makeFleetLabel(manifestPath, cwd, styles) {
+  const relative = path.relative(cwd, manifestPath);
+  const label = relative && !relative.startsWith('..') ? relative : manifestPath;
+  return styles.bold(label);
+}
+
+function vesselNeedsAttention({ status, summary }, { showRebase }) {
+  if (status === 'missing' || status === 'error') return true;
+  if (!summary) return false;
+  const syncState = summary.sync ?? { isInSync: true };
+  const rebaseAttention =
+    showRebase && summary.rebase && (summary.rebase.status === 'needs' || summary.rebase.status === 'unknown');
+  return !summary.isClean || !syncState.isInSync || rebaseAttention;
+}
+
+function describeAttention(entry, styles, { showRebase }) {
+  if (entry.status === 'missing') return styles.red('missing');
+  if (entry.status === 'error') return styles.red('error');
+  const summary = entry.summary;
+  const syncState = summary.sync ?? { isInSync: true };
+  if (!summary.isClean) return styles.yellow('dirty');
+  if (!syncState.isInSync) return styles.yellow('out of sync');
+  if (showRebase && summary.rebase && summary.rebase.status === 'needs') return styles.yellow('needs rebase');
+  if (showRebase && summary.rebase && summary.rebase.status === 'unknown') return styles.red('rebase unknown');
+  return styles.green('clean');
+}
+
+export function formatFleetStatusLines({ entries, showAll, showRebase, deep, styles = createStyles(), cwd = process.cwd() }) {
+  const groups = new Map();
+
+  for (const entry of entries) {
+    const source = entry.vessel.source || '<unknown>'; // group by manifest path
+    if (!groups.has(source)) {
+      groups.set(source, []);
+    }
+    groups.get(source).push(entry);
+  }
+
+  const lines = [];
+
+  for (const [manifestPath, fleetEntries] of groups.entries()) {
+    const total = fleetEntries.length;
+    const attentionEntries = fleetEntries.filter((e) => vesselNeedsAttention(e, { showRebase }));
+    const cleanCount = total - attentionEntries.length;
+
+    if (!showAll && attentionEntries.length === 0) {
+      continue;
+    }
+
+    const label = makeFleetLabel(manifestPath, cwd, styles);
+    let line;
+    if (attentionEntries.length === 0) {
+      line = `${label}: ${styles.green('clean')} (${cleanCount}/${total})`;
+    } else {
+      const attentionText = attentionEntries
+        .map((e) => `${styles.bold(e.vessel.name)} ${describeAttention(e, styles, { showRebase })}`)
+        .join(', ');
+      line = `${label}: ${styles.yellow(`${cleanCount}/${total} clean`)}, attention: ${attentionText}`;
+    }
+
+    lines.push(line);
+
+    if (deep) {
+      const sorted = fleetEntries.slice().sort((a, b) => a.vessel.name.localeCompare(b.vessel.name));
+      for (const entry of sorted) {
+        const needs = vesselNeedsAttention(entry, { showRebase });
+        if (!showAll && !needs) continue;
+
+        if (entry.status === 'missing') {
+          lines.push(`  - ${formatMissingLine(entry.vessel, styles)}`);
+          continue;
+        }
+        if (entry.status === 'error') {
+          lines.push(`  - ${styles.bold(entry.vessel.name)}: ${styles.red(`failed to read status - ${entry.error}`)}`);
+          continue;
+        }
+
+        lines.push(`  - ${formatStatusLine({ vessel: entry.vessel, summary: entry.summary, styles, showAll: true, showRebase })}`);
+      }
+    }
+  }
+
+  return lines;
 }

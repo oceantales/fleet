@@ -74,8 +74,9 @@ Description:
   Show branch and git status per vessel, focusing on repos that need attention.
 
 Options:
-  -a, --all        Show every vessel, even if clean and in sync.
+  -a, --all        Show every vessel/fleet, even if clean and in sync.
   --show-rebase    Include rebase guidance vs origin/main.
+  --deep           Expand fleets into grouped vessel listings.
   -h, --help       Show this help message`);
       return true;
     }
@@ -229,12 +230,15 @@ async function main() {
       const statusArgs = commandArgs;
       let showAll = false;
       let showRebase = false;
+      let deep = false;
 
       for (const arg of statusArgs) {
         if (arg === '-a' || arg === '--all') {
           showAll = true;
         } else if (arg === '--show-rebase') {
           showRebase = true;
+        } else if (arg === '--deep') {
+          deep = true;
         } else {
           console.error(`Unknown option for status: ${arg}`);
           process.exitCode = 1;
@@ -242,7 +246,7 @@ async function main() {
         }
       }
 
-      await reportStatus(vessels, { showAll, showRebase });
+      await reportStatus(vessels, { showAll, showRebase, deep });
       break;
     }
     case 'update': {
