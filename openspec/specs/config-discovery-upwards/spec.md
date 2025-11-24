@@ -1,4 +1,8 @@
-## MODIFIED Requirements
+# config-discovery-upwards Specification
+
+## Purpose
+TBD - created by archiving change discover-parent-manifest. Update Purpose after archive.
+## Requirements
 ### Requirement: Fleet Configuration Discovery
 The CLI MUST resolve the active fleet configuration by searching for `.fleet.yml` starting at the current working directory and walking up through parent directories until it finds one. If none of those directories contain `.fleet.yml`, it MUST load `$HOME/.config/fleet/fleet.yml` when present. The command MUST exit with a descriptive error when neither search yields a configuration.
 
@@ -19,3 +23,4 @@ The CLI MUST resolve the active fleet configuration by searching for `.fleet.yml
 - **AND** `$HOME/.config/fleet/fleet.yml` exists
 - **WHEN** a Fleet command runs
 - **THEN** the CLI loads configuration from the home config path
+

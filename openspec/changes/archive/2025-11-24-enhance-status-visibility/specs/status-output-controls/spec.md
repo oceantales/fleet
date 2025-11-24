@@ -1,4 +1,4 @@
-## MODIFIED Requirements
+## ADDED Requirements
 ### Requirement: Status Command
 Fleet MUST summarize each vessel on a single line containing the vessel name, the checked-out branch, and the condensed git status. The command MUST support opt-in formatting and filtering controls that prioritize vessels needing attention.
 
