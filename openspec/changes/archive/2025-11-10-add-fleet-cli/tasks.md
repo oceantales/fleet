@@ -6,23 +6,23 @@
 - [x] Configuration loading & validation
   - Acceptance:
     - Loader checks cwd `.fleet.yml`, then `$HOME/.config/fleet/fleet.yml`.
-    - Manifest parser enforces `boats` schema with name, remote, target, default branching, include resolution (no implicit fallback), and duplicate detection with descriptive errors.
+    - Manifest parser enforces `vessels` schema with name, remote, target, default branching, include resolution (no implicit fallback), and duplicate detection with descriptive errors.
 - [x] `fleet checkout`
   - Acceptance:
-    - Iterates boats, clones missing repos into each boat’s resolved `target` path.
+    - Iterates vessels, clones missing repos into each vessel’s resolved `target` path.
     - Skips existing directories with informative output.
 - [x] `fleet status`
   - Acceptance:
-    - Reports branch + clean/dirty summary per boat in single-line format.
+    - Reports branch + clean/dirty summary per vessel in single-line format.
     - Flags missing clones distinctly.
 - [x] `fleet update`
   - Acceptance:
-    - Verifies clean working tree before rebasing onto remote branch from the boat’s target.
-    - Aborts on conflicts, warning the user, and skips dirty or missing boats with warnings while continuing processing.
+    - Verifies clean working tree before rebasing onto remote branch from the vessel’s target.
+    - Aborts on conflicts, warning the user, and skips dirty or missing vessels with warnings while continuing processing.
 - [x] `fleet init`
   - Acceptance:
     - Creates a commented `.fleet.yml` stub in the current directory without overwriting existing files.
-    - Stub documents includes, boat metadata (name, remote, target), default branch guidance, and description notes.
+    - Stub documents includes, vessel metadata (name, remote, target), default branch guidance, and description notes.
 - [x] Documentation & release prep
   - Acceptance:
     - README quickstart covers installation, config format, and command usage.

@@ -1,6 +1,6 @@
 # Fleet CLI
 
-Fleet is a lightweight command-line tool for keeping an overview of your git repositories—your fleet of boats. Install it globally to clone, inspect, and update every repository defined in a Fleet manifest.
+Fleet is a lightweight command-line tool for keeping an overview of your git repositories—your fleet of vessels. Install it globally to clone, inspect, and update every repository defined in a Fleet manifest.
 
 ## Requirements
 
@@ -31,7 +31,7 @@ fleet version
 
    ```yaml
    # .fleet.yml
-   boats:
+   vessels:
      - name: ocean-app
        remote: git@github.com:oceantales/ocean-app.git
        target: ~/Projects/work/ocean-app
@@ -41,19 +41,21 @@ fleet version
        description: Documentation portal
    ```
 
+   Legacy manifests that still use the `boats` key are supported, but new manifests should prefer `vessels`.
+
 2. (Optional) Layer additional manifests—for example, personal vs. work fleets:
 
    ```yaml
    # ~/.config/fleet/fleet.yml
    includes:
      - ~/work/team/fleet.yml
-   boats:
+   vessels:
      - name: personal-blog
        remote: git@github.com:username/blog.git
        target: ~/Projects/personal/blog
    ```
 
-3. Acquire repositories as you go (remote hub or existing boat berth):
+3. Acquire repositories as you go (remote hub or existing vessel berth):
 
    ```bash
    fleet acquire git@github.com:oceantales/new-service.git new-service "Internal API gateway"
@@ -64,8 +66,8 @@ fleet version
 
    ```bash
    fleet version       # Print the CLI version and exit
-   fleet checkout      # Clone missing boats into their configured targets
-   fleet status        # Actionable status summary per boat (-a for all boats)
+   fleet checkout      # Clone missing vessels into their configured targets
+   fleet status        # Actionable status summary per vessel (-a for all vessels)
    fleet update        # Rebase clean branches onto their origin counterpart
    fleet push          # Push clean branches that are ahead of origin
    ```
@@ -75,12 +77,12 @@ By default Fleet looks for `.fleet.yml` in the current directory. If not found, 
 ## Commands
 
 - `fleet init` — scaffolds a commented `.fleet.yml` manifest in the current directory.
-- `fleet acquire <remote|path> [name] [description]` — acquires a boat from a remote hub or existing boat berth; for paths it reads the repo’s origin and uses the repo path as the target.
-- `fleet checkout` — clones all boats that are not yet present at their configured targets.
-- `fleet status` — prints bold, color-coded lines for each boat that needs attention (missing, dirty, out-of-sync). Pass `-a|--all` to show every boat and `--show-rebase` to highlight branches not rebased onto `origin/main`.
-- `fleet update` — fetches and rebases clean boats onto their remote branch, skipping dirty or missing repositories with warnings.
+- `fleet acquire <remote|path> [name] [description]` — acquires a vessel from a remote hub or existing vessel berth; for paths it reads the repo’s origin and uses the repo path as the target.
+- `fleet checkout` — clones all vessels that are not yet present at their configured targets.
+- `fleet status` — prints bold, color-coded lines for each vessel that needs attention (missing, dirty, out-of-sync). Pass `-a|--all` to show every vessel and `--show-rebase` to highlight branches not rebased onto `origin/main`.
+- `fleet update` — fetches and rebases clean vessels onto their remote branch, skipping dirty or missing repositories with warnings.
 - `fleet version` — prints the installed Fleet version.
-- `fleet push` — fetches `origin` and pushes each clean boat whose branch is ahead of `origin/<branch>`, skipping dirty, missing, or in-sync boats.
+- `fleet push` — fetches `origin` and pushes each clean vessel whose branch is ahead of `origin/<branch>`, skipping dirty, missing, or in-sync vessels.
 
 ### YAML Parser Notes
 

@@ -2,7 +2,7 @@ import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { FleetConfigError } from '../lib/config.js';
 import { runGit } from '../lib/git.js';
-import { addBoatEntry, appendBoatToManifest, deriveNameFromRemote } from './add.js';
+import { addVesselEntry, appendVesselToManifest, deriveNameFromRemote } from './add.js';
 
 async function pathIsDirectory(maybePath) {
   try {
@@ -31,7 +31,7 @@ async function readOriginRemote(repoPath) {
   return remote;
 }
 
-async function captureExistingRepo({ manifestPath, existingBoats, repoPath, name, description }) {
+async function captureExistingRepo({ manifestPath, existingVessels, repoPath, name, description }) {
   const absolutePath = path.resolve(repoPath);
   const isDir = await pathIsDirectory(absolutePath);
   if (!isDir) {
@@ -69,10 +69,10 @@ async function captureExistingRepo({ manifestPath, existingBoats, repoPath, name
     );
   }
 
-  await appendBoatToManifest({
+  await appendVesselToManifest({
     manifestPath,
-    existingBoats,
-    boat: {
+    existingVessels,
+    vessel: {
       name: candidateName,
       remote,
       target: repoRoot,
@@ -82,9 +82,9 @@ async function captureExistingRepo({ manifestPath, existingBoats, repoPath, name
   });
 }
 
-export async function acquireBoat({
+export async function acquireVessel({
   manifestPath,
-  existingBoats,
+  existingVessels,
   target,
   name,
   description,
@@ -101,7 +101,7 @@ export async function acquireBoat({
   if (isLocalPath) {
     await captureExistingRepo({
       manifestPath,
-      existingBoats,
+      existingVessels,
       repoPath: resolvedPath,
       name,
       description,
@@ -109,9 +109,9 @@ export async function acquireBoat({
     return;
   }
 
-  await addBoatEntry({
+  await addVesselEntry({
     manifestPath,
-    existingBoats,
+    existingVessels,
     remote: target,
     name,
     description,

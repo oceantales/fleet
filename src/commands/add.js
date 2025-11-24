@@ -49,30 +49,30 @@ function formatScalar(value) {
   return JSON.stringify(value);
 }
 
-function serializeManifest({ includes = [], boats = [] }) {
+function serializeManifest({ includes = [], vessels = [] }) {
   const lines = [];
   if (includes.length > 0) {
     lines.push('includes:');
     for (const entry of includes) {
       lines.push(`  - ${formatScalar(entry)}`);
     }
-    if (boats.length > 0) {
+    if (vessels.length > 0) {
       lines.push('');
     }
   }
 
-  lines.push('boats:');
-  if (boats.length === 0) {
+  lines.push('vessels:');
+  if (vessels.length === 0) {
     lines.push('  []');
   } else {
-    for (const boat of boats) {
-      const keys = Object.keys(boat);
+    for (const vessel of vessels) {
+      const keys = Object.keys(vessel);
       if (!keys.includes('name')) {
-        throw new FleetConfigError('Cannot serialize boat without a name.');
+        throw new FleetConfigError('Cannot serialize vessel without a name.');
       }
 
       keys.forEach((key, index) => {
-        const value = boat[key];
+        const value = vessel[key];
         if (value === undefined) {
           return;
         }
@@ -88,14 +88,18 @@ function serializeManifest({ includes = [], boats = [] }) {
 
 function parseManifestFile(rawContent, manifestPath) {
   if (!rawContent.trim()) {
-    return { includes: [], boats: [] };
+    return { includes: [], vessels: [] };
   }
 
   try {
     const parsed = parseSimpleYaml(rawContent);
     return {
       includes: Array.isArray(parsed.includes) ? parsed.includes : [],
-      boats: Array.isArray(parsed.boats) ? parsed.boats : [],
+      vessels: Array.isArray(parsed.vessels)
+        ? parsed.vessels
+        : Array.isArray(parsed.boats)
+          ? parsed.boats
+          : [],
     };
   } catch (error) {
     if (error instanceof SimpleYamlError) {
@@ -105,13 +109,13 @@ function parseManifestFile(rawContent, manifestPath) {
   }
 }
 
-export async function appendBoatToManifest({
+export async function appendVesselToManifest({
   manifestPath,
-  existingBoats,
-  boat,
+  existingVessels,
+  vessel,
   operationLabel = 'add',
 }) {
-  const { name, remote, target, description } = boat ?? {};
+  const { name, remote, target, description } = vessel ?? {};
 
   if (!remote) {
     throw new FleetConfigError(
@@ -120,24 +124,24 @@ export async function appendBoatToManifest({
   }
 
   if (!name) {
-    throw new FleetConfigError('Boat name is required before writing to the manifest.');
+    throw new FleetConfigError('Vessel name is required before writing to the manifest.');
   }
 
   if (!target) {
     throw new FleetConfigError('Target path is required before writing to the manifest.');
   }
 
-  const duplicateRemote = existingBoats.find((existingBoat) => existingBoat.remote === remote);
+  const duplicateRemote = existingVessels.find((existing) => existing.remote === remote);
   if (duplicateRemote) {
     throw new FleetConfigError(
-      `Remote "${remote}" already exists under boat "${duplicateRemote.name}".`,
+      `Remote "${remote}" already exists under vessel "${duplicateRemote.name}".`,
     );
   }
 
-  const duplicateName = existingBoats.find((existingBoat) => existingBoat.name === name);
+  const duplicateName = existingVessels.find((existing) => existing.name === name);
   if (duplicateName) {
     throw new FleetConfigError(
-      `Boat "${name}" already exists in manifest ${duplicateName.source}. Choose a different name.`,
+      `Vessel "${name}" already exists in manifest ${duplicateName.source}. Choose a different name.`,
     );
   }
 
@@ -147,25 +151,23 @@ export async function appendBoatToManifest({
   } catch (error) {
     if (error.code === 'ENOENT') {
       throw new FleetConfigError(
-        `Cannot ${operationLabel} boat because manifest ${manifestPath} does not exist. Run "fleet init" first.`,
+        `Cannot ${operationLabel} vessel because manifest ${manifestPath} does not exist. Run "fleet init" first.`,
       );
     }
     throw error;
   }
 
   const manifestData = parseManifestFile(manifestContent, manifestPath);
-  const updatedBoats = Array.isArray(manifestData.boats)
-    ? [...manifestData.boats]
+  const updatedVessels = Array.isArray(manifestData.vessels)
+    ? [...manifestData.vessels]
     : [];
 
-  const nameAlreadyPresent = updatedBoats.some((boatEntry) => boatEntry.name === name);
+  const nameAlreadyPresent = updatedVessels.some((entry) => entry.name === name);
   if (nameAlreadyPresent) {
-    throw new FleetConfigError(
-      `Boat "${name}" already exists in ${manifestPath}.`,
-    );
+    throw new FleetConfigError(`Vessel "${name}" already exists in ${manifestPath}.`);
   }
 
-  updatedBoats.push({
+  updatedVessels.push({
     name,
     remote,
     target,
@@ -174,7 +176,7 @@ export async function appendBoatToManifest({
 
   const serialized = serializeManifest({
     includes: manifestData.includes,
-    boats: updatedBoats,
+    vessels: updatedVessels,
   });
 
   await writeFile(manifestPath, serialized, 'utf8');
@@ -187,9 +189,9 @@ export async function appendBoatToManifest({
   }
 }
 
-export async function addBoatEntry({
+export async function addVesselEntry({
   manifestPath,
-  existingBoats,
+  existingVessels,
   remote,
   name,
   description,
@@ -207,10 +209,10 @@ export async function addBoatEntry({
   const manifestDir = path.dirname(manifestPath);
   const defaultTarget = path.join(manifestDir, candidateName);
 
-  await appendBoatToManifest({
+  await appendVesselToManifest({
     manifestPath,
-    existingBoats,
-    boat: {
+    existingVessels,
+    vessel: {
       name: candidateName,
       remote,
       target: defaultTarget,

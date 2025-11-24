@@ -1,7 +1,7 @@
-# Proposal: Add freight management for per-boat TODOs
+# Proposal: Add freight management for per-vessel TODOs
 
 ## Summary
-Introduce a `fleet freight` command to manage TODO items (called "freight" in Fleet's nautical terminology) across repositories. The feature enables quick addition and management of task notes in the correct repository, persisted as markdown files within each boat for direct access by developers, AI assistants, and tooling.
+Introduce a `fleet freight` command to manage TODO items (called "freight" in Fleet's nautical terminology) across repositories. The feature enables quick addition and management of task notes in the correct repository, persisted as markdown files within each vessel for direct access by developers, AI assistants, and tooling.
 
 ## Problem
 Fleet users frequently need to track TODOs and task notes across multiple repositories. Currently, there's no centralized way to:
@@ -29,17 +29,17 @@ Users resort to external task managers, scattered notes, or manual navigation be
 - Custom sorting (alphabetical, priority-based, etc.)
 
 ## Acceptance Criteria
-- [ ] `fleet freight:load [boat] <task>` adds a new TODO to the specified boat's FREIGHT.md
-- [ ] When PWD is a boat target directory, `[boat]` parameter is optional (auto-detected)
-- [ ] When PWD is not a boat directory, `<boat>` parameter is required
-- [ ] `fleet freight:show [boat]` displays all tasks for specified boat in chronological order
-- [ ] `fleet freight:show --all` displays freight from all boats
-- [ ] `fleet freight:show` without boat or --all uses PWD boat if available, otherwise errors
-- [ ] `fleet freight:progress [boat] <id>` marks task as in-progress
-- [ ] `fleet freight:done [boat] <id>` marks task as done
-- [ ] `fleet freight:unload [boat] <id>` removes task from FREIGHT.md
-- [ ] `fleet freight [boat]` launches interactive mode (Enquirer prompts)
-- [ ] `fleet freight` without boat prompts for boat selection interactively (Enquirer)
+- [ ] `fleet freight:load [vessel] <task>` adds a new TODO to the specified vessel's FREIGHT.md
+- [ ] When PWD is a vessel target directory, `[vessel]` parameter is optional (auto-detected)
+- [ ] When PWD is not a vessel directory, `<vessel>` parameter is required
+- [ ] `fleet freight:show [vessel]` displays all tasks for specified vessel in chronological order
+- [ ] `fleet freight:show --all` displays freight from all vessels
+- [ ] `fleet freight:show` without vessel or --all uses PWD vessel if available, otherwise errors
+- [ ] `fleet freight:progress [vessel] <id>` marks task as in-progress
+- [ ] `fleet freight:done [vessel] <id>` marks task as done
+- [ ] `fleet freight:unload [vessel] <id>` removes task from FREIGHT.md
+- [ ] `fleet freight [vessel]` launches interactive mode (Enquirer prompts)
+- [ ] `fleet freight` without vessel prompts for vessel selection interactively (Enquirer)
 - [ ] Task identification supports both line numbers and search expressions
 - [ ] Search expression matching is case-insensitive
 - [ ] Search expression matching single line uses that task automatically
@@ -58,39 +58,39 @@ Freight commands use colon-separated subcommands following the pattern `fleet [c
 
 ```bash
 # Non-interactive commands
-fleet freight:load [boat] <task>            # Add new task
-fleet freight:show [boat]                   # Show tasks for specific boat
-fleet freight:show --all                    # Show tasks from all boats
-fleet freight:progress [boat] <id>          # Mark task in-progress
-fleet freight:done [boat] <id>              # Mark task done
-fleet freight:unload [boat] <id>            # Remove task
+fleet freight:load [vessel] <task>            # Add new task
+fleet freight:show [vessel]                   # Show tasks for specific vessel
+fleet freight:show --all                    # Show tasks from all vessels
+fleet freight:progress [vessel] <id>          # Mark task in-progress
+fleet freight:done [vessel] <id>              # Mark task done
+fleet freight:unload [vessel] <id>            # Remove task
 
 # Interactive mode
-fleet freight [boat]                        # Interactive mode for specified boat
-fleet freight                               # Prompt to select boat, then enter interactive
+fleet freight [vessel]                        # Interactive mode for specified vessel
+fleet freight                               # Prompt to select vessel, then enter interactive
 ```
 
 **Notation conventions** (consistent with Fleet CLI):
 - `<>` angle brackets = required parameter
 - `[]` square brackets = optional parameter
 
-**Boat auto-detection** (like `git`):
-When PWD is a boat target directory, `[boat]` parameter is optional and will be auto-detected:
+**Vessel auto-detection** (like `git`):
+When PWD is a vessel target directory, `[vessel]` parameter is optional and will be auto-detected:
 ```bash
-# Inside /path/to/ocean-app (a boat target)
+# Inside /path/to/ocean-app (a vessel target)
 fleet freight:show                          # ✅ Auto-detects ocean-app
 fleet freight:load "Fix auth bug"           # ✅ Auto-detects ocean-app
 fleet freight:done 5                        # ✅ Auto-detects ocean-app
 
-# Outside any boat directory
-fleet freight:show                          # ❌ Error: "Not in a boat directory. Specify <boat> or use --all"
-fleet freight:show ocean-app                # ✅ Explicit boat name
-fleet freight:show --all                    # ✅ Show all boats
+# Outside any vessel directory
+fleet freight:show                          # ❌ Error: "Not in a vessel directory. Specify <vessel> or use --all"
+fleet freight:show ocean-app                # ✅ Explicit vessel name
+fleet freight:show --all                    # ✅ Show all vessels
 ```
 
 **Command naming rationale**:
-- `freight:show` (not `freight:list`) avoids ambiguity: "show" clearly means "display freight content for boat(s)", while "list" could imply "list all boats"
-- Boat parameter optional when PWD is a boat directory: consistent with git's behavior (auto-detect repo context)
+- `freight:show` (not `freight:list`) avoids ambiguity: "show" clearly means "display freight content for vessel(s)", while "list" could imply "list all vessels"
+- Vessel parameter optional when PWD is a vessel directory: consistent with git's behavior (auto-detect repo context)
 
 ### Task Identification with `<id>`
 Commands accept either **line numbers** or **search expressions** for `<id>`:
@@ -177,7 +177,7 @@ Example: If task #3 is marked done, it stays as the 3rd item:
 ## Out of Scope
 - Graphical interfaces or web dashboards
 - Synchronization with external task systems
-- Multi-boat task dependencies
+- Multi-vessel task dependencies
 - Task templates or recurring tasks
 - Due dates, reminders, or notifications
 - Migration from other TODO formats (users can manually convert)
@@ -195,7 +195,7 @@ Example: If task #3 is marked done, it stays as the 3rd item:
 1. **Command syntax**: Subcommand pattern with colons (`fleet freight:load`, `fleet freight:show`)
    - Fits Fleet's command flow pattern
    - Clear command boundaries for shell completion
-   - `freight:show` (not `list`) avoids ambiguity between "list boats" vs "show freight"
+   - `freight:show` (not `list`) avoids ambiguity between "list vessels" vs "show freight"
 
 2. **Interactive mode**: **Enquirer** (npm package)
    - Only **1 npm dependency** (ansi-colors)
@@ -204,12 +204,12 @@ Example: If task #3 is marked done, it stays as the 3rd item:
    - Used by: eslint, webpack, yarn, Cypress, Google Lighthouse, AWS Amplify
    - Cross-platform compatibility (no "fzf not installed" errors on Windows)
 
-3. **No-boat behavior**: Auto-detect from PWD or prompt
-   - When PWD is a boat target → auto-detect boat (like git)
-   - When PWD is not a boat → require explicit boat or `--all`
-   - `fleet freight` without boat → Enquirer prompt for boat selection (interactive mode)
-   - `fleet freight:show [boat]` → show specific boat or auto-detect from PWD
-   - `fleet freight:show --all` → aggregate view across all boats
+3. **No-vessel behavior**: Auto-detect from PWD or prompt
+   - When PWD is a vessel target → auto-detect vessel (like git)
+   - When PWD is not a vessel → require explicit vessel or `--all`
+   - `fleet freight` without vessel → Enquirer prompt for vessel selection (interactive mode)
+   - `fleet freight:show [vessel]` → show specific vessel or auto-detect from PWD
+   - `fleet freight:show --all` → aggregate view across all vessels
 
 4. **Unload command**: Yes, explicit `freight:unload` subcommand included
 

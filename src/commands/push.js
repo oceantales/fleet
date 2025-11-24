@@ -11,62 +11,62 @@ async function exists(dirPath) {
   }
 }
 
-export async function pushBoats(boats) {
-  for (const boat of boats) {
-    const repoPath = boat.target;
+export async function pushVessels(vessels) {
+  for (const vessel of vessels) {
+    const repoPath = vessel.target;
     const isPresent = await exists(repoPath);
 
     if (!isPresent) {
-      console.warn(`[missing] ${boat.name}: repository not cloned`);
+      console.warn(`[missing] ${vessel.name}: repository not cloned`);
       continue;
     }
 
     try {
       await runGit(['fetch', 'origin'], { cwd: repoPath, capture: false });
     } catch (error) {
-      console.error(`[error] ${boat.name}: failed to fetch origin - ${error.message}`);
+      console.error(`[error] ${vessel.name}: failed to fetch origin - ${error.message}`);
       continue;
     }
 
     let summary;
     try {
       summary = await getGitStatusSummary(repoPath, {
-        defaultBranch: boat.branch,
+        defaultBranch: vessel.branch,
         includeRemote: true,
       });
     } catch (error) {
-      console.error(`[error] ${boat.name}: unable to read status - ${error.message}`);
+      console.error(`[error] ${vessel.name}: unable to read status - ${error.message}`);
       continue;
     }
 
     if (!summary.isClean) {
       console.warn(
-        `[skip] ${boat.name}: local changes detected (${summary.staged} staged, ${summary.unstaged} unstaged); resolve before pushing`,
+        `[skip] ${vessel.name}: local changes detected (${summary.staged} staged, ${summary.unstaged} unstaged); resolve before pushing`,
       );
       continue;
     }
 
     const sync = summary.sync;
     if (!sync || !sync.ref) {
-      console.warn(`[skip] ${boat.name}: no tracking branch configured`);
+      console.warn(`[skip] ${vessel.name}: no tracking branch configured`);
       continue;
     }
 
     if (!sync.exists) {
-      console.warn(`[skip] ${boat.name}: tracking ref ${sync.ref} is unavailable`);
+      console.warn(`[skip] ${vessel.name}: tracking ref ${sync.ref} is unavailable`);
       continue;
     }
 
     if (sync.ahead <= 0) {
-      console.log(`[skip] ${boat.name}: already in sync with ${sync.ref}`);
+      console.log(`[skip] ${vessel.name}: already in sync with ${sync.ref}`);
       continue;
     }
 
     try {
-      await runGit(['push', 'origin', boat.branch], { cwd: repoPath, capture: false });
-      console.log(`[pushed] ${boat.name}: pushed ${sync.ahead} commit(s) to ${sync.ref}`);
+      await runGit(['push', 'origin', vessel.branch], { cwd: repoPath, capture: false });
+      console.log(`[pushed] ${vessel.name}: pushed ${sync.ahead} commit(s) to ${sync.ref}`);
     } catch (error) {
-      console.error(`[error] ${boat.name}: failed to push - ${error.message}`);
+      console.error(`[error] ${vessel.name}: failed to push - ${error.message}`);
     }
   }
 }

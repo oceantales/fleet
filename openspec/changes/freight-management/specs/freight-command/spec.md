@@ -3,49 +3,49 @@
 ## ADDED Requirements
 
 ### Requirement: Freight Load Command
-Fleet MUST provide a command to add TODO items (freight) to a boat's FREIGHT.md file, preserving chronological order and using markdown checkbox syntax.
+Fleet MUST provide a command to add TODO items (freight) to a vessel's FREIGHT.md file, preserving chronological order and using markdown checkbox syntax.
 
-#### Scenario: Add task to existing boat with explicit name
-- **GIVEN** a boat named `ocean-app` exists in the fleet configuration
-- **AND** the boat's target directory exists
+#### Scenario: Add task to existing vessel with explicit name
+- **GIVEN** a vessel named `ocean-app` exists in the fleet configuration
+- **AND** the vessel's target directory exists
 - **WHEN** user runs `fleet freight:load ocean-app "Setup authentication"`
-- **THEN** Fleet appends `- [ ] Setup authentication` to `<boat-target>/FREIGHT.md`
+- **THEN** Fleet appends `- [ ] Setup authentication` to `<vessel-target>/FREIGHT.md`
 - **AND** creates FREIGHT.md if it doesn't exist
 - **AND** reports success with task position
 
 #### Scenario: Add task with PWD auto-detection
 - **GIVEN** PWD is `/home/user/projects/ocean-app`
-- **AND** `/home/user/projects/ocean-app` is the target directory for boat `ocean-app`
-- **WHEN** user runs `fleet freight:load "Fix login bug"` (no boat specified)
-- **THEN** Fleet auto-detects boat as `ocean-app`
+- **AND** `/home/user/projects/ocean-app` is the target directory for vessel `ocean-app`
+- **WHEN** user runs `fleet freight:load "Fix login bug"` (no vessel specified)
+- **THEN** Fleet auto-detects vessel as `ocean-app`
 - **AND** appends `- [ ] Fix login bug` to `/home/user/projects/ocean-app/FREIGHT.md`
-- **AND** reports success with boat name and task position
+- **AND** reports success with vessel name and task position
 
-#### Scenario: Add task to boat without FREIGHT.md
-- **GIVEN** a boat exists locally but has no FREIGHT.md file
+#### Scenario: Add task to vessel without FREIGHT.md
+- **GIVEN** a vessel exists locally but has no FREIGHT.md file
 - **WHEN** user runs freight load command
-- **THEN** Fleet creates FREIGHT.md with header `# Freight for <boat-name>`
+- **THEN** Fleet creates FREIGHT.md with header `# Freight for <vessel-name>`
 - **AND** appends the task as `- [ ] <task description>`
 - **AND** preserves executable bit and ownership
 
-#### Scenario: Reject load when not in boat directory and no boat specified
-- **GIVEN** PWD is `/home/user/workspace` (not a boat target)
-- **AND** no boat name is provided
+#### Scenario: Reject load when not in vessel directory and no vessel specified
+- **GIVEN** PWD is `/home/user/workspace` (not a vessel target)
+- **AND** no vessel name is provided
 - **WHEN** user runs `fleet freight:load "Some task"`
-- **THEN** Fleet exits with error "Not in a boat directory. Please specify <boat> or run from a boat directory"
-- **AND** lists available boats as suggestion
+- **THEN** Fleet exits with error "Not in a vessel directory. Please specify <vessel> or run from a vessel directory"
+- **AND** lists available vessels as suggestion
 
-#### Scenario: Reject load for invalid boat name
-- **GIVEN** a boat name `nonexistent-boat` doesn't exist in fleet configuration
-- **WHEN** user runs `fleet freight:load nonexistent-boat "Some task"`
-- **THEN** Fleet exits with error "Boat 'nonexistent-boat' not found in fleet"
-- **AND** prints available boat names as suggestion
+#### Scenario: Reject load for invalid vessel name
+- **GIVEN** a vessel name `nonexistent-vessel` doesn't exist in fleet configuration
+- **WHEN** user runs `fleet freight:load nonexistent-vessel "Some task"`
+- **THEN** Fleet exits with error "Vessel 'nonexistent-vessel' not found in fleet"
+- **AND** prints available vessel names as suggestion
 
 ### Requirement: Freight Show Command
-Fleet MUST provide a command to display all freight items from a boat's FREIGHT.md in chronological order.
+Fleet MUST provide a command to display all freight items from a vessel's FREIGHT.md in chronological order.
 
-#### Scenario: Show freight for explicit boat
-- **GIVEN** a boat `ocean-app` has FREIGHT.md with multiple checkbox items in various states
+#### Scenario: Show freight for explicit vessel
+- **GIVEN** a vessel `ocean-app` has FREIGHT.md with multiple checkbox items in various states
 - **WHEN** user runs `fleet freight:show ocean-app`
 - **THEN** Fleet displays all checkbox lines with task IDs (line numbers)
 - **AND** preserves original file order regardless of checkbox state
@@ -53,51 +53,51 @@ Fleet MUST provide a command to display all freight items from a boat's FREIGHT.
 - **AND** omits non-checkbox lines from task list but preserves them in file
 
 #### Scenario: Show freight with PWD auto-detection
-- **GIVEN** PWD is `/home/user/projects/ocean-app` (boat target)
+- **GIVEN** PWD is `/home/user/projects/ocean-app` (vessel target)
 - **AND** `ocean-app` has FREIGHT.md with tasks
-- **WHEN** user runs `fleet freight:show` (no boat specified)
-- **THEN** Fleet auto-detects boat as `ocean-app`
+- **WHEN** user runs `fleet freight:show` (no vessel specified)
+- **THEN** Fleet auto-detects vessel as `ocean-app`
 - **AND** displays all tasks for ocean-app
 
-#### Scenario: Show freight for boat without FREIGHT.md
-- **GIVEN** a boat has no FREIGHT.md file
-- **WHEN** user runs `fleet freight:show <boat>`
-- **THEN** Fleet reports "No freight found for <boat>"
+#### Scenario: Show freight for vessel without FREIGHT.md
+- **GIVEN** a vessel has no FREIGHT.md file
+- **WHEN** user runs `fleet freight:show <vessel>`
+- **THEN** Fleet reports "No freight found for <vessel>"
 - **AND** exits successfully without error
 
-#### Scenario: Show freight from all boats
-- **GIVEN** multiple boats have FREIGHT.md files
+#### Scenario: Show freight from all vessels
+- **GIVEN** multiple vessels have FREIGHT.md files
 - **WHEN** user runs `fleet freight:show --all`
-- **THEN** Fleet displays freight grouped by boat name
-- **AND** shows boat name headers separating each boat's tasks
+- **THEN** Fleet displays freight grouped by vessel name
+- **AND** shows vessel name headers separating each vessel's tasks
 
-#### Scenario: Error when no boat specified and not in boat directory
-- **GIVEN** PWD is `/home/user/workspace` (not a boat target)
-- **WHEN** user runs `fleet freight:show` (no boat, no --all)
-- **THEN** Fleet exits with error "Not in a boat directory. Specify <boat> or use --all"
-- **AND** suggests available boats
+#### Scenario: Error when no vessel specified and not in vessel directory
+- **GIVEN** PWD is `/home/user/workspace` (not a vessel target)
+- **WHEN** user runs `fleet freight:show` (no vessel, no --all)
+- **THEN** Fleet exits with error "Not in a vessel directory. Specify <vessel> or use --all"
+- **AND** suggests available vessels
 
 ### Requirement: Freight State Transitions
 Fleet MUST provide commands to mark freight items as in-progress or done while preserving chronological position in FREIGHT.md.
 
 #### Scenario: Mark task as in-progress
-- **GIVEN** a boat has FREIGHT.md with task ID 3 in state `- [ ]`
-- **WHEN** user runs freight progress command with boat and task ID
+- **GIVEN** a vessel has FREIGHT.md with task ID 3 in state `- [ ]`
+- **WHEN** user runs freight progress command with vessel and task ID
 - **THEN** Fleet changes line 3 checkbox from `[ ]` to `[~]`
 - **AND** preserves task position (remains line 3)
 - **AND** preserves all other file content and ordering
 - **AND** reports updated state
 
 #### Scenario: Mark task as done
-- **GIVEN** a boat has FREIGHT.md with task ID 5 in state `- [ ]` or `- [~]`
-- **WHEN** user runs freight done command with boat and task ID
+- **GIVEN** a vessel has FREIGHT.md with task ID 5 in state `- [ ]` or `- [~]`
+- **WHEN** user runs freight done command with vessel and task ID
 - **THEN** Fleet changes line 5 checkbox to `[x]`
 - **AND** preserves task position (remains line 5)
 - **AND** preserves all other file content and ordering
 - **AND** reports completion
 
 #### Scenario: Invalid task ID
-- **GIVEN** a boat has FREIGHT.md with 10 tasks
+- **GIVEN** a vessel has FREIGHT.md with 10 tasks
 - **WHEN** user runs state transition with task ID 15
 - **THEN** Fleet exits with error "Task ID 15 not found"
 - **AND** does not modify FREIGHT.md
@@ -106,14 +106,14 @@ Fleet MUST provide commands to mark freight items as in-progress or done while p
 Fleet MUST provide a command to remove freight items from FREIGHT.md.
 
 #### Scenario: Remove specific task by line number
-- **GIVEN** a boat has FREIGHT.md with task on line 7
-- **WHEN** user runs `fleet freight:unload <boat> 7`
+- **GIVEN** a vessel has FREIGHT.md with task on line 7
+- **WHEN** user runs `fleet freight:unload <vessel> 7`
 - **THEN** Fleet removes line 7 from FREIGHT.md
 - **AND** preserves all other content
 - **AND** reports removal success
 
 #### Scenario: Remove with confirmation
-- **GIVEN** a boat has FREIGHT.md with task ID 2
+- **GIVEN** a vessel has FREIGHT.md with task ID 2
 - **WHEN** user runs freight unload without force flag
 - **THEN** Fleet prompts for confirmation
 - **AND** removes task only if user confirms
@@ -123,36 +123,36 @@ Fleet MUST provide a command to remove freight items from FREIGHT.md.
 Fleet MUST support both line numbers and search expressions for identifying tasks in state transition and unload commands.
 
 #### Scenario: Identify task by line number
-- **GIVEN** a boat has FREIGHT.md with 10 tasks
-- **WHEN** user runs `fleet freight:done <boat> 5`
+- **GIVEN** a vessel has FREIGHT.md with 10 tasks
+- **WHEN** user runs `fleet freight:done <vessel> 5`
 - **THEN** Fleet marks task on line 5 as done
 - **AND** reports success showing task content
 
 #### Scenario: Search expression matches single task
-- **GIVEN** a boat has FREIGHT.md with tasks including "- [ ] Setup user authentication"
+- **GIVEN** a vessel has FREIGHT.md with tasks including "- [ ] Setup user authentication"
 - **AND** no other task contains "user auth"
-- **WHEN** user runs `fleet freight:done <boat> "user auth"`
+- **WHEN** user runs `fleet freight:done <vessel> "user auth"`
 - **THEN** Fleet identifies the matching task automatically
 - **AND** marks it as done without prompting
 - **AND** reports which task was matched
 
 #### Scenario: Search expression matches multiple tasks
-- **GIVEN** a boat has FREIGHT.md with 3 tasks containing "database"
-- **WHEN** user runs `fleet freight:progress <boat> "database"`
+- **GIVEN** a vessel has FREIGHT.md with 3 tasks containing "database"
+- **WHEN** user runs `fleet freight:progress <vessel> "database"`
 - **THEN** Fleet presents fzf interface with the 3 matching tasks
 - **AND** user selects one task interactively
 - **AND** Fleet marks the selected task as in-progress
 
 #### Scenario: Search expression matches zero tasks
-- **GIVEN** a boat has FREIGHT.md without any task containing "deployment"
-- **WHEN** user runs `fleet freight:done <boat> "deployment"`
+- **GIVEN** a vessel has FREIGHT.md without any task containing "deployment"
+- **WHEN** user runs `fleet freight:done <vessel> "deployment"`
 - **THEN** Fleet exits with error "No tasks matching 'deployment'"
-- **AND** suggests running `fleet freight:list <boat>` to see all tasks
+- **AND** suggests running `fleet freight:list <vessel>` to see all tasks
 - **AND** does not modify FREIGHT.md
 
 #### Scenario: Search expression is case-insensitive
-- **GIVEN** a boat has FREIGHT.md with task "- [ ] Update API documentation"
-- **WHEN** user runs `fleet freight:done <boat> "api doc"`
+- **GIVEN** a vessel has FREIGHT.md with task "- [ ] Update API documentation"
+- **WHEN** user runs `fleet freight:done <vessel> "api doc"`
 - **THEN** Fleet matches the task (case-insensitive)
 - **AND** marks it as done
 
@@ -160,8 +160,8 @@ Fleet MUST support both line numbers and search expressions for identifying task
 Fleet MUST provide an interactive mode for browsing and managing freight when no action is specified.
 
 #### Scenario: Enter interactive mode
-- **GIVEN** a boat has FREIGHT.md with tasks
-- **WHEN** user runs freight command with boat but no action
+- **GIVEN** a vessel has FREIGHT.md with tasks
+- **WHEN** user runs freight command with vessel but no action
 - **THEN** Fleet enters interactive mode
 - **AND** displays numbered task list
 - **AND** shows action menu (mark in-progress, mark done, remove, quit)

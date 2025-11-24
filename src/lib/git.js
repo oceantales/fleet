@@ -188,7 +188,7 @@ async function detectUpstreamRef({ cwd, fallbackBranch, execOptions }) {
 
   if (!ref && fallbackBranch) {
     ref = `origin/${fallbackBranch}`;
-    source = 'boat-branch';
+    source = 'vessel-branch';
   }
 
   return { ref, source };

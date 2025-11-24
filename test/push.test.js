@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { pushBoats } from '../src/commands/push.js';
+import { pushVessels } from '../src/commands/push.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -45,7 +45,7 @@ async function cloneRemote(remoteDir, targetDir) {
   await configureUser(targetDir);
 }
 
-test('pushBoats pushes only clean repos that are ahead', async () => {
+test('pushVessels pushes only clean repos that are ahead', async () => {
   const tempDir = await mkdtemp(path.join(os.tmpdir(), 'fleet-push-'));
   await mkdir(tempDir, { recursive: true });
   const remoteDir = await initBareRemote(tempDir);
@@ -66,9 +66,9 @@ test('pushBoats pushes only clean repos that are ahead', async () => {
   await cloneRemote(remoteDir, dirtyDir);
   await writeFile(path.join(dirtyDir, 'README.md'), 'dirty edit\n', 'utf8');
 
-  await pushBoats([
-    { name: 'clean-boat', branch: 'main', target: cleanDir },
-    { name: 'dirty-boat', branch: 'main', target: dirtyDir },
+  await pushVessels([
+    { name: 'clean-vessel', branch: 'main', target: cleanDir },
+    { name: 'dirty-vessel', branch: 'main', target: dirtyDir },
   ]);
 
   const remoteHead = await runGitWithOutput(['rev-parse', 'refs/heads/main'], { cwd: remoteDir });

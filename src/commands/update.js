@@ -11,20 +11,20 @@ async function exists(dirPath) {
   }
 }
 
-export async function updateBoats(boats) {
-  for (const boat of boats) {
-    const repoPath = boat.target;
+export async function updateVessels(vessels) {
+  for (const vessel of vessels) {
+    const repoPath = vessel.target;
     const isPresent = await exists(repoPath);
 
     if (!isPresent) {
-      console.warn(`[missing] ${boat.name}: repository not cloned`);
+      console.warn(`[missing] ${vessel.name}: repository not cloned`);
       continue;
     }
 
     try {
       await runGit(['fetch', 'origin'], { cwd: repoPath, capture: false });
     } catch (error) {
-      console.error(`[error] ${boat.name}: failed to fetch origin - ${error.message}`);
+      console.error(`[error] ${vessel.name}: failed to fetch origin - ${error.message}`);
       continue;
     }
 
@@ -32,20 +32,20 @@ export async function updateBoats(boats) {
     try {
       statusLines = await ensureCleanWorkingTree(repoPath);
     } catch (error) {
-      console.error(`[error] ${boat.name}: unable to read status - ${error.message}`);
+      console.error(`[error] ${vessel.name}: unable to read status - ${error.message}`);
       continue;
     }
 
     if (statusLines.length > 0) {
       console.warn(
-        `[skip] ${boat.name}: local changes detected (${statusLines.length} files); resolve before updating`,
+        `[skip] ${vessel.name}: local changes detected (${statusLines.length} files); resolve before updating`,
       );
       continue;
     }
 
     try {
-      await runGit(['rebase', `origin/${boat.branch}`], { cwd: repoPath, capture: false });
-      console.log(`[updated] ${boat.name}: rebased ${boat.branch} onto origin/${boat.branch}`);
+      await runGit(['rebase', `origin/${vessel.branch}`], { cwd: repoPath, capture: false });
+      console.log(`[updated] ${vessel.name}: rebased ${vessel.branch} onto origin/${vessel.branch}`);
     } catch (error) {
       let aborted = false;
       try {
@@ -57,11 +57,11 @@ export async function updateBoats(boats) {
 
       if (aborted) {
         console.error(
-          `[conflict] ${boat.name}: rebase aborted due to conflicts; resolve manually and rerun update.`,
+          `[conflict] ${vessel.name}: rebase aborted due to conflicts; resolve manually and rerun update.`,
         );
       } else {
         console.error(
-          `[error] ${boat.name}: failed during rebase - ${error.message}`,
+          `[error] ${vessel.name}: failed during rebase - ${error.message}`,
         );
       }
     }

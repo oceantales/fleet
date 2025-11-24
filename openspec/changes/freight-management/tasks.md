@@ -2,13 +2,13 @@
 
 ## Phase 1: Foundation & Format
 
-### Task 1.0: PWD Boat Detection
+### Task 1.0: PWD Vessel Detection
 **Owner**: TBD
 **Dependencies**: None
 **Acceptance**:
-- [ ] Detect if PWD matches any boat target directory from fleet config
-- [ ] Return boat name if PWD is a boat target
-- [ ] Return null/undefined if PWD is not a boat target
+- [ ] Detect if PWD matches any vessel target directory from fleet config
+- [ ] Return vessel name if PWD is a vessel target
+- [ ] Return null/undefined if PWD is not a vessel target
 - [ ] Handle symlinks and relative paths correctly
 - [ ] Unit tests for various PWD scenarios
 - [ ] Reusable helper function for all freight commands
@@ -49,33 +49,33 @@
 **Owner**: TBD
 **Dependencies**: Task 1.0, Task 1.2, Task 1.3
 **Acceptance**:
-- [ ] `fleet freight:load [boat] <task>` adds `- [ ]` entry to FREIGHT.md
-- [ ] Auto-detects boat from PWD if `[boat]` omitted (Task 1.0)
-- [ ] Validates boat exists in fleet config
-- [ ] Errors if no boat specified and PWD is not a boat directory
+- [ ] `fleet freight:load [vessel] <task>` adds `- [ ]` entry to FREIGHT.md
+- [ ] Auto-detects vessel from PWD if `[vessel]` omitted (Task 1.0)
+- [ ] Validates vessel exists in fleet config
+- [ ] Errors if no vessel specified and PWD is not a vessel directory
 - [ ] Handles multi-word task descriptions
 - [ ] Creates FREIGHT.md with flat structure (no headlines) if missing
-- [ ] Prints confirmation with boat name and task position/line number
-- [ ] Error handling for missing boats, permission issues
+- [ ] Prints confirmation with vessel name and task position/line number
+- [ ] Error handling for missing vessels, permission issues
 
 ### Task 2.2: freight:show (Display Tasks)
 **Owner**: TBD
 **Dependencies**: Task 1.0, Task 1.1, Task 1.3
 **Acceptance**:
-- [ ] `fleet freight:show [boat]` displays all tasks for specified boat in chronological order
-- [ ] Auto-detects boat from PWD if `[boat]` omitted (Task 1.0)
-- [ ] `fleet freight:show --all` aggregates across all boats with boat name headers
-- [ ] `fleet freight:show` without boat or --all errors if PWD is not a boat directory
+- [ ] `fleet freight:show [vessel]` displays all tasks for specified vessel in chronological order
+- [ ] Auto-detects vessel from PWD if `[vessel]` omitted (Task 1.0)
+- [ ] `fleet freight:show --all` aggregates across all vessels with vessel name headers
+- [ ] `fleet freight:show` without vessel or --all errors if PWD is not a vessel directory
 - [ ] Visual distinction for states (colors, symbols)
 - [ ] Shows line numbers as task IDs
-- [ ] Handles boats without FREIGHT.md gracefully (no error, just "No freight")
+- [ ] Handles vessels without FREIGHT.md gracefully (no error, just "No freight")
 
 ### Task 2.3: freight:progress (Mark In-Progress)
 **Owner**: TBD
 **Dependencies**: Task 1.0, Task 1.2, Task 1.3, Task 2.6 (search expressions)
 **Acceptance**:
-- [ ] `fleet freight:progress [boat] <id>` changes `[ ]` to `[~]`
-- [ ] Auto-detects boat from PWD if `[boat]` omitted (Task 1.0)
+- [ ] `fleet freight:progress [vessel] <id>` changes `[ ]` to `[~]`
+- [ ] Auto-detects vessel from PWD if `[vessel]` omitted (Task 1.0)
 - [ ] Accepts line number or search expression for `<id>`
 - [ ] Preserves task position in file
 - [ ] Validates task ID exists
@@ -86,8 +86,8 @@
 **Owner**: TBD
 **Dependencies**: Task 1.0, Task 1.2, Task 1.3, Task 2.6 (search expressions)
 **Acceptance**:
-- [ ] `fleet freight:done [boat] <id>` changes checkbox to `[x]`
-- [ ] Auto-detects boat from PWD if `[boat]` omitted (Task 1.0)
+- [ ] `fleet freight:done [vessel] <id>` changes checkbox to `[x]`
+- [ ] Auto-detects vessel from PWD if `[vessel]` omitted (Task 1.0)
 - [ ] Accepts line number or search expression for `<id>`
 - [ ] Preserves task position in file
 - [ ] Works from any state (`[ ]` or `[~]` → `[x]`)
@@ -98,8 +98,8 @@
 **Owner**: TBD
 **Dependencies**: Task 1.0, Task 1.2, Task 1.3, Task 2.6 (search expressions)
 **Acceptance**:
-- [ ] `fleet freight:unload [boat] <id>` removes task line
-- [ ] Auto-detects boat from PWD if `[boat]` omitted (Task 1.0)
+- [ ] `fleet freight:unload [vessel] <id>` removes task line
+- [ ] Auto-detects vessel from PWD if `[vessel]` omitted (Task 1.0)
 - [ ] Accepts line number or search expression for `<id>`
 - [ ] Confirms removal with user (or `--force` flag)
 - [ ] Handles IDs that don't exist
@@ -123,9 +123,9 @@
 **Owner**: TBD
 **Dependencies**: Task 1.0, Task 2.2, Task 3.3 (Enquirer integration)
 **Acceptance**:
-- [ ] `fleet freight [boat]` enters interactive mode
-- [ ] Auto-detects boat from PWD if `[boat]` omitted (Task 1.0)
-- [ ] `fleet freight` without boat prompts for boat selection via Enquirer Select prompt
+- [ ] `fleet freight [vessel]` enters interactive mode
+- [ ] Auto-detects vessel from PWD if `[vessel]` omitted (Task 1.0)
+- [ ] `fleet freight` without vessel prompts for vessel selection via Enquirer Select prompt
 - [ ] Displays current freight list using Task 2.2 output
 - [ ] Shows available actions menu (Enquirer prompts)
 - [ ] Clean exit with Ctrl+C or quit command
@@ -146,7 +146,7 @@
 **Dependencies**: None
 **Acceptance**:
 - [ ] Install enquirer as dependency (only 1 transitive dep: ansi-colors)
-- [ ] Use Enquirer Select prompt for boat selection
+- [ ] Use Enquirer Select prompt for vessel selection
 - [ ] Use Enquirer AutoComplete for task selection with fuzzy matching
 - [ ] Format task list with line numbers and state indicators ([ ]/[~]/[x])
 - [ ] Handle Enquirer cancel events (Ctrl+C)
@@ -164,7 +164,7 @@
 - [ ] Document nvim plugin compatibility (checkmate.nvim, mkdx, toggle-checkbox.nvim)
 - [ ] Markdown format reference in help (flat structure, checkbox syntax)
 - [ ] Document Enquirer dependency for interactive mode (automatically available)
-- [ ] Explain PWD boat auto-detection behavior
+- [ ] Explain PWD vessel auto-detection behavior
 
 ### Task 4.2: Integration with Existing Commands
 **Owner**: TBD
@@ -175,7 +175,7 @@
 - [ ] Help text appears in main `fleet` usage output
 - [ ] Consistent error handling with other commands
 - [ ] Config loading reuses existing loadFleetConfig
-- [ ] Consistent boat validation pattern
+- [ ] Consistent vessel validation pattern
 - [ ] Add `enquirer` to package.json dependencies
 
 ### Task 4.3: Testing & Edge Cases
@@ -204,8 +204,8 @@
 **Owner**: TBD
 **Dependencies**: Task 2.2
 **Acceptance**:
-- [ ] `fleet freight` (no boat) shows all boats' freight
-- [ ] Group by boat or show flat chronological list
+- [ ] `fleet freight` (no vessel) shows all vessels' freight
+- [ ] Group by vessel or show flat chronological list
 - [ ] Filter by state across fleet
 
 ### Task 5.2: State Filtering
@@ -228,7 +228,7 @@
 - **Unit tests**: Markdown parser, file operations, state transitions
 - **Integration tests**: End-to-end command workflows with temporary git repos
 - **Manual testing**: nvim plugin compatibility (checkmate.nvim, mkdx)
-- **Performance**: Ensure reasonable performance with 100+ tasks per boat
+- **Performance**: Ensure reasonable performance with 100+ tasks per vessel
 
 ## Rollout Plan
 1. Merge Phase 1 & 2 for basic CLI functionality
@@ -249,12 +249,12 @@
 4. **File structure**: Flat list, no headlines by default
 5. **Search matching**: Case-insensitive by default
 6. **File operations**: Atomic writes only (temp file + rename), no file locking
-7. **Boat auto-detection**: When PWD is a boat target, `[boat]` parameter is optional (like git)
-   - `fleet freight:show` inside boat directory → auto-detect
-   - `fleet freight:load "task"` inside boat directory → auto-detect
+7. **Vessel auto-detection**: When PWD is a vessel target, `[vessel]` parameter is optional (like git)
+   - `fleet freight:show` inside vessel directory → auto-detect
+   - `fleet freight:load "task"` inside vessel directory → auto-detect
    - All commands support this convenience feature
 
 ## Open Implementation Questions
 
-1. Should we validate boat target directory exists before all operations?
-2. Should `freight:show --all` display with boat grouping headers or flat chronological across all boats?
+1. Should we validate vessel target directory exists before all operations?
+2. Should `freight:show --all` display with vessel grouping headers or flat chronological across all vessels?

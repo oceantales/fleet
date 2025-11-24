@@ -40,5 +40,5 @@ test('legacy --version flag still works', { concurrency: false }, async () => {
 test('fleet acquire -h prints command-specific help', { concurrency: false }, async () => {
   const output = await runCliWithArgs(['acquire', '-h']);
   assert.match(output, /fleet acquire <remote\|path> \[name\] \[description\]/);
-  assert.match(output, /remote hub or existing boat berth/i);
+  assert.match(output, /remote hub or existing vessel berth/i);
 });

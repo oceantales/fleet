@@ -1,12 +1,12 @@
 import process from 'process';
 import { createRequire } from 'module';
 import { loadFleetConfig, FleetConfigError } from './lib/config.js';
-import { checkoutBoats } from './commands/checkout.js';
+import { checkoutVessels } from './commands/checkout.js';
 import { reportStatus } from './commands/status.js';
-import { updateBoats } from './commands/update.js';
-import { pushBoats } from './commands/push.js';
+import { updateVessels } from './commands/update.js';
+import { pushVessels } from './commands/push.js';
 import { initFleetManifest } from './commands/init.js';
-import { acquireBoat } from './commands/acquire.js';
+import { acquireVessel } from './commands/acquire.js';
 
 const require = createRequire(import.meta.url);
 const pkg = require('../package.json');
@@ -21,7 +21,7 @@ function printUsage(topic) {
     return;
   }
 
-  console.log(`Fleet CLI\n\nUsage:\n  fleet <command> [options]\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  acquire         Acquire a boat from a remote hub or existing boat berth (fleet acquire <remote|path> [name] [description])\n  checkout        Clone all missing boats to their target paths\n  status          Show branch and git status per boat (flags: -a|--all, --show-rebase)\n  update          Rebase clean boats onto their origin branch\n  push            Push clean branches that are ahead of origin\n  version         Print the installed Fleet version\n\nUse "fleet help <command>" for detailed examples and flags.`);
+  console.log(`Fleet CLI\n\nUsage:\n  fleet <command> [options]\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  acquire         Acquire a vessel from a remote hub or existing vessel berth (fleet acquire <remote|path> [name] [description])\n  checkout        Clone all missing vessels to their target paths\n  status          Show branch and git status per vessel (flags: -a|--all, --show-rebase)\n  update          Rebase clean vessels onto their origin branch\n  push            Push clean branches that are ahead of origin\n  version         Print the installed Fleet version\n\nUse "fleet help <command>" for detailed examples and flags.`);
 }
 
 function printCommandUsage(command) {
@@ -42,7 +42,7 @@ Options:
   fleet acquire <remote|path> [name] [description]
 
 Description:
-  Acquire a boat from a remote hub or existing boat berth. For paths,
+  Acquire a vessel from a remote hub or existing vessel berth. For paths,
   Fleet reads the repo's origin and uses the repo path as the target.
 
 Options:
@@ -54,7 +54,7 @@ Options:
   fleet checkout
 
 Description:
-  Clone all missing boats to their configured targets.
+  Clone all missing vessels to their configured targets.
 
 Options:
   -h, --help    Show this help message`);
@@ -65,10 +65,10 @@ Options:
   fleet status [options]
 
 Description:
-  Show branch and git status per boat, focusing on repos that need attention.
+  Show branch and git status per vessel, focusing on repos that need attention.
 
 Options:
-  -a, --all        Show every boat, even if clean and in sync.
+  -a, --all        Show every vessel, even if clean and in sync.
   --show-rebase    Include rebase guidance vs origin/main.
   -h, --help       Show this help message`);
       return true;
@@ -78,7 +78,7 @@ Options:
   fleet update
 
 Description:
-  Fetch and rebase clean boats onto their remote branch.
+  Fetch and rebase clean vessels onto their remote branch.
 
 Options:
   -h, --help    Show this help message`);
@@ -167,7 +167,7 @@ async function main() {
     return;
   }
 
-  const boats = fleet.boats;
+  const vessels = fleet.vessels;
 
   switch (normalizedCommand) {
     case 'acquire': {
@@ -177,9 +177,9 @@ async function main() {
       const description = descriptionText.length > 0 ? descriptionText : undefined;
 
       try {
-        await acquireBoat({
+        await acquireVessel({
           manifestPath: fleet.manifestPath,
-          existingBoats: boats,
+          existingVessels: vessels,
           target,
           name: nameArg,
           description,
@@ -191,7 +191,7 @@ async function main() {
       break;
     }
     case 'checkout': {
-      await checkoutBoats(boats);
+      await checkoutVessels(vessels);
       break;
     }
     case 'status': {
@@ -211,15 +211,15 @@ async function main() {
         }
       }
 
-      await reportStatus(boats, { showAll, showRebase });
+      await reportStatus(vessels, { showAll, showRebase });
       break;
     }
     case 'update': {
-      await updateBoats(boats);
+      await updateVessels(vessels);
       break;
     }
     case 'push': {
-      await pushBoats(boats);
+      await pushVessels(vessels);
       break;
     }
     default: {

@@ -1,7 +1,7 @@
 # Project Context
 
 ## Purpose
-Build **Fleet**, a lightweight Node.js CLI that lets developers manage multiple git repositories (“boats”) from a single manifest-driven workflow. The first release focuses on discovery of fleet manifests, cloning missing repos, summarising git status, and rebasing clean branches.
+Build **Fleet**, a lightweight Node.js CLI that lets developers manage multiple git repositories (“vessels”) from a single manifest-driven workflow. The first release focuses on discovery of fleet manifests, cloning missing repos, summarising git status, and rebasing clean branches.
 
 ## Tech Stack
 - Node.js CLI (ESM or modern TypeScript compiled to Node 18+ target)
@@ -29,8 +29,8 @@ Build **Fleet**, a lightweight Node.js CLI that lets developers manage multiple 
 - Conventional Commits (`feat:`, `fix:`, `docs:`, etc.) to streamline versioning and changelog generation.
 
 ## Domain Context
-- Fleet terminology: a git repository is a “boat”; manifests may include other manifests for context layering (e.g., personal vs. work boats).
-- Default branch for boats is `main` unless explicitly overridden.
+- Fleet terminology: a git repository is a “vessel”; manifests may include other manifests for context layering (e.g., personal vs. work vessels).
+- Default branch for vessels is `main` unless explicitly overridden.
 - Configuration discovery order: local `.fleet.yml`, then `$HOME/.config/fleet/fleet.yml`.
 
 ## Important Constraints

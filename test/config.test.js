@@ -13,22 +13,35 @@ test('loads local manifest before home manifest', async () => {
   const tempDir = await createTempDir();
   await writeFile(
     path.join(tempDir, '.fleet.yml'),
-    'boats:\n  - name: app\n    remote: git@example.com:app.git\n    target: repos/app\n',
+    'vessels:\n  - name: app\n    remote: git@example.com:app.git\n    target: repos/app\n',
     'utf8',
   );
 
   const config = await loadFleetConfig({ cwd: tempDir });
-  assert.equal(config.boats.length, 1);
-  assert.equal(config.boats[0].name, 'app');
-  assert.equal(config.boats[0].branch, 'main');
-  assert.equal(config.boats[0].target, path.resolve(tempDir, 'repos/app'));
+  assert.equal(config.vessels.length, 1);
+  assert.equal(config.vessels[0].name, 'app');
+  assert.equal(config.vessels[0].branch, 'main');
+  assert.equal(config.vessels[0].target, path.resolve(tempDir, 'repos/app'));
+});
+
+test('accepts legacy boats key for backward compatibility', async () => {
+  const tempDir = await createTempDir();
+  await writeFile(
+    path.join(tempDir, '.fleet.yml'),
+    'boats:\n  - name: legacy\n    remote: git@example.com:legacy.git\n    target: repos/legacy\n',
+    'utf8',
+  );
+
+  const config = await loadFleetConfig({ cwd: tempDir });
+  assert.equal(config.vessels.length, 1);
+  assert.equal(config.vessels[0].name, 'legacy');
 });
 
 test('loads ancestor manifest when running inside nested directories', async () => {
   const tempDir = await createTempDir();
   await writeFile(
     path.join(tempDir, '.fleet.yml'),
-    'boats:\n  - name: root-app\n    remote: git@example.com:root.git\n    target: repos/root\n',
+    'vessels:\n  - name: root-app\n    remote: git@example.com:root.git\n    target: repos/root\n',
     'utf8',
   );
 
@@ -37,15 +50,15 @@ test('loads ancestor manifest when running inside nested directories', async () 
 
   const config = await loadFleetConfig({ cwd: nestedDir });
   assert.equal(config.manifestPath, path.join(tempDir, '.fleet.yml'));
-  assert.equal(config.boats.length, 1);
-  assert.equal(config.boats[0].name, 'root-app');
+  assert.equal(config.vessels.length, 1);
+  assert.equal(config.vessels[0].name, 'root-app');
 });
 
 test('prefers current directory manifest over ancestor manifest', async () => {
   const tempDir = await createTempDir();
   await writeFile(
     path.join(tempDir, '.fleet.yml'),
-    'boats:\n  - name: root-app\n    remote: git@example.com:root.git\n    target: repos/root\n',
+    'vessels:\n  - name: root-app\n    remote: git@example.com:root.git\n    target: repos/root\n',
     'utf8',
   );
 
@@ -53,14 +66,14 @@ test('prefers current directory manifest over ancestor manifest', async () => {
   await mkdir(nestedDir, { recursive: true });
   await writeFile(
     path.join(nestedDir, '.fleet.yml'),
-    'boats:\n  - name: nested-app\n    remote: git@example.com:nested.git\n    target: repos/nested\n',
+    'vessels:\n  - name: nested-app\n    remote: git@example.com:nested.git\n    target: repos/nested\n',
     'utf8',
   );
 
   const config = await loadFleetConfig({ cwd: nestedDir });
   assert.equal(config.manifestPath, path.join(nestedDir, '.fleet.yml'));
-  assert.equal(config.boats.length, 1);
-  assert.equal(config.boats[0].name, 'nested-app');
+  assert.equal(config.vessels.length, 1);
+  assert.equal(config.vessels[0].name, 'nested-app');
 });
 
 test('merges included manifests depth-first', async () => {
@@ -69,42 +82,42 @@ test('merges included manifests depth-first', async () => {
 
   await writeFile(
     path.join(tempDir, 'work', 'fleet.yml'),
-    'boats:\n  - name: work-app\n    remote: git@example.com:work.git\n    target: repos/work-app\n',
+    'vessels:\n  - name: work-app\n    remote: git@example.com:work.git\n    target: repos/work-app\n',
     'utf8',
   );
 
   await writeFile(
     path.join(tempDir, '.fleet.yml'),
-    'includes:\n  - work/fleet.yml\nboats:\n  - name: personal-app\n    remote: git@example.com:personal.git\n    branch: develop\n    target: repos/personal-app\n',
+    'includes:\n  - work/fleet.yml\nvessels:\n  - name: personal-app\n    remote: git@example.com:personal.git\n    branch: develop\n    target: repos/personal-app\n',
     'utf8',
   );
 
   const config = await loadFleetConfig({ cwd: tempDir });
-  assert.equal(config.boats.length, 2);
+  assert.equal(config.vessels.length, 2);
   assert.deepEqual(
-    config.boats.map((boat) => boat.name),
+    config.vessels.map((vessel) => vessel.name),
     ['work-app', 'personal-app'],
   );
-  const personal = config.boats.find((boat) => boat.name === 'personal-app');
+  const personal = config.vessels.find((vessel) => vessel.name === 'personal-app');
   assert.equal(personal.branch, 'develop');
   assert.equal(personal.target, path.resolve(tempDir, 'repos/personal-app'));
-  const work = config.boats.find((boat) => boat.name === 'work-app');
+  const work = config.vessels.find((vessel) => vessel.name === 'work-app');
   assert.equal(work.target, path.resolve(tempDir, 'work', 'repos/work-app'));
 });
 
-test('throws on duplicate boat names across includes', async () => {
+test('throws on duplicate vessel names across includes', async () => {
   const tempDir = await createTempDir();
   await mkdir(path.join(tempDir, 'shared'), { recursive: true });
 
   await writeFile(
     path.join(tempDir, 'shared', 'fleet.yml'),
-    'boats:\n  - name: duplicate\n    remote: git@example.com:dup.git\n    target: repos/dup\n',
+    'vessels:\n  - name: duplicate\n    remote: git@example.com:dup.git\n    target: repos/dup\n',
     'utf8',
   );
 
   await writeFile(
     path.join(tempDir, '.fleet.yml'),
-    'includes:\n  - shared/fleet.yml\nboats:\n  - name: duplicate\n    remote: git@example.com:other.git\n    target: repos/other\n',
+    'includes:\n  - shared/fleet.yml\nvessels:\n  - name: duplicate\n    remote: git@example.com:other.git\n    target: repos/other\n',
     'utf8',
   );
 
@@ -115,7 +128,7 @@ test('errors when manifest missing required fields', async () => {
   const tempDir = await createTempDir();
   await writeFile(
     path.join(tempDir, '.fleet.yml'),
-    'boats:\n  - name: broken\n    remote: git@example.com:broken.git\n',
+    'vessels:\n  - name: broken\n    remote: git@example.com:broken.git\n',
     'utf8',
   );
 
@@ -126,13 +139,13 @@ test('expands home-relative target paths', async () => {
   const tempDir = await createTempDir();
   await writeFile(
     path.join(tempDir, '.fleet.yml'),
-    'boats:\n  - name: home-app\n    remote: git@example.com:home.git\n    target: ~/Fleet/home-app\n',
+    'vessels:\n  - name: home-app\n    remote: git@example.com:home.git\n    target: ~/Fleet/home-app\n',
     'utf8',
   );
 
   const config = await loadFleetConfig({ cwd: tempDir });
-  const homeBoat = config.boats[0];
-  assert.equal(homeBoat.target, path.join(os.homedir(), 'Fleet', 'home-app'));
+  const homeVessel = config.vessels[0];
+  assert.equal(homeVessel.target, path.join(os.homedir(), 'Fleet', 'home-app'));
 });
 
 test('errors when manifest missing entirely', async () => {

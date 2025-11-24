@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { updateBoats } from '../src/commands/update.js';
+import { updateVessels } from '../src/commands/update.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -52,17 +52,17 @@ async function cloneRepo(remoteDir, targetDir) {
   await configureUser(targetDir);
 }
 
-test('updateBoats fetches dirty repos before skipping rebase', async () => {
+test('updateVessels fetches dirty repos before skipping rebase', async () => {
   const { tempDir, remoteDir } = await createRemoteRepo();
-  const boatDir = path.join(tempDir, 'boat');
-  await initLocalRepo(boatDir);
-  await writeFile(path.join(boatDir, 'README.md'), 'initial\n', 'utf8');
-  await runGit(['add', 'README.md'], { cwd: boatDir });
-  await runGit(['commit', '-m', 'chore: initial'], { cwd: boatDir });
-  await runGit(['branch', '-M', 'main'], { cwd: boatDir });
-  await runGit(['remote', 'add', 'origin', remoteDir], { cwd: boatDir });
-  await runGit(['push', '-u', 'origin', 'main'], { cwd: boatDir });
-  const firstCommit = await runGitWithOutput(['rev-parse', 'HEAD'], { cwd: boatDir });
+  const vesselDir = path.join(tempDir, 'vessel');
+  await initLocalRepo(vesselDir);
+  await writeFile(path.join(vesselDir, 'README.md'), 'initial\n', 'utf8');
+  await runGit(['add', 'README.md'], { cwd: vesselDir });
+  await runGit(['commit', '-m', 'chore: initial'], { cwd: vesselDir });
+  await runGit(['branch', '-M', 'main'], { cwd: vesselDir });
+  await runGit(['remote', 'add', 'origin', remoteDir], { cwd: vesselDir });
+  await runGit(['push', '-u', 'origin', 'main'], { cwd: vesselDir });
+  const firstCommit = await runGitWithOutput(['rev-parse', 'HEAD'], { cwd: vesselDir });
 
   const otherDir = path.join(tempDir, 'other');
   await cloneRepo(remoteDir, otherDir);
@@ -73,22 +73,22 @@ test('updateBoats fetches dirty repos before skipping rebase', async () => {
   const remoteHead = await runGitWithOutput(['rev-parse', 'HEAD'], { cwd: otherDir });
   assert.notEqual(remoteHead, firstCommit);
 
-  await writeFile(path.join(boatDir, 'dirty.txt'), 'dirty\n', 'utf8');
+  await writeFile(path.join(vesselDir, 'dirty.txt'), 'dirty\n', 'utf8');
 
-  const beforeFetch = await runGitWithOutput(['rev-parse', 'origin/main'], { cwd: boatDir });
+  const beforeFetch = await runGitWithOutput(['rev-parse', 'origin/main'], { cwd: vesselDir });
   assert.equal(beforeFetch, firstCommit);
 
-  await updateBoats([
+  await updateVessels([
     {
-      name: 'boat',
+      name: 'vessel',
       branch: 'main',
-      target: boatDir,
+      target: vesselDir,
     },
   ]);
 
-  const afterFetch = await runGitWithOutput(['rev-parse', 'origin/main'], { cwd: boatDir });
+  const afterFetch = await runGitWithOutput(['rev-parse', 'origin/main'], { cwd: vesselDir });
   assert.equal(afterFetch, remoteHead);
 
-  const statusLines = await runGitWithOutput(['status', '--porcelain'], { cwd: boatDir });
+  const statusLines = await runGitWithOutput(['status', '--porcelain'], { cwd: vesselDir });
   assert.ok(statusLines.includes('dirty.txt'));
 });

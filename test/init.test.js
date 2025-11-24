@@ -18,19 +18,19 @@ test('init creates a commented manifest stub when none exists', async () => {
   const content = await readFile(manifestPath, 'utf8');
   assert.match(content, /Fleet manifest template/);
   assert.match(content, /^# includes:/m);
-  assert.match(content, /^# boats:/m);
+  assert.match(content, /^# vessels:/m);
   assert.match(content, /^#   - name: example-app/m);
-  assert.doesNotMatch(content, /^boats:/m);
+  assert.doesNotMatch(content, /^vessels:/m);
 });
 
 test('init does not overwrite an existing manifest', async () => {
   const tempDir = await createTempDir();
   const manifestPath = path.join(tempDir, '.fleet.yml');
-  await writeFile(manifestPath, 'boats: []\n', 'utf8');
+  await writeFile(manifestPath, 'vessels: []\n', 'utf8');
 
   const created = await initFleetManifest({ cwd: tempDir });
   assert.equal(created, false);
 
   const content = await readFile(manifestPath, 'utf8');
-  assert.equal(content, 'boats: []\n');
+  assert.equal(content, 'vessels: []\n');
 });

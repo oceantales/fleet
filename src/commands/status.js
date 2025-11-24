@@ -32,14 +32,14 @@ function createStyles() {
   };
 }
 
-function formatMissingLine(boat, styles) {
-  return `${styles.bold(boat.name)}: ${styles.red('missing (not cloned)')}`;
+function formatMissingLine(vessel, styles) {
+  return `${styles.bold(vessel.name)}: ${styles.red('missing (not cloned)')}`;
 }
 
-function formatStatusLine({ boat, summary, styles, showAll, showRebase }) {
-  const boatName = styles.bold(boat.name);
+function formatStatusLine({ vessel, summary, styles, showAll, showRebase }) {
+  const vesselName = styles.bold(vessel.name);
   const branchText = summary.branch ? ` on ${styles.cyan(summary.branch)}` : '';
-  const prefix = `${boatName}${branchText}`;
+  const prefix = `${vesselName}${branchText}`;
 
   const parts = [];
   if (summary.isClean) {
@@ -88,21 +88,21 @@ function formatStatusLine({ boat, summary, styles, showAll, showRebase }) {
   return `${prefix}: ${parts.join('; ')}`;
 }
 
-export async function reportStatus(boats, { showAll = false, showRebase = false } = {}) {
+export async function reportStatus(vessels, { showAll = false, showRebase = false } = {}) {
   const styles = createStyles();
 
-  for (const boat of boats) {
-    const repoPath = boat.target;
+  for (const vessel of vessels) {
+    const repoPath = vessel.target;
     const isPresent = await exists(repoPath);
 
     if (!isPresent) {
-      console.log(formatMissingLine(boat, styles));
+      console.log(formatMissingLine(vessel, styles));
       continue;
     }
 
     try {
       const summary = await getGitStatusSummary(repoPath, {
-        defaultBranch: boat.branch,
+        defaultBranch: vessel.branch,
         includeRemote: true,
         rebaseBaseRef: showRebase ? DEFAULT_REBASE_REF : null,
       });
@@ -116,9 +116,9 @@ export async function reportStatus(boats, { showAll = false, showRebase = false 
         continue;
       }
 
-      console.log(formatStatusLine({ boat, summary, styles, showAll, showRebase }));
+      console.log(formatStatusLine({ vessel, summary, styles, showAll, showRebase }));
     } catch (error) {
-      const message = `${styles.bold(boat.name)}: ${styles.red(`failed to read status - ${error.message}`)}`;
+      const message = `${styles.bold(vessel.name)}: ${styles.red(`failed to read status - ${error.message}`)}`;
       console.error(message);
     }
   }

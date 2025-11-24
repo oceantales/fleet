@@ -24,15 +24,17 @@ export class FleetConfigLoader {
   constructor({ cwd = process.cwd() } = {}) {
     this.cwd = cwd;
     this.visited = new Set();
-    this.boatMap = new Map();
+    this.vesselMap = new Map();
   }
 
   async load() {
     const manifestPath = await this.resolveRootManifest();
     await this.collectFromManifest(manifestPath);
+    const vessels = Array.from(this.vesselMap.values());
     return {
       manifestPath,
-      boats: Array.from(this.boatMap.values()),
+      vessels,
+      boats: vessels, // legacy alias for backward compatibility
     };
   }
 
@@ -102,45 +104,58 @@ export class FleetConfigLoader {
       await this.collectFromManifest(childPath);
     }
 
-    const boats = Array.isArray(parsed?.boats) ? parsed.boats : [];
-    for (const boat of boats) {
-      this.addBoat(boat, resolved);
+    const vessels = this.extractVessels(parsed, resolved);
+    for (const vessel of vessels) {
+      this.addVessel(vessel, resolved);
     }
   }
 
-  addBoat(boat, sourcePath) {
-    if (typeof boat !== 'object' || boat === null) {
-      throw new FleetConfigError(`Invalid boat entry in ${sourcePath}; expected an object.`);
+  extractVessels(parsed, sourcePath) {
+    const vessels = Array.isArray(parsed?.vessels) ? parsed.vessels : [];
+    const boats = Array.isArray(parsed?.boats) ? parsed.boats : [];
+
+    if (vessels.length > 0 && boats.length > 0) {
+      throw new FleetConfigError(
+        `Manifest ${sourcePath} must not mix "vessels" and legacy "boats" arrays. Use one or the other.`,
+      );
     }
 
-    const { name, remote, description, branch, target } = boat;
+    return vessels.length > 0 ? vessels : boats;
+  }
+
+  addVessel(vessel, sourcePath) {
+    if (typeof vessel !== 'object' || vessel === null) {
+      throw new FleetConfigError(`Invalid vessel entry in ${sourcePath}; expected an object.`);
+    }
+
+    const { name, remote, description, branch, target } = vessel;
 
     if (!name || typeof name !== 'string') {
-      throw new FleetConfigError(`Boat entry in ${sourcePath} is missing a valid name.`);
+      throw new FleetConfigError(`Vessel entry in ${sourcePath} is missing a valid name.`);
     }
 
     if (!remote || typeof remote !== 'string') {
       throw new FleetConfigError(
-        `Boat "${name}" in ${sourcePath} is missing a valid remote git URL.`,
+        `Vessel "${name}" in ${sourcePath} is missing a valid remote git URL.`,
       );
     }
 
     if (!target || typeof target !== 'string') {
       throw new FleetConfigError(
-        `Boat "${name}" in ${sourcePath} is missing a valid target directory.`,
+        `Vessel "${name}" in ${sourcePath} is missing a valid target directory.`,
       );
     }
 
-    if (this.boatMap.has(name)) {
-      const existing = this.boatMap.get(name);
+    if (this.vesselMap.has(name)) {
+      const existing = this.vesselMap.get(name);
       throw new FleetConfigError(
-        `Duplicate boat name "${name}" found in ${sourcePath} (already defined in ${existing.source}).`,
+        `Duplicate vessel name "${name}" found in ${sourcePath} (already defined in ${existing.source}).`,
       );
     }
 
     const resolvedTarget = this.resolveTargetPath(target, path.dirname(sourcePath));
 
-    this.boatMap.set(name, {
+    this.vesselMap.set(name, {
       name,
       remote,
       description: typeof description === 'string' ? description : undefined,

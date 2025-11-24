@@ -17,26 +17,26 @@ async function ensureParentDirectory(dirPath) {
   await mkdir(parent, { recursive: true });
 }
 
-export async function checkoutBoats(boats) {
-  for (const boat of boats) {
-    const destination = boat.target;
+export async function checkoutVessels(vessels) {
+  for (const vessel of vessels) {
+    const destination = vessel.target;
     const alreadyExists = await exists(destination);
 
     if (alreadyExists) {
-      console.log(`[skip] ${boat.name}: already present at ${destination}`);
+      console.log(`[skip] ${vessel.name}: already present at ${destination}`);
       continue;
     }
 
     await ensureParentDirectory(destination);
-    console.log(`[clone] ${boat.name}: git clone ${boat.remote} ${destination}`);
+    console.log(`[clone] ${vessel.name}: git clone ${vessel.remote} ${destination}`);
     try {
-      await runGit(['clone', boat.remote, destination], {
+      await runGit(['clone', vessel.remote, destination], {
         cwd: path.dirname(destination),
         capture: false,
       });
-      console.log(`[done] ${boat.name}: cloned successfully`);
+      console.log(`[done] ${vessel.name}: cloned successfully`);
     } catch (error) {
-      console.error(`[error] ${boat.name}: failed to clone - ${error.message}`);
+      console.error(`[error] ${vessel.name}: failed to clone - ${error.message}`);
     }
   }
 }
