@@ -234,7 +234,7 @@ export async function appendIncludeToManifest({ manifestPath, includePath, inclu
     ? [...manifestData.includes]
     : [];
 
-  const alreadyIncluded = updatedIncludes.some((entry) => {
+  const existingIndex = updatedIncludes.findIndex((entry) => {
     if (typeof entry === 'string') return normalizeIncludePath(entry, manifestDir) === normalizedPath;
     if (typeof entry === 'object' && entry !== null) {
       return normalizeIncludePath(entry.path, manifestDir) === normalizedPath;
@@ -242,11 +242,15 @@ export async function appendIncludeToManifest({ manifestPath, includePath, inclu
     return false;
   });
 
-  if (alreadyIncluded) {
-    throw new FleetConfigError(`Sub-fleet ${normalizedPath} is already included in ${manifestPath}.`);
+  if (existingIndex !== -1) {
+    if (includeName) {
+      updatedIncludes[existingIndex] = { path: normalizedPath, name: includeName };
+    } else {
+      throw new FleetConfigError(`Sub-fleet ${normalizedPath} is already included in ${manifestPath}.`);
+    }
+  } else {
+    updatedIncludes.push(includeName ? { path: normalizedPath, name: includeName } : normalizedPath);
   }
-
-  updatedIncludes.push(includeName ? { path: normalizedPath, name: includeName } : normalizedPath);
 
   const existingVessels = Array.isArray(manifestData.vessels)
     ? manifestData.vessels
@@ -262,7 +266,8 @@ export async function appendIncludeToManifest({ manifestPath, includePath, inclu
   await writeFile(manifestPath, serialized, 'utf8');
 
   const label = includeName ? `${includeName} (${normalizedPath})` : normalizedPath;
-  console.log(`[${operationLabel}] Included sub-fleet ${label} in ${manifestPath}`);
+  const action = existingIndex !== -1 && includeName ? 'Updated' : 'Included';
+  console.log(`[${operationLabel}] ${action} sub-fleet ${label} in ${manifestPath}`);
 }
 
 export async function addVesselEntry({

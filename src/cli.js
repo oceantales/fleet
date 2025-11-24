@@ -41,7 +41,7 @@ Options:
       console.log(`Usage:
   fleet acquire <remote|path> [name] [description]
 
-  fleet acquire --fleet <path> [--fleet-name <name>]
+  fleet acquire --fleet [<path>] [--fleet-name <name>] [--name <name>]
 
 Description:
   Acquire a vessel from a remote hub or existing vessel berth. For paths,
@@ -51,8 +51,8 @@ Description:
   manifest's includes list instead of adding a vessel entry.
 
 Options:
-  --fleet <path>  Include the specified sub-fleet (.fleet.yml) instead of adding a vessel
-  --fleet-name    Optional label to store with the included sub-fleet
+  --fleet [path]  Include the specified sub-fleet (.fleet.yml) instead of adding a vessel; when path is omitted, use positional <path>
+  --fleet-name    Optional label to store with the included sub-fleet (alias: --name)
   -h, --help    Show this help message`);
       return true;
     }
@@ -180,25 +180,25 @@ async function main() {
   switch (normalizedCommand) {
     case 'acquire': {
       let fleetPath = null;
-      const positional = [];
       let fleetName = null;
+      let fleetMode = false;
+      const positional = [];
+
       for (let i = 0; i < commandArgs.length; i += 1) {
         const arg = commandArgs[i];
         if (arg === '--fleet') {
+          fleetMode = true;
           const next = commandArgs[i + 1];
-          if (!next || next.startsWith('-')) {
-            console.error('Missing path after --fleet');
-            process.exitCode = 1;
-            return;
+          if (next && !next.startsWith('-') && !fleetPath) {
+            fleetPath = next;
+            i += 1;
           }
-          fleetPath = next;
-          i += 1;
           continue;
         }
-        if (arg === '--fleet-name') {
+        if (arg === '--fleet-name' || arg === '--name') {
           const next = commandArgs[i + 1];
           if (!next || next.startsWith('-')) {
-            console.error('Missing name after --fleet-name');
+            console.error('Missing name after --fleet-name/--name');
             process.exitCode = 1;
             return;
           }
@@ -209,8 +209,18 @@ async function main() {
         positional.push(arg);
       }
 
-      if (fleetPath && positional.length > 0) {
-        console.error('Do not mix --fleet with vessel parameters. Provide only --fleet <path>.');
+      if (fleetMode && !fleetPath && positional.length > 0) {
+        fleetPath = positional.shift();
+      }
+
+      if (fleetMode && !fleetPath) {
+        console.error('Missing sub-fleet path. Provide it as --fleet <path> or positional when --fleet is set.');
+        process.exitCode = 1;
+        return;
+      }
+
+      if (fleetMode && positional.length > 0) {
+        console.error('Do not mix --fleet with vessel parameters. Provide only a sub-fleet path.');
         process.exitCode = 1;
         return;
       }
