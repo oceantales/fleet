@@ -251,9 +251,6 @@ function shouldAggregate(manifestPath, { cwd, rootManifestPath, homeManifestPath
   if (rootManifestPath && path.resolve(rootManifestPath) === normalized) return false;
   if (homeManifestPath && path.resolve(homeManifestPath) === normalized) return false;
 
-  const rel = path.relative(cwd, normalized);
-  if (!rel || rel.startsWith('..')) {
-    return false;
-  }
+  // Aggregate all other manifests (included sub-fleets), regardless of location.
   return true;
 }

@@ -135,3 +135,24 @@ test('root fleet stays detailed while subfolder fleets aggregate', () => {
   assert(lines.some((l) => l.includes('root-app')));
   assert(lines.some((l) => l.includes('sub/.fleet.yml')));
 });
+
+test('absolute sub-fleet still aggregates', () => {
+  const entries = [
+    mkEntry({ name: 'root-app', source: '/work/.fleet.yml', summary: { isClean: false, sync: { isInSync: true }, branch: 'main', staged: 1 } }),
+    mkEntry({ name: 'lib-app', source: '/srv/lib/.fleet.yml', summary: { isClean: false, sync: { isInSync: false }, branch: 'main', staged: 1 } }),
+  ];
+
+  const lines = formatFleetStatusLines({
+    entries,
+    showAll: false,
+    showRebase: false,
+    deep: false,
+    styles,
+    cwd,
+    rootManifestPath: '/work/.fleet.yml',
+  });
+
+  assert(lines.some((l) => l.includes('lib/.fleet.yml')));
+  // root fleet detailed output should still include root-app
+  assert(lines.some((l) => l.includes('root-app')));
+});
