@@ -2,7 +2,7 @@ import { access, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
 
-const STUB_CONTENT = `# Fleet manifest template\n#\n# Update the example boat below and remove comments as needed.\n# To include additional manifests, uncomment the \'includes\' section.\n\n# includes:\n#   - ../team/fleet.yml  # Optional: reference shared manifests\n\nboats:\n  - name: example-app            # Required unique boat name\n    remote: git@github.com:your-org/example-app.git  # Required git remote URL\n    target: ~/Projects/example-app                   # Required checkout directory (absolute or relative)\n    # branch: main                # Optional: defaults to main when omitted\n    # description: Service description or ownership info\n`;
+const STUB_CONTENT = `# Fleet manifest template\n#\n# Uncomment and customize the example boat below to chart your first voyage.\n# To include additional manifests, uncomment the 'includes' section.\n\n# includes:\n#   - ../team/fleet.yml  # Optional: reference shared manifests\n\n# boats:\n#   - name: example-app            # Required unique boat name\n#     remote: git@github.com:your-org/example-app.git  # Required git remote URL\n#     target: ~/Projects/example-app                   # Required checkout directory (absolute or relative)\n#     # branch: main                # Optional: defaults to main when omitted\n#     # description: Service description or ownership info\n`;
 
 export async function initFleetManifest({ cwd = process.cwd() } = {}) {
   const manifestPath = path.resolve(cwd, '.fleet.yml');
