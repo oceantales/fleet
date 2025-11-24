@@ -26,6 +26,7 @@ export class FleetConfigLoader {
     this.visited = new Set();
     this.vesselMap = new Map();
     this.manifestNames = new Map();
+    this.includeGraph = new Map();
   }
 
   async load() {
@@ -104,10 +105,13 @@ export class FleetConfigLoader {
     }
 
     const includes = Array.isArray(parsed?.includes) ? parsed.includes : [];
+    const childManifests = [];
     for (const includeEntry of includes) {
       const { includePath, includeName } = this.normalizeIncludeEntry(includeEntry, path.dirname(resolved));
+      childManifests.push(includePath);
       await this.collectFromManifest(includePath, includeName);
     }
+    this.includeGraph.set(resolved, childManifests);
 
     const vessels = this.extractVessels(parsed, resolved);
     for (const vessel of vessels) {
@@ -233,7 +237,11 @@ export class FleetConfigLoader {
 
 export async function loadFleetConfig(options = {}) {
   const loader = new FleetConfigLoader(options);
-  return loader.load();
+  const result = await loader.load();
+  return {
+    ...result,
+    manifestGraph: loader.includeGraph,
+  };
 }
 
 export { FleetConfigError };

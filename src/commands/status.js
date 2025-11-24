@@ -93,13 +93,16 @@ function formatStatusLine({ vessel, summary, styles, showAll, showRebase }) {
 
 export async function reportStatus(
   vessels,
-  { showAll = false, showRebase = false, deep = false, rootManifestPath, targetArg } = {},
+  { showAll = false, showRebase = false, deep = false, rootManifestPath, targetArg, manifestGraph } = {},
 ) {
   const styles = createStyles();
+  const cwd = process.cwd();
+
+  const scopedVessels = scopeVessels(vessels, { targetArg, cwd, manifestGraph });
 
   const entries = [];
 
-  for (const vessel of vessels) {
+  for (const vessel of scopedVessels) {
     const repoPath = vessel.target;
     const isPresent = await exists(repoPath);
 
@@ -122,7 +125,7 @@ export async function reportStatus(
   }
 
   const homeManifestPath = path.join(os.homedir(), '.config', 'fleet', 'fleet.yml');
-  const scopedEntries = scopeEntries(entries, { targetArg, homeManifestPath, rootManifestPath, cwd: process.cwd() });
+  const scopedEntries = scopeEntries(entries, { targetArg, homeManifestPath, rootManifestPath, cwd, manifestGraph });
 
   const lines = formatFleetStatusLines({
     entries: scopedEntries,
@@ -130,7 +133,7 @@ export async function reportStatus(
     showRebase,
     deep,
     styles,
-    cwd: process.cwd(),
+    cwd,
     rootManifestPath,
     homeManifestPath,
   });
@@ -139,29 +142,91 @@ export async function reportStatus(
   }
 }
 
-export function scopeEntries(entries, { targetArg, homeManifestPath, rootManifestPath, cwd }) {
+export function scopeEntries(entries, { targetArg, homeManifestPath, rootManifestPath, cwd, manifestGraph }) {
   if (!targetArg) return entries;
 
-  const vesselMatch = entries.filter((e) => e.vessel.name === targetArg);
+  const scoped = scopeVessels(
+    entries.map((e) => e.vessel),
+    { targetArg, cwd, manifestGraph, rootManifestPath },
+  );
+  const allowed = new Set(scoped.map((v) => v.name));
+  return entries.filter((e) => allowed.has(e.vessel.name));
+}
+
+function collectDescendantManifests(startPaths, manifestGraph) {
+  const queue = [...startPaths];
+  const result = new Set();
+  while (queue.length > 0) {
+    const next = path.resolve(queue.shift());
+    if (result.has(next)) continue;
+    result.add(next);
+    const children = manifestGraph?.get(next) || [];
+    queue.push(...children);
+  }
+  return result;
+}
+
+export function scopeVessels(vessels, { targetArg, cwd, manifestGraph, rootManifestPath }) {
+  if (!targetArg) return vessels;
+
+  const manifestPaths = manifestGraph
+    ? Array.from(manifestGraph.keys())
+    : Array.from(new Set(vessels.map((v) => path.resolve(v.source))));
+
+  const scopeByManifests = (startPaths) => {
+    if (manifestGraph) {
+      const allowedManifests = collectDescendantManifests(startPaths, manifestGraph);
+      return vessels.filter((v) => allowedManifests.has(path.resolve(v.source)));
+    }
+    const resolvedStarts = startPaths.map((p) => path.resolve(p));
+    const allowed = new Set(
+      vessels
+        .filter((v) => resolvedStarts.some((start) => isDescendantManifest(v.source, start)))
+        .map((v) => path.resolve(v.source)),
+    );
+    return vessels.filter((v) => allowed.has(path.resolve(v.source)));
+  };
+
+  const vesselMatch = vessels.filter((v) => v.name === targetArg);
   if (vesselMatch.length === 1) return vesselMatch;
 
-  const targetPath = resolveManifestPath(targetArg, cwd);
-
-  const targetManifest = entries.find((e) => path.resolve(e.vessel.source) === targetPath);
-  if (targetManifest) {
-    const manifestPath = path.resolve(targetManifest.vessel.source);
-    return entries.filter((e) => isDescendantManifest(e.vessel.source, manifestPath));
-  }
-
-  // maybe include names on sourceName
-  const namedMatch = entries.filter((e) => e.vessel.sourceName === targetArg);
+  const namedMatch = vessels.filter((v) => v.sourceName === targetArg);
   if (namedMatch.length > 0) {
-    const manifests = new Set(namedMatch.map((e) => path.resolve(e.vessel.source)));
-    return entries.filter((e) => manifests.has(path.resolve(e.vessel.source)) || Array.from(manifests).some((m) => isDescendantManifest(e.vessel.source, m)));
+    const manifests = Array.from(new Set(namedMatch.map((v) => path.resolve(v.source))));
+    return scopeByManifests(manifests);
   }
 
-  const knownVessels = entries.map((e) => e.vessel.name).filter(Boolean);
-  const knownManifests = Array.from(new Set(entries.map((e) => e.vessel.sourceName || path.basename(e.vessel.source))));
+  const targetPath = resolveManifestPath(targetArg, cwd);
+  const looksLikePath =
+    path.isAbsolute(targetArg) ||
+    targetArg.includes(path.sep) ||
+    targetArg === '.' ||
+    targetArg === '..' ||
+    targetArg.endsWith('.fleet.yml');
+  const treatAsPath = looksLikePath || manifestPaths.includes(targetPath);
+
+  if (treatAsPath) {
+    if (manifestPaths.includes(targetPath)) {
+      return scopeByManifests([targetPath]);
+    }
+
+    const targetDir = path.dirname(targetPath);
+    const ancestorMatch = manifestPaths
+      .map((p) => path.resolve(p))
+      .filter((p) => targetDir === path.dirname(p) || targetDir.startsWith(path.dirname(p) + path.sep))
+      .sort((a, b) => path.dirname(b).length - path.dirname(a).length)[0];
+    if (ancestorMatch) {
+      return scopeByManifests([ancestorMatch]);
+    }
+  }
+
+  const knownVessels = vessels
+    .map((v) => v.name)
+    .filter(Boolean)
+    .sort();
+  const knownManifests = Array.from(
+    new Set(vessels.map((v) => v.sourceName || path.basename(v.source))),
+  ).sort();
   throw new FleetConfigError(
     `Target "${targetArg}" not found. Known vessels: ${knownVessels.join(', ')}; fleets: ${knownManifests.join(', ')}`,
   );

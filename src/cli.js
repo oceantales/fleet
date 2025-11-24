@@ -88,6 +88,8 @@ Options:
 
 Description:
   Show branch and git status per vessel, focusing on repos that need attention.
+  Provide a vessel name, sub-fleet name, or manifest path (directory or .fleet.yml)
+  to scope the report to that fleet and its descendants.
 
 Options:
   -a, --all        Show every vessel/fleet, even if clean and in sync.
@@ -328,6 +330,7 @@ async function main() {
         showRebase,
         deep,
         rootManifestPath: fleet.manifestPath,
+        manifestGraph: fleet.manifestGraph,
         targetArg,
       });
       break;
