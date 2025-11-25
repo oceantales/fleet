@@ -32,7 +32,9 @@
   },
   "homepage": "https://github.com/oceantales/fleet#readme",
   "license": "MIT",
-  "dependencies": {},
+  "dependencies": {
+    "enquirer": "^2.4.1"
+  },
   "engines": {
     "node": ">=18"
   }
