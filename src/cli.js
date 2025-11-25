@@ -319,6 +319,13 @@ async function main() {
           }
           continue;
         }
+        if (arg.startsWith('--fleet=')) {
+          fleetMode = true;
+          if (!fleetPath) {
+            fleetPath = arg.slice('--fleet='.length);
+          }
+          continue;
+        }
         if (arg === '--fleet-name' || arg === '--name') {
           const next = commandArgs[i + 1];
           if (!next || next.startsWith('-')) {
@@ -328,6 +335,24 @@ async function main() {
           }
           fleetName = next;
           i += 1;
+          continue;
+        }
+        if (arg.startsWith('--fleet-name=')) {
+          fleetName = arg.slice('--fleet-name='.length);
+          if (!fleetName) {
+            console.error('Missing name after --fleet-name/--name');
+            process.exitCode = 1;
+            return;
+          }
+          continue;
+        }
+        if (arg.startsWith('--name=')) {
+          fleetName = arg.slice('--name='.length);
+          if (!fleetName) {
+            console.error('Missing name after --fleet-name/--name');
+            process.exitCode = 1;
+            return;
+          }
           continue;
         }
         positional.push(arg);

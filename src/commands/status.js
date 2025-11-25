@@ -232,10 +232,23 @@ export function scopeVessels(vessels, { targetArg, cwd, manifestGraph, rootManif
   );
 }
 
+function expandHomePath(value) {
+  if (value === '~') {
+    return os.homedir();
+  }
+  if (value.startsWith('~/')) {
+    return path.join(os.homedir(), value.slice(2));
+  }
+  return value;
+}
+
 function resolveManifestPath(arg, cwd) {
-  const abs = path.isAbsolute(arg) ? arg : path.resolve(cwd, arg);
-  if (abs.endsWith('.fleet.yml')) return abs;
-  return path.join(abs, '.fleet.yml');
+  const expanded = expandHomePath(arg);
+  const absolute = path.isAbsolute(expanded) ? expanded : path.resolve(cwd, expanded);
+  if (absolute.endsWith('.fleet.yml')) {
+    return absolute;
+  }
+  return path.join(absolute, '.fleet.yml');
 }
 
 function isDescendantManifest(source, ancestorManifest) {
