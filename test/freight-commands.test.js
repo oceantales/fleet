@@ -144,9 +144,9 @@ test('freight:status aggregates by manifest and supports --deep expansion', asyn
   const agg = collector();
   await freightStatus({ vessels, rootManifestPath: manifestPath, output: agg.output });
   const summary = agg.lines.join('\n');
-  assert.match(summary, /alpha/);
-  assert.match(summary, /beta/);
-  assert.ok(summary.split('\n').length >= 3); // root manifest expanded even without --deep
+  assert.match(summary, /^alpha: .*open/);
+  assert.match(summary, /beta: .*in-progress/);
+  assert.equal(summary.split('\n').length, 2); // root vessels only, no manifest line
 
   const deep = collector();
   await freightStatus({ vessels, rootManifestPath: manifestPath, deep: true, output: deep.output });
@@ -178,9 +178,8 @@ test('freight:status aggregates sub-fleet manifests when not deep', async () => 
   const agg = collector();
   await freightStatus({ vessels, rootManifestPath: rootManifest, output: agg.output });
   const text = agg.lines.join('\n');
-  assert.match(text, /root-vessel/); // expanded for root manifest
   const lines = agg.lines;
-  // root and first-level sub-fleet both expanded (summary + bullets)
-  assert.ok(lines.some((l) => l.startsWith('  -') && l.includes('root-vessel')));
-  assert.ok(lines.some((l) => l.startsWith('  -') && l.includes('sub-vessel')));
+  assert.ok(lines.some((l) => l.startsWith('root-vessel'))); // root vessel at top level
+  assert.ok(lines.some((l) => l.includes('sub/fleet.yml'))); // aggregated sub-fleet line
+  assert.ok(!lines.some((l) => l.includes('sub-vessel'))); // sub vessels not expanded without --deep
 });

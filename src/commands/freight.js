@@ -239,21 +239,24 @@ async function collectFreightEntries(vessels) {
   return entries;
 }
 
-function formatPerVessel(entry, styles) {
+function formatPerVessel(entry, styles, { indent = '' } = {}) {
   const name = styles.bold(entry.vessel.name);
-  if (entry.status === 'missing-target') return `${name}: ${styles.red ? styles.red('target missing') : 'target missing'}`;
-  if (entry.status === 'no-freight') return `${name}: ${styles.gray('no freight')}`;
+  if (entry.status === 'missing-target') return `${indent}${name}: ${styles.red ? styles.red('target missing') : 'target missing'}`;
+  if (entry.status === 'no-freight') return `${indent}${name}: ${styles.gray('no freight')}`;
   const { open, inProgress, done } = entry.counts ?? { open: 0, inProgress: 0, done: 0 };
   const parts = [];
   if (open) parts.push(`${styles.yellow(open)} open`);
   if (inProgress) parts.push(`${styles.cyan(inProgress)} in-progress`);
   if (done) parts.push(`${styles.green(done)} done`);
   if (parts.length === 0) parts.push(styles.gray('no freight'));
-  return `${name}: ${parts.join(', ')}`;
+  return `${indent}${name}: ${parts.join(', ')}`;
 }
 
 function buildManifestDepthIndex(manifestGraph, rootManifestPath) {
   const index = new Map();
+  if (rootManifestPath) {
+    index.set(path.resolve(rootManifestPath), 0);
+  }
   if (!manifestGraph || !rootManifestPath) return index;
   const queue = [{ path: path.resolve(rootManifestPath), depth: 0 }];
   while (queue.length > 0) {
@@ -292,9 +295,12 @@ function formatFreightLines({
       sourceName: manifestEntries[0]?.vessel.sourceName,
     });
 
-    const isRoot = rootManifestPath && path.resolve(manifestPath) === path.resolve(rootManifestPath);
     const depth = depthIndex.get(path.resolve(manifestPath));
-    const aggregate = !deep && depth !== undefined && depth >= 2;
+    const isRoot =
+      depth === 0 ||
+      (rootManifestPath && path.resolve(manifestPath) === path.resolve(rootManifestPath)) ||
+      (!rootManifestPath && depth === undefined);
+    const aggregate = !deep && depth !== undefined && depth >= 1;
 
     let open = 0;
     let inProgress = 0;
@@ -322,12 +328,20 @@ function formatFreightLines({
     if (empty) parts.push(`${styles.gray(`${empty} empty`)}`);
     if (missing) parts.push(styles.red(`${missing} missing target`));
     if (parts.length === 0) parts.push(styles.gray('no freight'));
-    lines.push(`${label}: ${parts.join(', ')}`);
-
-    if (deep || !aggregate) {
+    if (isRoot) {
       const sorted = manifestEntries.slice().sort((a, b) => a.vessel.name.localeCompare(b.vessel.name));
       for (const entry of sorted) {
-        lines.push(`  - ${formatPerVessel(entry, styles)}`);
+        lines.push(formatPerVessel(entry, styles));
+      }
+      continue;
+    }
+
+    lines.push(`${label}: ${parts.join(', ')}`);
+
+    if (deep) {
+      const sorted = manifestEntries.slice().sort((a, b) => a.vessel.name.localeCompare(b.vessel.name));
+      for (const entry of sorted) {
+        lines.push(formatPerVessel(entry, styles, { indent: '  ' }));
       }
     }
   }
