@@ -1,8 +1,10 @@
 import process from 'process';
 import { createRequire } from 'module';
+import path from 'path';
+import { access } from 'fs/promises';
 import { loadFleetConfig, FleetConfigError } from './lib/config.js';
 import { checkoutVessels } from './commands/checkout.js';
-import { reportStatus } from './commands/status.js';
+import { reportStatus, resolveManifestPath } from './commands/status.js';
 import { updateVessels } from './commands/update.js';
 import { pushVessels } from './commands/push.js';
 import { initFleetManifest } from './commands/init.js';
@@ -20,6 +22,15 @@ import {
 const require = createRequire(import.meta.url);
 const pkg = require('../package.json');
 const HELP_FLAGS = new Set(['-h', '--help']);
+
+async function fileExists(filePath) {
+  try {
+    await access(filePath);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function hasHelpFlag(args = []) {
   return args.some((arg) => HELP_FLAGS.has(arg));
@@ -457,12 +468,27 @@ async function main() {
         }
       }
 
-      await reportStatus(vessels, {
+      let statusFleet = fleet;
+      if (targetArg) {
+        const resolvedTarget = path.resolve(resolveManifestPath(targetArg, process.cwd()));
+        const alreadyLoaded = statusFleet.manifestGraph?.has(resolvedTarget);
+        if (!alreadyLoaded && (await fileExists(resolvedTarget))) {
+          try {
+            statusFleet = await loadFleetConfig({ cwd: path.dirname(resolvedTarget) });
+          } catch (error) {
+            console.error(error.message ?? error);
+            process.exitCode = 1;
+            return;
+          }
+        }
+      }
+
+      await reportStatus(statusFleet.vessels, {
         showAll,
         showRebase,
         deep,
-        rootManifestPath: fleet.manifestPath,
-        manifestGraph: fleet.manifestGraph,
+        rootManifestPath: statusFleet.manifestPath,
+        manifestGraph: statusFleet.manifestGraph,
         targetArg,
       });
       break;

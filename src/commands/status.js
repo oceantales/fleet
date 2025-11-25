@@ -266,6 +266,8 @@ function makeFleetLabel(manifestPath, cwd, styles, fleetName) {
   return styles.bold(label);
 }
 
+export { resolveManifestPath };
+
 function vesselNeedsAttention({ status, summary }, { showRebase }) {
   if (status === 'missing' || status === 'error') return true;
   if (!summary) return false;
