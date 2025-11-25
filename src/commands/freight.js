@@ -110,6 +110,20 @@ async function loadFreightForVessel(vessel) {
   return { freightPath, data };
 }
 
+function formatVesselTasks({ vessel, data, styles, indent = '' }) {
+  const header = `${indent}${styles.bold(vessel.name)}`;
+  if (!data.exists || data.tasks.length === 0) {
+    return [`${header}: ${styles.gray('No freight')}`, ''];
+  }
+  const lines = [`${header}`];
+  data.tasks.sort((a, b) => a.lineNumber - b.lineNumber);
+  for (const task of data.tasks) {
+    lines.push(`${indent}  ${formatTaskLine(task, styles)}`);
+  }
+  lines.push('');
+  return lines;
+}
+
 function makeManifestLabel(manifestPath, { cwd, styles, sourceName }) {
   if (sourceName) {
     return styles.bold(sourceName);
@@ -192,29 +206,80 @@ export async function freightShow({
   vessels,
   vesselArg,
   showAll = false,
+  deep = false,
+  rootManifestPath,
+  manifestGraph,
   cwd = process.cwd(),
   output = console,
 }) {
   const styles = createStyles();
   const targets = showAll ? vessels : [await resolveVessel({ vessels, cwd, vesselName: vesselArg })];
 
-  for (const vessel of targets) {
-    await ensureVesselTargetExists(vessel);
-    const { freightPath, data } = await loadFreightForVessel(vessel);
-    const header = styles.bold(`~ ${vessel.name} (${freightPath})`);
-    output.log(header);
+  if (!showAll) {
+    for (const vessel of targets) {
+      await ensureVesselTargetExists(vessel);
+      const { freightPath, data } = await loadFreightForVessel(vessel);
+      const header = styles.bold(`~ ${vessel.name} (${freightPath})`);
+      output.log(header);
 
-    if (!data.exists || data.tasks.length === 0) {
-      output.log(styles.gray('  No freight'));
+      if (!data.exists || data.tasks.length === 0) {
+        output.log(styles.gray('  No freight'));
+        output.log('');
+        continue;
+      }
+
+      data.tasks.sort((a, b) => a.lineNumber - b.lineNumber);
+      for (const task of data.tasks) {
+        output.log(`  ${formatTaskLine(task, styles)}`);
+      }
       output.log('');
-      continue;
+    }
+    return;
+  }
+
+  // showAll path with manifest-aware nesting
+  const depthIndex = buildManifestDepthIndex(manifestGraph, rootManifestPath);
+  const groups = new Map();
+  for (const vessel of targets) {
+    if (!groups.has(vessel.source)) groups.set(vessel.source, []);
+    groups.get(vessel.source).push(vessel);
+  }
+
+  const sortedManifests = Array.from(groups.keys()).sort((a, b) => {
+    const da = depthIndex.get(path.resolve(a)) ?? 0;
+    const db = depthIndex.get(path.resolve(b)) ?? 0;
+    if (da !== db) return da - db;
+    return a.localeCompare(b);
+  });
+
+  for (const manifest of sortedManifests) {
+    const depth = depthIndex.get(path.resolve(manifest)) ?? 0;
+    const vesselsForManifest = groups.get(manifest).sort((a, b) => a.name.localeCompare(b.name));
+    const indent = depth === 0 ? '' : '  ';
+    if (depth > 0) {
+      const label = makeManifestLabel(manifest, { cwd, styles, sourceName: vesselsForManifest[0]?.sourceName });
+      output.log(`${label}:`);
+      if (depth >= 2 && !deep) {
+        output.log(`${indent}${styles.gray('Use --deep to expand this sub-fleet')}`);
+        output.log('');
+        continue;
+      }
     }
 
-    data.tasks.sort((a, b) => a.lineNumber - b.lineNumber);
-    for (const task of data.tasks) {
-      output.log(`  ${formatTaskLine(task, styles)}`);
+    for (const vessel of vesselsForManifest) {
+      await ensureVesselTargetExists(vessel);
+      const { data } = await loadFreightForVessel(vessel);
+      const lines = formatVesselTasks({ vessel, data, styles, indent });
+      for (const line of lines) {
+        if (line === '' && indent === '') {
+          output.log('');
+        } else if (line !== '') {
+          output.log(line);
+        } else {
+          output.log('');
+        }
+      }
     }
-    output.log('');
   }
 }
 
@@ -254,10 +319,12 @@ function formatPerVessel(entry, styles, { indent = '' } = {}) {
 
 function buildManifestDepthIndex(manifestGraph, rootManifestPath) {
   const index = new Map();
-  if (rootManifestPath) {
-    index.set(path.resolve(rootManifestPath), 0);
+  if (!manifestGraph || !rootManifestPath) {
+    if (rootManifestPath) {
+      index.set(path.resolve(rootManifestPath), 0);
+    }
+    return index;
   }
-  if (!manifestGraph || !rootManifestPath) return index;
   const queue = [{ path: path.resolve(rootManifestPath), depth: 0 }];
   while (queue.length > 0) {
     const { path: current, depth } = queue.shift();

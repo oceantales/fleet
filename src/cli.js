@@ -71,13 +71,14 @@ Options:
     case 'freight:show': {
       console.log(`Usage:
   fleet freight:show [vessel]
-  fleet freight:show --all
+  fleet freight:show --all [--deep]
 
 Description:
   Display freight for a vessel or for all vessels with FREIGHT.md files.
 
 Options:
   --all         Show freight for every vessel
+  --deep        Expand sub-fleets; list vessels under each manifest
   -h, --help    Show this help message`);
       return true;
     }
@@ -469,10 +470,13 @@ async function main() {
     }
     case 'freight:show': {
       let showAll = false;
+      let deep = false;
       const positional = [];
       for (const arg of commandArgs) {
         if (arg === '--all') {
           showAll = true;
+        } else if (arg === '--deep') {
+          deep = true;
         } else if (arg.startsWith('-')) {
           console.error(`Unknown option for freight:show: ${arg}`);
           process.exitCode = 1;
@@ -490,7 +494,7 @@ async function main() {
 
       const vesselArg = positional[0] ?? null;
       try {
-        await freightShow({ vessels, vesselArg, showAll });
+        await freightShow({ vessels, vesselArg, showAll, deep, rootManifestPath: fleet.manifestPath, manifestGraph: fleet.manifestGraph });
       } catch (error) {
         console.error(error.message ?? error);
         process.exitCode = 1;

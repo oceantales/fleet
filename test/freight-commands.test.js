@@ -183,3 +183,40 @@ test('freight:status aggregates sub-fleet manifests when not deep', async () => 
   assert.ok(lines.some((l) => l.includes('sub/fleet.yml'))); // aggregated sub-fleet line
   assert.ok(!lines.some((l) => l.includes('sub-vessel'))); // sub vessels not expanded without --deep
 });
+
+test('freight:show --all nests manifests with optional --deep', async () => {
+  process.env.NO_COLOR = '1';
+  const root = await mkdtemp(path.join(os.tmpdir(), 'fleet-freight-show-'));
+  const rootManifest = path.join(root, '.fleet.yml');
+  const subManifest = path.join(root, 'sub', 'fleet.yml');
+
+  const rootDir = path.join(root, 'root-vessel');
+  const subDir = path.join(root, 'sub', 'vessel');
+  const deepDir = path.join(root, 'sub', 'deep', 'leaf');
+  await mkdir(rootDir, { recursive: true });
+  await mkdir(subDir, { recursive: true });
+  await mkdir(deepDir, { recursive: true });
+
+  await writeFile(path.join(rootDir, 'FREIGHT.md'), '- [ ] root task\n', 'utf8');
+  await writeFile(path.join(subDir, 'FREIGHT.md'), '- [ ] sub task\n', 'utf8');
+  await writeFile(path.join(deepDir, 'FREIGHT.md'), '- [ ] leaf task\n', 'utf8');
+
+  const vessels = [
+    { name: 'root-vessel', target: rootDir, source: rootManifest },
+    { name: 'sub-vessel', target: subDir, source: subManifest },
+    { name: 'leaf', target: deepDir, source: path.join(root, 'sub', 'deep', 'fleet.yml') },
+  ];
+
+  const agg = collector();
+  await freightShow({ vessels, showAll: true, rootManifestPath: rootManifest, manifestGraph: new Map([[rootManifest, [subManifest]], [subManifest, [path.join(root, 'sub', 'deep', 'fleet.yml')]]]), output: agg.output });
+  const text = agg.lines.join('\n');
+  assert.match(text, /root-vessel/);
+  assert.match(text, /sub\/fleet\.yml:/);
+  assert.ok(!text.includes('leaf task')); // deep manifest not expanded without --deep
+
+  const deep = collector();
+  await freightShow({ vessels, showAll: true, deep: true, rootManifestPath: rootManifest, manifestGraph: new Map([[rootManifest, [subManifest]], [subManifest, [path.join(root, 'sub', 'deep', 'fleet.yml')]]]), output: deep.output });
+  const deepText = deep.lines.join('\n');
+  assert.match(deepText, /leaf/);
+  assert.match(deepText, /leaf task/);
+});
