@@ -2,3 +2,4 @@
 - [ ] freight:status vs. freight:show – align to freight status (deep, all)
 - [ ] freight (interactive): add :load
 - [ ] freight (interactive): select first level vessel / sub fleet first, then go deep until vessel selected
+- [ ] status -v|--verbose to list changed files
