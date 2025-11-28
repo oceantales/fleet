@@ -88,23 +88,16 @@ async function captureExistingRepo({ manifestPath, existingVessels, repoPath, na
   });
 }
 
-export async function acquireVessel({
-  manifestPath,
-  existingVessels,
-  target,
-  name,
-  description,
-  fleetPath,
-  fleetName,
-}) {
-  if (fleetPath) {
-    await includeSubFleet({ manifestPath, fleetPath, fleetName, operationLabel: 'acquire' });
+export async function acquireVessel({ manifestPath, existingVessels, target, name, description, fleetPath }) {
+  const includeCandidate = await resolveIncludeCandidate({ manifestPath, fleetPath, target });
+  if (includeCandidate) {
+    await includeSubFleet({ manifestPath, fleetPath: includeCandidate, includeName: name, operationLabel: 'acquire' });
     return;
   }
 
   if (!target) {
     throw new FleetConfigError(
-      'Target is required: fleet acquire <remote|path> [name] [description]',
+      'Target is required: fleet acquire <remote|path> [description] [--name <name>]',
     );
   }
 
@@ -132,7 +125,7 @@ export async function acquireVessel({
   });
 }
 
-async function includeSubFleet({ manifestPath, fleetPath, fleetName, operationLabel }) {
+async function includeSubFleet({ manifestPath, fleetPath, includeName, operationLabel }) {
   const manifestDir = path.dirname(manifestPath);
   const resolvedInput = path.isAbsolute(fleetPath)
     ? fleetPath
@@ -151,7 +144,27 @@ async function includeSubFleet({ manifestPath, fleetPath, fleetName, operationLa
     );
   }
 
-  await appendIncludeToManifest({ manifestPath, includePath: finalPath, includeName: fleetName, operationLabel });
+  await appendIncludeToManifest({ manifestPath, includePath: finalPath, includeName, operationLabel });
+}
+
+async function resolveIncludeCandidate({ manifestPath, fleetPath, target }) {
+  if (fleetPath) {
+    return fleetPath;
+  }
+
+  if (!target || !target.endsWith('.fleet.yml')) {
+    return null;
+  }
+
+  const manifestDir = path.dirname(manifestPath);
+  const resolvedTarget = path.isAbsolute(target)
+    ? target
+    : path.resolve(manifestDir, target);
+  const exists = await pathExists(resolvedTarget);
+  if (!exists) {
+    return null;
+  }
+  return target;
 }
 
 async function statMaybe(filePath) {

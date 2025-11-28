@@ -172,20 +172,22 @@ Options:
     }
     case 'acquire': {
       console.log(`Usage:
-  fleet acquire <remote|path> [name] [description]
+  fleet acquire <remote|path> [description] [--name <name>]
 
-  fleet acquire --fleet [<path>] [--fleet-name <name>] [--name <name>]
+  fleet acquire [--fleet] <path> [--name <name>]
 
 Description:
   Acquire a vessel from a remote hub or existing vessel berth. For paths,
   Fleet reads the repo's origin and uses the repo path as the target.
 
-  With --fleet, include another fleet manifest (sub-fleet) into the nearest
-  manifest's includes list instead of adding a vessel entry.
+  Supplying a .fleet.yml file automatically switches to sub-fleet mode, so
+  --fleet is optional when the argument already points to a manifest file.
+  When including a sub-fleet, Fleet adds it to the nearest manifest's includes
+  list instead of creating a vessel entry.
 
 Options:
-  --fleet [path]  Include the specified sub-fleet (.fleet.yml) instead of adding a vessel; when path is omitted, use positional <path>
-  --fleet-name    Optional label to store with the included sub-fleet (alias: --name)
+  --fleet [path]  Include the specified sub-fleet (.fleet.yml) instead of adding a vessel; when path is omitted, use the positional <path>
+  --name <name>   Optional label to store with the vessel or included sub-fleet
   -h, --help    Show this help message`);
       return true;
     }
@@ -316,8 +318,8 @@ async function main() {
   switch (normalizedCommand) {
     case 'acquire': {
       let fleetPath = null;
-      let fleetName = null;
       let fleetMode = false;
+      let providedName = null;
       const positional = [];
 
       for (let i = 0; i < commandArgs.length; i += 1) {
@@ -341,27 +343,27 @@ async function main() {
         if (arg === '--fleet-name' || arg === '--name') {
           const next = commandArgs[i + 1];
           if (!next || next.startsWith('-')) {
-            console.error('Missing name after --fleet-name/--name');
+            console.error('Missing name after --name');
             process.exitCode = 1;
             return;
           }
-          fleetName = next;
+          providedName = next;
           i += 1;
           continue;
         }
         if (arg.startsWith('--fleet-name=')) {
-          fleetName = arg.slice('--fleet-name='.length);
-          if (!fleetName) {
-            console.error('Missing name after --fleet-name/--name');
+          providedName = arg.slice('--fleet-name='.length);
+          if (!providedName) {
+            console.error('Missing name after --name');
             process.exitCode = 1;
             return;
           }
           continue;
         }
         if (arg.startsWith('--name=')) {
-          fleetName = arg.slice('--name='.length);
-          if (!fleetName) {
-            console.error('Missing name after --fleet-name/--name');
+          providedName = arg.slice('--name='.length);
+          if (!providedName) {
+            console.error('Missing name after --name');
             process.exitCode = 1;
             return;
           }
@@ -387,8 +389,7 @@ async function main() {
       }
 
       const target = positional[0];
-      const nameArg = positional[1];
-      const descriptionText = positional.slice(2).join(' ').trim();
+      const descriptionText = positional.slice(1).join(' ').trim();
       const description = descriptionText.length > 0 ? descriptionText : undefined;
 
       try {
@@ -396,10 +397,9 @@ async function main() {
           manifestPath: fleet.manifestPath,
           existingVessels: vessels,
           target,
-          name: nameArg,
+          name: providedName,
           description,
           fleetPath,
-          fleetName,
         });
       } catch (error) {
         console.error(error.message);

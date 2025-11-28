@@ -63,7 +63,7 @@ test('writeFreightFile preserves permissions and updates content atomically', as
   assert.equal(finalStats.mode & 0o777, loaded.stats.mode & 0o777);
 
   const content = await readFile(freightPath, 'utf8');
-  assert.match(content, /- \\[x\\] ship supplies/);
+  assert.equal(content.includes('- [x] ship supplies'), true);
 });
 
 test('ensureFreightFile creates empty flat file when missing', async () => {

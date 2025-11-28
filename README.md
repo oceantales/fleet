@@ -58,9 +58,9 @@ fleet version
 3. Acquire repositories as you go (remote hub or existing vessel berth) or include sub-fleets:
 
    ```bash
-   fleet acquire git@github.com:oceantales/new-service.git new-service "Internal API gateway"
-   fleet acquire ~/Projects/personal/blog blog "Personal blog"
-   fleet acquire --fleet ~/platform/.fleet.yml   # include another manifest into your fleet
+  fleet acquire git@github.com:oceantales/new-service.git "Internal API gateway" --name new-service
+  fleet acquire ~/Projects/personal/blog "Personal blog" --name blog
+  fleet acquire ~/platform/.fleet.yml --name platform   # include another manifest into your fleet
    ```
 
 4. Run Fleet commands from any workspace:
@@ -81,9 +81,8 @@ By default Fleet looks for `.fleet.yml` in the current directory. If not found, 
 ## Commands
 
 - `fleet init` — scaffolds a commented `.fleet.yml` manifest in the current directory.
-- `fleet acquire <remote|path> [name] [description]` — acquires a vessel from a remote hub or existing vessel berth; for paths it reads the repo’s origin and uses the repo path as the target.
-- `fleet acquire --fleet <path>` — adds another Fleet manifest to the current manifest’s `includes` list (accepts a directory containing `.fleet.yml` or a direct path to the file).
-- `fleet acquire --fleet <path> --fleet-name <name>` — includes a sub-fleet and stores a friendly name used in status output.
+- `fleet acquire <remote|path> [description] [--name <name>]` — acquires a vessel from a remote hub or existing vessel berth; for paths it reads the repo’s origin and uses the repo path as the target.
+- `fleet acquire --fleet <path> [--name <name>]` — adds another Fleet manifest to the current manifest’s `includes` list (accepts a directory containing `.fleet.yml` or a direct path to the file). Passing a `.fleet.yml` file without `--fleet` automatically triggers this mode.
 - `fleet abandon <vessel> [--adrift|--scuttle] [-y|--yes]` — remove a vessel from the manifest; default adrift keeps files, `--scuttle` deletes the directory (prompts unless `-y`).
 - `fleet checkout` — clones all vessels that are not yet present at their configured targets.
 - `fleet status [vessel|sub-fleet|path]` — prints bold, color-coded lines for each vessel that needs attention (missing, dirty, out-of-sync). Optionally supply a vessel name, include name, or manifest path (directory or `.fleet.yml`) to scope the report to that fleet (descendants included). Pass `-a|--all` to show every vessel, `--show-rebase` to highlight branches not rebased onto `origin/main`, and `--colors` to force ANSI output under tools like `watch`.

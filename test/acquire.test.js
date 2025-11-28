@@ -37,6 +37,26 @@ test('acquire adds by remote URL', { concurrency: false }, async () => {
   assert.equal(added.remote, 'git@github.com:org/new-vessel.git');
 });
 
+test('acquire honors explicit --name for vessel entries', { concurrency: false }, async () => {
+  const tempDir = await createTempDir();
+  const manifestPath = path.join(tempDir, '.fleet.yml');
+  await writeFile(manifestPath, 'vessels: []\n', 'utf8');
+
+  const config = await loadFleetConfig({ cwd: tempDir });
+  await acquireVessel({
+    manifestPath,
+    existingVessels: config.vessels,
+    target: 'git@github.com:org/service.git',
+    name: 'ia.agents',
+    description: 'Agent service',
+  });
+
+  const after = await loadFleetConfig({ cwd: tempDir });
+  const added = after.vessels.find((b) => b.name === 'ia.agents');
+  assert.ok(added);
+  assert.equal(added.description, 'Agent service');
+});
+
 test('acquire captures an existing local repo', { concurrency: false }, async () => {
   const tempDir = await createTempDir();
   const repoDir = path.join(tempDir, 'captured');
@@ -116,7 +136,7 @@ test('acquire --fleet errors when manifest missing', { concurrency: false }, asy
   );
 });
 
-test('acquire --fleet-name stores label', { concurrency: false }, async () => {
+test('acquire --name stores label for sub-fleets', { concurrency: false }, async () => {
   const tempDir = await createTempDir();
   const manifestPath = path.join(tempDir, '.fleet.yml');
   await writeFile(manifestPath, 'vessels: []\n', 'utf8');
@@ -130,9 +150,31 @@ test('acquire --fleet-name stores label', { concurrency: false }, async () => {
     manifestPath,
     existingVessels: [],
     fleetPath: subFleetDir,
-    fleetName: 'platform'
+    name: 'platform',
   });
 
   const manifestContents = await readFile(manifestPath, 'utf8');
   assert.match(manifestContents, /name: platform/);
+});
+
+test('acquire auto-detects manifest files without --fleet', { concurrency: false }, async () => {
+  const tempDir = await createTempDir();
+  const manifestPath = path.join(tempDir, '.fleet.yml');
+  await writeFile(manifestPath, 'vessels: []\n', 'utf8');
+
+  const subFleetDir = path.join(tempDir, 'deck');
+  await mkdir(subFleetDir, { recursive: true });
+  const subFleetPath = path.join(subFleetDir, '.fleet.yml');
+  await writeFile(subFleetPath, 'vessels: []\n', 'utf8');
+
+  await acquireVessel({
+    manifestPath,
+    existingVessels: [],
+    target: subFleetPath,
+    name: 'deck crew',
+  });
+
+  const manifestContents = await readFile(manifestPath, 'utf8');
+  assert.match(manifestContents, /name:\s+"deck crew"/);
+  assert.match(manifestContents, new RegExp(subFleetPath.replace(/\\/g, '\\\\')));
 });
