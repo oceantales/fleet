@@ -4,8 +4,10 @@ import os from 'os';
 import { FleetConfigError } from '../lib/config.js';
 import { constants } from 'fs';
 import { getGitStatusSummary } from '../lib/git.js';
+import { runBacklogPlain, summarizeOpenBacklogCounts } from '../lib/backlog.js';
 
 const DEFAULT_REBASE_REF = 'origin/main';
+const BACKLOG_LIST_ARGS = ['tasks', 'list', '--plain'];
 
 async function exists(dirPath) {
   try {
@@ -101,6 +103,7 @@ export async function reportStatus(
     rootManifestPath,
     targetArg,
     manifestGraph,
+    backlog = { showSections: false },
   } = {},
 ) {
   const styles = createStyles({ forceColors });
@@ -109,6 +112,8 @@ export async function reportStatus(
   const scopedVessels = scopeVessels(vessels, { targetArg, cwd, manifestGraph });
 
   const entries = [];
+  const backlogOptions = backlog === null ? null : { showSections: false, ...backlog };
+  const backlogFetcher = backlogOptions ? backlogOptions.fetcher || defaultBacklogFetcher : null;
 
   for (const vessel of scopedVessels) {
     const repoPath = vessel.target;
@@ -126,7 +131,12 @@ export async function reportStatus(
         rebaseBaseRef: showRebase ? DEFAULT_REBASE_REF : null,
       });
 
-      entries.push({ vessel, summary });
+      let backlogDetails = null;
+      if (backlogFetcher) {
+        backlogDetails = await safeBacklogFetch(backlogFetcher, vessel);
+      }
+
+      entries.push({ vessel, summary, backlog: backlogDetails });
     } catch (error) {
       entries.push({ vessel, error: error.message });
     }
@@ -144,6 +154,7 @@ export async function reportStatus(
     cwd,
     rootManifestPath,
     homeManifestPath,
+    backlog: backlogOptions,
   });
   for (const line of lines) {
     console.log(line);
@@ -297,8 +308,19 @@ function describeAttention(entry, styles, { showRebase }) {
   return styles.green('clean');
 }
 
-export function formatFleetStatusLines({ entries, showAll, showRebase, deep, styles = createStyles(), cwd = process.cwd(), rootManifestPath, homeManifestPath }) {
+export function formatFleetStatusLines({
+  entries,
+  showAll,
+  showRebase,
+  deep,
+  styles = createStyles(),
+  cwd = process.cwd(),
+  rootManifestPath,
+  homeManifestPath,
+  backlog = { showSections: false },
+}) {
   const groups = new Map();
+  const backlogOptions = backlog === null ? null : { showSections: false, ...backlog };
 
   for (const entry of entries) {
     const source = entry.vessel.source || '<unknown>'; // group by manifest path
@@ -350,7 +372,23 @@ export function formatFleetStatusLines({ entries, showAll, showRebase, deep, sty
             continue;
           }
 
-          lines.push(`  - ${formatStatusLine({ vessel: entry.vessel, summary: entry.summary, styles, showAll: true, showRebase })}`);
+          const baseLine = formatStatusLine({
+            vessel: entry.vessel,
+            summary: entry.summary,
+            styles,
+            showAll: true,
+            showRebase,
+          });
+          const renderedLine = backlogOptions ? appendBacklogCounts(baseLine, entry.backlog?.counts) : baseLine;
+          lines.push(`  - ${renderedLine}`);
+          lines.push(
+            ...renderBacklogLines({
+              entry,
+              indent: '  - ',
+              backlogOptions,
+              styles,
+            }),
+          );
         }
       }
     } else {
@@ -369,7 +407,17 @@ export function formatFleetStatusLines({ entries, showAll, showRebase, deep, sty
           continue;
         }
 
-        lines.push(formatStatusLine({ vessel: entry.vessel, summary: entry.summary, styles, showAll, showRebase }));
+        const baseLine = formatStatusLine({ vessel: entry.vessel, summary: entry.summary, styles, showAll, showRebase });
+        const renderedLine = backlogOptions ? appendBacklogCounts(baseLine, entry.backlog?.counts) : baseLine;
+        lines.push(renderedLine);
+        lines.push(
+          ...renderBacklogLines({
+            entry,
+            indent: '',
+            backlogOptions,
+            styles,
+          }),
+        );
       }
     }
   }
@@ -384,4 +432,63 @@ function shouldAggregate(manifestPath, { cwd, rootManifestPath, homeManifestPath
 
   // Aggregate all other manifests (included sub-fleets), regardless of location.
   return true;
+}
+
+function appendBacklogCounts(line, counts) {
+  if (!counts) return line;
+  const segments = [];
+  if (counts.toDo > 0) {
+    segments.push(`${counts.toDo} To Do`);
+  }
+  if (counts.inProgress > 0) {
+    segments.push(`${counts.inProgress} In Progress`);
+  }
+  if (segments.length === 0) return line;
+  return `${line}, ${segments.join(', ')}`;
+}
+
+function renderBacklogLines({ entry, indent = '', backlogOptions, styles }) {
+  if (!backlogOptions) return [];
+  if (!entry?.backlog) return [];
+
+  const continuationIndent = makeBacklogIndent(indent);
+  const lines = [];
+
+  if (entry.backlog.error) {
+    lines.push(`${continuationIndent}${styles.red(`backlog unavailable: ${entry.backlog.error}`)}`);
+    return lines;
+  }
+
+  if (!backlogOptions.showSections) {
+    return lines;
+  }
+
+  const blockLines =
+    entry.backlog.lines && entry.backlog.lines.length > 0 ? entry.backlog.lines : ['No tasks found.'];
+  for (const blockLine of blockLines) {
+    lines.push(`${continuationIndent}${blockLine}`);
+  }
+  return lines;
+}
+
+function makeBacklogIndent(indent) {
+  if (!indent) return '    ';
+  const spacesOnly = indent.replace(/\S/g, ' ');
+  return `${spacesOnly}    `;
+}
+
+async function defaultBacklogFetcher(vessel) {
+  const { stdout } = await runBacklogPlain(BACKLOG_LIST_ARGS, { cwd: vessel.target });
+  const trimmed = stdout.replace(/\s+$/, '');
+  const lines = trimmed ? trimmed.split(/\r?\n/) : [];
+  return { lines, counts: summarizeOpenBacklogCounts(trimmed) };
+}
+
+async function safeBacklogFetch(fetcher, vessel) {
+  try {
+    return await fetcher(vessel);
+  } catch (error) {
+    const message = error?.message ?? String(error);
+    return { error: message };
+  }
 }

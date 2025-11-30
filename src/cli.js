@@ -9,15 +9,7 @@ import { updateVessels } from './commands/update.js';
 import { pushVessels } from './commands/push.js';
 import { initFleetManifest } from './commands/init.js';
 import { acquireVessel } from './commands/acquire.js';
-import {
-  freightDone,
-  freightInteractive,
-  freightLoad,
-  freightProgress,
-  freightShow,
-  freightStatus,
-  freightUnload,
-} from './commands/freight.js';
+import { runVesselBacklog } from './commands/vessel.js';
 
 const require = createRequire(import.meta.url);
 const pkg = require('../package.json');
@@ -41,109 +33,11 @@ function printUsage(topic) {
     return;
   }
 
-  console.log(`Fleet CLI\n\nUsage:\n  fleet <command> [options]\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  acquire         Acquire a vessel or include a sub-fleet (.fleet.yml)\n  abandon         Remove a vessel (adrift or scuttle)\n  checkout        Clone all missing vessels to their target paths\n  status          Show branch and git status per vessel (flags: -a|--all, --show-rebase, -c|--colors)\n  update          Rebase clean vessels onto their origin branch\n  push            Push clean branches that are ahead of origin\n  freight         Manage vessel freight (TODOs)\n  version         Print the installed Fleet version\n\nUse "fleet help <command>" for detailed examples and flags.`);
+  console.log(`Fleet CLI\n\nUsage:\n  fleet <command> [options]\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  acquire         Acquire a vessel or include a sub-fleet (.fleet.yml)\n  abandon         Remove a vessel (adrift or scuttle)\n  checkout        Clone all missing vessels to their target paths\n  status          Show branch and git status per vessel (flags: -a|--all, --show-rebase, --backlog)\n  update          Rebase clean vessels onto their origin branch\n  push            Push clean branches that are ahead of origin\n  vessel          Run backlog commands within a vessel target\n  version         Print the installed Fleet version\n\nUse \"fleet help <command>\" for detailed examples and flags.`);
 }
 
 function printCommandUsage(command) {
   switch (command) {
-    case 'freight': {
-      console.log(`Usage:
-  fleet freight [vessel]
-
-Description:
-  Manage freight (TODOs) for a vessel.
-
-Interactive mode:
-  fleet freight [vessel]          # Auto-detects vessel from PWD when omitted
-
-Common subcommands:
-  fleet freight:load [vessel] <task>       Add new freight line (- [ ])
-  fleet freight:show [vessel] | --all      Show freight for one/all vessels
-  fleet freight:progress [vessel] <id>     Mark in-progress ([~])
-  fleet freight:done [vessel] <id>         Mark done ([x])
-  fleet freight:unload [vessel] <id>       Remove a freight line
-
-Options:
-  -h, --help    Show this help message`);
-      return true;
-    }
-    case 'freight:load': {
-      console.log(`Usage:
-  fleet freight:load [vessel] <task>
-
-Description:
-  Add a new freight line (- [ ]) to FREIGHT.md for the given vessel. When run
-  inside a vessel directory, the vessel argument may be omitted.
-
-Options:
-  -h, --help    Show this help message`);
-      return true;
-    }
-    case 'freight:show': {
-      console.log(`Usage:
-  fleet freight:show [vessel]
-  fleet freight:show --all [--deep]
-
-Description:
-  Display freight for a vessel or for all vessels with FREIGHT.md files.
-
-Options:
-  --all         Show freight for every vessel
-  --deep        Expand sub-fleets; list vessels under each manifest
-  -h, --help    Show this help message`);
-      return true;
-    }
-    case 'freight:status': {
-      console.log(`Usage:
-  fleet freight:status [--deep]
-
-Description:
-  Summarize freight across the fleet. By default, aggregates by sub-fleet
-  (manifest). Use --deep to expand to per-vessel detail.
-
-Options:
-  --deep       Show per-vessel freight counts
-  -h, --help   Show this help message`);
-      return true;
-    }
-    case 'freight:progress': {
-      console.log(`Usage:
-  fleet freight:progress [vessel] <id>
-
-Description:
-  Mark a freight line as in-progress ([~]). <id> accepts a line number or a
-  search expression. When omitted, vessel is auto-detected from PWD.
-
-Options:
-  -h, --help    Show this help message`);
-      return true;
-    }
-    case 'freight:done': {
-      console.log(`Usage:
-  fleet freight:done [vessel] <id>
-
-Description:
-  Mark a freight line as done ([x]). <id> accepts a line number or a search
-  expression. When omitted, vessel is auto-detected from PWD.
-
-Options:
-  -h, --help    Show this help message`);
-      return true;
-    }
-    case 'freight:unload': {
-      console.log(`Usage:
-  fleet freight:unload [vessel] <id> [--force]
-
-Description:
-  Remove a freight line. <id> accepts a line number or a search expression.
-  When omitted, vessel is auto-detected from PWD. Prompts for confirmation
-  unless --force is supplied.
-
-Options:
-  --force       Skip confirmation
-  -h, --help    Show this help message`);
-      return true;
-    }
     case 'init': {
       console.log(`Usage:
   fleet init
@@ -202,6 +96,22 @@ Options:
   -h, --help    Show this help message`);
       return true;
     }
+    case 'vessel': {
+      console.log(`Usage:
+  fleet vessel [vessel] backlog [<args...>]
+
+Description:
+  Run the backlog CLI inside a vessel's target directory. Provide a vessel
+  name or run the command from within a vessel directory to auto-detect it.
+
+Examples:
+  fleet vessel ocean-app backlog tasks list --plain
+  fleet vessel backlog tasks list --plain -s To Do
+
+Options:
+  -h, --help    Show this help message`);
+      return true;
+    }
     case 'status': {
       console.log(`Usage:
   fleet status [options] [vessel|sub-fleet|path]
@@ -216,6 +126,9 @@ Options:
   --show-rebase    Include rebase guidance vs origin/main.
   --deep           Expand fleets into grouped vessel listings.
   -c, --colors     Force color output (default: auto).
+  --backlog        Force backlog summaries under each vessel line.
+  --no-backlog     Suppress backlog summaries even if FLEET_STATUS_BACKLOG=true.
+  FLEET_STATUS_BACKLOG=true enables backlog sections by default; unset or false disables.
   -h, --help       Show this help message`);
       return true;
     }
@@ -453,6 +366,7 @@ async function main() {
       let deep = false;
       let forceColors = false;
       let targetArg = null;
+      let backlogFlag = null;
 
       for (const arg of statusArgs) {
         if (arg === '-a' || arg === '--all') {
@@ -463,6 +377,20 @@ async function main() {
           showRebase = true;
         } else if (arg === '--deep') {
           deep = true;
+        } else if (arg === '--backlog') {
+          if (backlogFlag === false) {
+            console.error('Do not mix --backlog with --no-backlog.');
+            process.exitCode = 1;
+            return;
+          }
+          backlogFlag = true;
+        } else if (arg === '--no-backlog') {
+          if (backlogFlag === true) {
+            console.error('Do not mix --backlog with --no-backlog.');
+            process.exitCode = 1;
+            return;
+          }
+          backlogFlag = false;
         } else if (!arg.startsWith('-') && targetArg === null) {
           targetArg = arg;
         } else {
@@ -471,6 +399,11 @@ async function main() {
           return;
         }
       }
+
+      const envPref = process.env.FLEET_STATUS_BACKLOG ?? '';
+      const envBacklog =
+        typeof envPref === 'string' && envPref.toLowerCase() === 'true';
+      const backlogEnabled = backlogFlag ?? envBacklog;
 
       let statusFleet = fleet;
       if (targetArg) {
@@ -495,6 +428,7 @@ async function main() {
         rootManifestPath: statusFleet.manifestPath,
         manifestGraph: statusFleet.manifestGraph,
         targetArg,
+        backlog: { showSections: backlogEnabled },
       });
       break;
     }
@@ -506,158 +440,28 @@ async function main() {
       await pushVessels(vessels);
       break;
     }
-    case 'freight:load': {
-      let vesselArg = null;
-      let taskText = '';
-      if (commandArgs.length >= 2 && !commandArgs[0].startsWith('-')) {
-        vesselArg = commandArgs[0];
-        taskText = commandArgs.slice(1).join(' ');
-      } else {
-        taskText = commandArgs.join(' ');
+    case 'vessel': {
+      const backlogIndex = commandArgs.indexOf('backlog');
+      if (backlogIndex === -1) {
+        console.error('Usage: fleet vessel [vessel] backlog [<args...>]');
+        process.exitCode = 1;
+        return;
       }
 
-      try {
-        await freightLoad({ vessels, vesselArg, taskText });
-      } catch (error) {
-        console.error(error.message ?? error);
+      const preArgs = commandArgs.slice(0, backlogIndex);
+      if (preArgs.length > 1) {
+        console.error('Provide at most one vessel argument before the backlog keyword.');
         process.exitCode = 1;
+        return;
       }
-      break;
-    }
-    case 'freight:show': {
-      let showAll = false;
-      let deep = false;
-      const positional = [];
-      for (const arg of commandArgs) {
-        if (arg === '--all') {
-          showAll = true;
-        } else if (arg === '--deep') {
-          deep = true;
-        } else if (arg.startsWith('-')) {
-          console.error(`Unknown option for freight:show: ${arg}`);
-          process.exitCode = 1;
-          return;
-        } else {
-          positional.push(arg);
+      const vesselArg = preArgs[0] ?? null;
+      const backlogArgs = commandArgs.slice(backlogIndex + 1);
+
+      try {
+        const { exitCode } = await runVesselBacklog({ vessels, vesselArg, backlogArgs, cwd: process.cwd() });
+        if (exitCode && exitCode !== 0) {
+          process.exitCode = exitCode;
         }
-      }
-
-      if (showAll && positional.length > 0) {
-        console.error('Do not mix vessel argument with --all for freight:show.');
-        process.exitCode = 1;
-        return;
-      }
-
-      const vesselArg = positional[0] ?? null;
-      try {
-        await freightShow({ vessels, vesselArg, showAll, deep, rootManifestPath: fleet.manifestPath, manifestGraph: fleet.manifestGraph });
-      } catch (error) {
-        console.error(error.message ?? error);
-        process.exitCode = 1;
-      }
-      break;
-    }
-    case 'freight:status': {
-      let deep = false;
-      for (const arg of commandArgs) {
-        if (arg === '--deep') {
-          deep = true;
-        } else if (arg.startsWith('-')) {
-          console.error(`Unknown option for freight:status: ${arg}`);
-          process.exitCode = 1;
-          return;
-        } else {
-          console.error('freight:status does not take positional arguments.');
-          process.exitCode = 1;
-          return;
-        }
-      }
-
-      try {
-        await freightStatus({
-          vessels,
-          deep,
-          rootManifestPath: fleet.manifestPath,
-          manifestGraph: fleet.manifestGraph,
-        });
-      } catch (error) {
-        console.error(error.message ?? error);
-        process.exitCode = 1;
-      }
-      break;
-    }
-    case 'freight:progress': {
-      const positional = commandArgs.filter((arg) => !arg.startsWith('-'));
-      if (positional.length === 0) {
-        console.error('Task id required: fleet freight:progress [vessel] <id>');
-        process.exitCode = 1;
-        return;
-      }
-      const vesselArg = positional.length > 1 ? positional[0] : null;
-      const idArg = positional.length > 1 ? positional[1] : positional[0];
-
-      try {
-        await freightProgress({ vessels, vesselArg, idArg });
-      } catch (error) {
-        console.error(error.message ?? error);
-        process.exitCode = 1;
-      }
-      break;
-    }
-    case 'freight:done': {
-      const positional = commandArgs.filter((arg) => !arg.startsWith('-'));
-      if (positional.length === 0) {
-        console.error('Task id required: fleet freight:done [vessel] <id>');
-        process.exitCode = 1;
-        return;
-      }
-      const vesselArg = positional.length > 1 ? positional[0] : null;
-      const idArg = positional.length > 1 ? positional[1] : positional[0];
-
-      try {
-        await freightDone({ vessels, vesselArg, idArg });
-      } catch (error) {
-        console.error(error.message ?? error);
-        process.exitCode = 1;
-      }
-      break;
-    }
-    case 'freight:unload': {
-      let force = false;
-      const positional = [];
-      for (const arg of commandArgs) {
-        if (arg === '--force' || arg === '-f') {
-          force = true;
-        } else if (arg.startsWith('-')) {
-          console.error(`Unknown option for freight:unload: ${arg}`);
-          process.exitCode = 1;
-          return;
-        } else {
-          positional.push(arg);
-        }
-      }
-
-      if (positional.length === 0) {
-        console.error('Task id required: fleet freight:unload [vessel] <id> [--force]');
-        process.exitCode = 1;
-        return;
-      }
-
-      const vesselArg = positional.length > 1 ? positional[0] : null;
-      const idArg = positional.length > 1 ? positional[1] : positional[0];
-
-      try {
-        await freightUnload({ vessels, vesselArg, idArg, force });
-      } catch (error) {
-        console.error(error.message ?? error);
-        process.exitCode = 1;
-      }
-      break;
-    }
-    case 'freight': {
-      const vesselArg = commandArgs.find((arg) => !arg.startsWith('-')) || null;
-      try {
-        await freightInteractive({ vessels, vesselArg });
       } catch (error) {
         console.error(error.message ?? error);
         process.exitCode = 1;

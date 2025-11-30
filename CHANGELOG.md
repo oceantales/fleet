@@ -3,9 +3,16 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+### Added
+- Integrated the `backlog.md` CLI, exposing it via `fleet vessel [vessel] backlog …` so backlog commands run inside each vessel’s working tree.
+- Added `--backlog` / `--no-backlog` flags plus the `FLEET_STATUS_BACKLOG` environment variable to control whether `fleet status` prints inline backlog task lists. Vessel summary lines now append counts of open `To Do` / `In Progress` backlog items.
+
 ### Changed
 - `fleet acquire` now uses a single `--name` option for both vessel entries and included sub-fleets; positional name arguments and `--fleet-name` are deprecated.
 - Passing a `.fleet.yml` file directly to `fleet acquire` automatically switches to sub-fleet mode, removing the need for `--fleet` in that case.
+
+### Removed
+- Deprecated `fleet freight:*` commands and their supporting FREIGHT.md tooling in favor of invoking the upstream backlog CLI directly.
 
 ## [1.0.0] - 2025-11-13
 ### Added
