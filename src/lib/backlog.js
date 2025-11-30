@@ -39,7 +39,7 @@ export function resolveBacklogBin() {
 }
 
 export function summarizeOpenBacklogCounts(output = '') {
-  const counts = { toDo: 0, inProgress: 0 };
+  const counts = { toDo: 0, inProgress: 0, done: 0 };
   const lines = output.split(/\r?\n/);
   let currentSection = null;
 
@@ -56,13 +56,14 @@ export function summarizeOpenBacklogCounts(output = '') {
       } else if (section === 'in progress') {
         currentSection = 'in-progress';
       } else {
-        currentSection = 'other';
+        currentSection = 'done';
       }
 
       const remainder = line.slice(line.indexOf(':') + 1).trim();
       if (remainder && remainder.toLowerCase() !== 'no tasks found.') {
         if (currentSection === 'to-do') counts.toDo += 1;
         else if (currentSection === 'in-progress') counts.inProgress += 1;
+        else if (currentSection === 'done') counts.done += 1;
       }
       continue;
     }
@@ -75,6 +76,8 @@ export function summarizeOpenBacklogCounts(output = '') {
       counts.toDo += 1;
     } else if (currentSection === 'in-progress') {
       counts.inProgress += 1;
+    } else if (currentSection === 'done') {
+      counts.done += 1;
     }
   }
 

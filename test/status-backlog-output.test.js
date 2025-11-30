@@ -21,7 +21,7 @@ function mkEntry(overrides) {
 test('formatFleetStatusLines appends backlog counts to vessel lines', () => {
   const entries = [
     mkEntry({
-      backlog: { counts: { toDo: 2, inProgress: 1 }, lines: ['To Do: a', 'In Progress: b'] },
+      backlog: { counts: { toDo: 2, inProgress: 1, done: 3 }, lines: ['To Do: a', 'In Progress: b'] },
     }),
   ];
 
@@ -36,8 +36,29 @@ test('formatFleetStatusLines appends backlog counts to vessel lines', () => {
     backlog: { showSections: false },
   });
 
-  assert.match(lines[0], /, 2 To Do, 1 In Progress$/);
+  assert.match(lines[0], /, 2 To Do, 1 In Progress, 3 Done$/);
   assert.equal(lines.length, 1);
+});
+
+test('formatFleetStatusLines shows approximate backlog placeholder', () => {
+  const entries = [
+    mkEntry({
+      backlog: { placeholder: 6 },
+    }),
+  ];
+
+  const lines = formatFleetStatusLines({
+    entries,
+    showAll: true,
+    showRebase: false,
+    deep: false,
+    styles,
+    cwd: '/fleet',
+    rootManifestPath: '/fleet/.fleet.yml',
+    backlog: { showSections: false },
+  });
+
+  assert.match(lines[0], /\(~6 tasks\)$/);
 });
 
 test('formatFleetStatusLines renders backlog output when enabled', () => {

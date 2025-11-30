@@ -28,6 +28,14 @@ function hasHelpFlag(args = []) {
   return args.some((arg) => HELP_FLAGS.has(arg));
 }
 
+function parseCacheTtl(envValue) {
+  const parsed = Number(envValue);
+  if (Number.isFinite(parsed) && parsed > 0) {
+    return parsed;
+  }
+  return 8;
+}
+
 function printUsage(topic) {
   if (topic && printCommandUsage(topic)) {
     return;
@@ -401,9 +409,11 @@ async function main() {
       }
 
       const envPref = process.env.FLEET_STATUS_BACKLOG ?? '';
-      const envBacklog =
-        typeof envPref === 'string' && envPref.toLowerCase() === 'true';
+      const envBacklog = typeof envPref === 'string' && envPref.toLowerCase() === 'true';
       const backlogEnabled = backlogFlag ?? envBacklog;
+      const backlogShowSections = backlogFlag === false ? false : backlogFlag === true ? true : backlogEnabled;
+      const backlogMode = backlogFlag === true ? 'force' : backlogFlag === false ? 'disabled' : backlogEnabled ? 'auto' : 'disabled';
+      const ttlHours = parseCacheTtl(process.env.FLEET_BACKLOG_CACHE_TTL);
 
       let statusFleet = fleet;
       if (targetArg) {
@@ -428,7 +438,11 @@ async function main() {
         rootManifestPath: statusFleet.manifestPath,
         manifestGraph: statusFleet.manifestGraph,
         targetArg,
-        backlog: { showSections: backlogEnabled },
+        backlog: {
+          showSections: backlogShowSections,
+          mode: backlogMode,
+          ttlHours,
+        },
       });
       break;
     }

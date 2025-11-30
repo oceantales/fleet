@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 ### Added
 - Integrated the `backlog.md` CLI, exposing it via `fleet vessel [vessel] backlog …` so backlog commands run inside each vessel’s working tree.
 - Added `--backlog` / `--no-backlog` flags plus the `FLEET_STATUS_BACKLOG` environment variable to control whether `fleet status` prints inline backlog task lists. Vessel summary lines now append counts of open `To Do` / `In Progress` backlog items.
+- Implemented backlog count caching for `fleet status`: the first run shows approximate task totals and spins up a background refresh, later runs reuse cached To Do / In Progress / Done counts (TTL 8h, configurable via `FLEET_BACKLOG_CACHE_TTL`).
 
 ### Changed
 - `fleet acquire` now uses a single `--name` option for both vessel entries and included sub-fleets; positional name arguments and `--fleet-name` are deprecated.

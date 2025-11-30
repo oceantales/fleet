@@ -61,6 +61,7 @@ Done:
   const counts = summarizeOpenBacklogCounts(output);
   assert.equal(counts.toDo, 2);
   assert.equal(counts.inProgress, 1);
+  assert.equal(counts.done, 1);
 });
 
 test('summarizeOpenBacklogCounts handles inline section entries', () => {
@@ -68,6 +69,7 @@ test('summarizeOpenBacklogCounts handles inline section entries', () => {
   const counts = summarizeOpenBacklogCounts(output);
   assert.equal(counts.toDo, 1);
   assert.equal(counts.inProgress, 0);
+  assert.equal(counts.done, 0);
 });
 
 test('runBacklogPlain executes the stub backlog binary', { concurrency: false }, async () => {

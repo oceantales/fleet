@@ -4,6 +4,17 @@ import os from 'os';
 import { FleetConfigError } from '../lib/config.js';
 import { constants } from 'fs';
 import { getGitStatusSummary } from '../lib/git.js';
+import {
+  computeBacklogDigest,
+  getBacklogCachePath,
+  getDefaultBacklogTtlHours,
+  hoursToMs,
+  isCacheEntryValid,
+  loadBacklogCache,
+  makeCacheKey,
+  saveBacklogCache,
+} from '../lib/backlog-cache.js';
+import { Spinner } from '../lib/spinner.js';
 import { runBacklogPlain, summarizeOpenBacklogCounts } from '../lib/backlog.js';
 
 const DEFAULT_REBASE_REF = 'origin/main';
@@ -112,8 +123,8 @@ export async function reportStatus(
   const scopedVessels = scopeVessels(vessels, { targetArg, cwd, manifestGraph });
 
   const entries = [];
-  const backlogOptions = backlog === null ? null : { showSections: false, ...backlog };
-  const backlogFetcher = backlogOptions ? backlogOptions.fetcher || defaultBacklogFetcher : null;
+  const backlogRuntime = await createBacklogRuntime(backlog);
+  const backlogOptions = backlogRuntime ? { showSections: backlogRuntime.showSections } : backlog;
 
   for (const vessel of scopedVessels) {
     const repoPath = vessel.target;
@@ -132,8 +143,12 @@ export async function reportStatus(
       });
 
       let backlogDetails = null;
-      if (backlogFetcher) {
-        backlogDetails = await safeBacklogFetch(backlogFetcher, vessel);
+      if (backlogRuntime) {
+        try {
+          backlogDetails = await resolveBacklogData({ vessel, runtime: backlogRuntime });
+        } catch (error) {
+          backlogDetails = { error: error.message };
+        }
       }
 
       entries.push({ vessel, summary, backlog: backlogDetails });
@@ -158,6 +173,16 @@ export async function reportStatus(
   });
   for (const line of lines) {
     console.log(line);
+  }
+
+  if (backlogRuntime) {
+    if (backlogRuntime.mode === 'auto') {
+      await refreshBacklogCounts(backlogRuntime);
+    }
+    if (backlogRuntime.cacheDirty) {
+      await saveBacklogCache(backlogRuntime.cache, backlogRuntime.cachePath ?? getBacklogCachePath());
+      backlogRuntime.cacheDirty = false;
+    }
   }
 }
 
@@ -379,7 +404,7 @@ export function formatFleetStatusLines({
             showAll: true,
             showRebase,
           });
-          const renderedLine = backlogOptions ? appendBacklogCounts(baseLine, entry.backlog?.counts) : baseLine;
+          const renderedLine = backlogOptions ? applyBacklogSuffix(baseLine, entry) : baseLine;
           lines.push(`  - ${renderedLine}`);
           lines.push(
             ...renderBacklogLines({
@@ -408,7 +433,7 @@ export function formatFleetStatusLines({
         }
 
         const baseLine = formatStatusLine({ vessel: entry.vessel, summary: entry.summary, styles, showAll, showRebase });
-        const renderedLine = backlogOptions ? appendBacklogCounts(baseLine, entry.backlog?.counts) : baseLine;
+        const renderedLine = backlogOptions ? applyBacklogSuffix(baseLine, entry) : baseLine;
         lines.push(renderedLine);
         lines.push(
           ...renderBacklogLines({
@@ -434,38 +459,153 @@ function shouldAggregate(manifestPath, { cwd, rootManifestPath, homeManifestPath
   return true;
 }
 
-function appendBacklogCounts(line, counts) {
-  if (!counts) return line;
-  const segments = [];
-  if (counts.toDo > 0) {
-    segments.push(`${counts.toDo} To Do`);
+async function createBacklogRuntime(options = {}) {
+  const mode = options.mode ?? 'auto';
+  const showSections = mode === 'force' ? true : Boolean(options.showSections);
+  if (mode === 'disabled') return null;
+  if (!showSections && mode !== 'force') return null;
+
+  const ttlHours = options.ttlHours ?? getDefaultBacklogTtlHours();
+  const ttlMs = hoursToMs(ttlHours);
+  const cachePath = options.cachePath ?? getBacklogCachePath();
+  const cache = await loadBacklogCache(cachePath);
+
+  return {
+    mode,
+    showSections,
+    ttlHours,
+    ttlMs,
+    cachePath,
+    cache,
+    fetcher: options.fetcher || defaultBacklogFetcher,
+    digestProvider: options.digestProvider,
+    refreshQueue: [],
+    cacheDirty: false,
+  };
+}
+
+async function resolveBacklogData({ vessel, runtime }) {
+  const digest = await computeBacklogDigest(vessel, { digestProvider: runtime.digestProvider });
+  const key = makeCacheKey(vessel);
+
+  if (runtime.mode === 'force') {
+    const entry = await fetchCountsEntry({ vessel, digest, runtime });
+    runtime.cache.entries[key] = entry;
+    runtime.cacheDirty = true;
+    return { counts: entry.counts, lines: runtime.showSections ? entry.lines : [], digest };
   }
-  if (counts.inProgress > 0) {
-    segments.push(`${counts.inProgress} In Progress`);
+
+  const cacheEntry = runtime.cache.entries[key];
+  if (isCacheEntryValid(cacheEntry, digest.value, runtime.ttlMs)) {
+    return {
+      counts: cacheEntry.counts,
+      lines: runtime.showSections ? cacheEntry.lines ?? [] : [],
+      digest,
+    };
   }
-  if (segments.length === 0) return line;
-  return `${line}, ${segments.join(', ')}`;
+
+  runtime.refreshQueue.push({ vessel, digest, key });
+  return { placeholder: digest.value };
+}
+
+async function refreshBacklogCounts(runtime) {
+  if (!runtime.refreshQueue.length) return;
+  const vesselNames = runtime.refreshQueue.map((item) => item.vessel.name).join(', ');
+  const spinner = new Spinner(`Refreshing backlog counts: ${vesselNames}`);
+  spinner.start();
+  let finalText = 'Backlog refresh complete';
+  try {
+    let updated = 0;
+    for (const item of runtime.refreshQueue) {
+      try {
+        const entry = await fetchCountsWithRetry(item, runtime);
+        if (entry) {
+          runtime.cache.entries[item.key] = entry;
+          runtime.cacheDirty = true;
+          updated += 1;
+        }
+      } catch (error) {
+        console.error(`Failed to refresh backlog for ${item.vessel.name}: ${error.message}`);
+      }
+    }
+    finalText = `Refreshed backlog for ${updated} vessel${updated === 1 ? '' : 's'}`;
+  } finally {
+    spinner.stop(finalText);
+    runtime.refreshQueue.length = 0;
+  }
+}
+
+async function fetchCountsWithRetry(item, runtime) {
+  const first = await fetchCountsEntry({ vessel: item.vessel, digest: item.digest, runtime });
+  if (countsMatchDigest(first, item.digest)) {
+    return first;
+  }
+
+  const retry = await fetchCountsEntry({ vessel: item.vessel, digest: item.digest, runtime });
+  if (!countsMatchDigest(retry, item.digest)) {
+    console.warn(
+      `Backlog counts for ${item.vessel.name} differ from filesystem snapshot (expected ${item.digest.value}). Using latest backlog output.`,
+    );
+  }
+  return retry;
+}
+
+function countsMatchDigest(entry, digest) {
+  const total = (entry.counts?.toDo ?? 0) + (entry.counts?.inProgress ?? 0) + (entry.counts?.done ?? 0);
+  return total === digest.value;
+}
+
+async function fetchCountsEntry({ vessel, digest, runtime }) {
+  const result = await runtime.fetcher(vessel);
+  if (!result || !result.counts) {
+    throw new Error('backlog command returned no data');
+  }
+  return {
+    counts: result.counts,
+    lines: runtime.showSections ? result.lines ?? [] : [],
+    digest: { type: 'file-count', value: digest.value },
+    fetchedAt: Date.now(),
+  };
+}
+
+function applyBacklogSuffix(line, entry) {
+  const backlog = entry.backlog;
+  if (!backlog) return line;
+  if (backlog.counts) {
+    const parts = [];
+    if (backlog.counts.toDo > 0) parts.push(`${backlog.counts.toDo} To Do`);
+    if (backlog.counts.inProgress > 0) parts.push(`${backlog.counts.inProgress} In Progress`);
+    if (backlog.counts.done > 0) parts.push(`${backlog.counts.done} Done`);
+    if (parts.length === 0) return line;
+    return `${line}, ${parts.join(', ')}`;
+  }
+  if (typeof backlog.placeholder === 'number' && backlog.placeholder > 0) {
+    return `${line}, (~${backlog.placeholder} tasks)`;
+  }
+  if (backlog.error) {
+    return `${line}, backlog unavailable`;
+  }
+  return line;
 }
 
 function renderBacklogLines({ entry, indent = '', backlogOptions, styles }) {
-  if (!backlogOptions) return [];
+  if (!backlogOptions?.showSections) return [];
   if (!entry?.backlog) return [];
 
+  const backlog = entry.backlog;
   const continuationIndent = makeBacklogIndent(indent);
   const lines = [];
 
-  if (entry.backlog.error) {
-    lines.push(`${continuationIndent}${styles.red(`backlog unavailable: ${entry.backlog.error}`)}`);
+  if (backlog.error) {
+    lines.push(`${continuationIndent}${styles.red(`backlog unavailable: ${backlog.error}`)}`);
     return lines;
   }
 
-  if (!backlogOptions.showSections) {
+  if (!backlog.lines || backlog.lines.length === 0) {
     return lines;
   }
 
-  const blockLines =
-    entry.backlog.lines && entry.backlog.lines.length > 0 ? entry.backlog.lines : ['No tasks found.'];
-  for (const blockLine of blockLines) {
+  for (const blockLine of backlog.lines) {
     lines.push(`${continuationIndent}${blockLine}`);
   }
   return lines;

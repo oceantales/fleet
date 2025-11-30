@@ -88,7 +88,7 @@ By default Fleet looks for `.fleet.yml` in the current directory. If not found, 
 - `fleet abandon <vessel> [--adrift|--scuttle] [-y|--yes]` — remove a vessel from the manifest; default adrift keeps files, `--scuttle` deletes the directory (prompts unless `-y`).
 - `fleet checkout` — clones all vessels that are not yet present at their configured targets.
 - `fleet status [vessel|sub-fleet|path]` — prints bold, color-coded lines for each vessel that needs attention (missing, dirty, out-of-sync). Optionally supply a vessel name, include name, or manifest path (directory or `.fleet.yml`) to scope the report to that fleet (descendants included). Pass `-a|--all` to show every vessel, `--show-rebase` to highlight branches not rebased onto `origin/main`, and `--backlog`/`--no-backlog` (or `FLEET_STATUS_BACKLOG=true|false`) to control whether backlog task lists are rendered beneath each vessel.
-- `fleet status` without `--deep` groups sub-fleets under the current directory into single lines (clean ones hidden unless `--all`). With `--deep`, sub-fleets expand into tree sections; `--all` still controls whether clean fleets/vessels appear. Regardless of the toggle, Fleet appends the count of open backlog tasks (`To Do`, `In Progress`) to every vessel line when tasks exist.
+- `fleet status` without `--deep` groups sub-fleets under the current directory into single lines (clean ones hidden unless `--all`). With `--deep`, sub-fleets expand into tree sections; `--all` still controls whether clean fleets/vessels appear. Regardless of the toggle, Fleet appends the count of backlog tasks (`To Do`, `In Progress`, `Done`) to every vessel line when tasks exist.
 - `fleet vessel [vessel] backlog [<args...>]` — runs the upstream `backlog` CLI inside a vessel’s target directory without manually `cd`‑ing. Provide a vessel name explicitly or run the command from a vessel directory to auto-detect it; everything after `backlog` is passed straight through to the `backlog` binary.
 - `fleet update` — fetches and rebases clean vessels onto their remote branch, skipping dirty or missing repositories with warnings.
 - `fleet version` — prints the installed Fleet version.
@@ -99,7 +99,8 @@ By default Fleet looks for `.fleet.yml` in the current directory. If not found, 
 Fleet bundles the [`backlog.md`](https://www.npmjs.com/package/backlog.md) CLI so you can inspect and manage vessel task lists without leaving Fleet:
 
 - Run `fleet vessel <name> backlog …` (or just `fleet vessel backlog …` from inside a vessel directory) to proxy any backlog command within the vessel’s working tree.
-- `fleet status` always appends the number of open `To Do` and `In Progress` backlog items to each vessel line. Use `--backlog` to show the raw `backlog tasks list --plain` output beneath each vessel or `--no-backlog` to hide it. Set `FLEET_STATUS_BACKLOG=true` in your environment to make backlog sections the default.
+- When backlog summaries are enabled (either via `FLEET_STATUS_BACKLOG=true` or `--backlog`), the first `fleet status` run stays fast by showing an approximate placeholder like `(~6 tasks)` based on the number of files in `backlog/tasks/`. Fleet then refreshes exact `To Do` / `In Progress` / `Done` counts in the background and caches them for subsequent runs.
+- Cached backlog data lives under `~/.cache/fleet/backlog-counts.json` with an 8-hour TTL. Override the lifetime via `FLEET_BACKLOG_CACHE_TTL=<hours>`. Use `--backlog` to bypass the cache (fetch immediately) or `--no-backlog` to suppress both placeholders and detailed backlog output.
 
 ### YAML Parser Notes
 
