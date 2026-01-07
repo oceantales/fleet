@@ -41,7 +41,7 @@ function printUsage(topic) {
     return;
   }
 
-  console.log(`Fleet CLI\n\nUsage:\n  fleet <command> [options]\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  acquire         Acquire a vessel or include a sub-fleet (.fleet.yml)\n  abandon         Remove a vessel (adrift or scuttle)\n  checkout        Clone all missing vessels to their target paths\n  status          Show branch and git status per vessel (flags: -a|--all, --show-rebase)\n  update          Rebase clean vessels onto their origin branch\n  push            Push clean branches that are ahead of origin\n  freight         Manage vessel freight (TODOs)\n  version         Print the installed Fleet version\n\nUse "fleet help <command>" for detailed examples and flags.`);
+  console.log(`Fleet CLI\n\nUsage:\n  fleet <command> [options]\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  acquire         Acquire a vessel or include a sub-fleet (.fleet.yml)\n  abandon         Remove a vessel (adrift or scuttle)\n  checkout        Clone all missing vessels to their target paths\n  status          Show branch and git status per vessel (flags: -a|--all, --show-rebase, -c|--colors)\n  update          Rebase clean vessels onto their origin branch\n  push            Push clean branches that are ahead of origin\n  freight         Manage vessel freight (TODOs)\n  version         Print the installed Fleet version\n\nUse "fleet help <command>" for detailed examples and flags.`);
 }
 
 function printCommandUsage(command) {
@@ -213,6 +213,7 @@ Options:
   -a, --all        Show every vessel/fleet, even if clean and in sync.
   --show-rebase    Include rebase guidance vs origin/main.
   --deep           Expand fleets into grouped vessel listings.
+  -c, --colors     Force color output (default: auto).
   -h, --help       Show this help message`);
       return true;
     }
@@ -450,11 +451,14 @@ async function main() {
       let showAll = false;
       let showRebase = false;
       let deep = false;
+      let forceColors = false;
       let targetArg = null;
 
       for (const arg of statusArgs) {
         if (arg === '-a' || arg === '--all') {
           showAll = true;
+        } else if (arg === '-c' || arg === '--colors') {
+          forceColors = true;
         } else if (arg === '--show-rebase') {
           showRebase = true;
         } else if (arg === '--deep') {
@@ -487,6 +491,7 @@ async function main() {
         showAll,
         showRebase,
         deep,
+        forceColors,
         rootManifestPath: statusFleet.manifestPath,
         manifestGraph: statusFleet.manifestGraph,
         targetArg,

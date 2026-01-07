@@ -86,8 +86,9 @@ By default Fleet looks for `.fleet.yml` in the current directory. If not found, 
 - `fleet acquire --fleet <path> --fleet-name <name>` — includes a sub-fleet and stores a friendly name used in status output.
 - `fleet abandon <vessel> [--adrift|--scuttle] [-y|--yes]` — remove a vessel from the manifest; default adrift keeps files, `--scuttle` deletes the directory (prompts unless `-y`).
 - `fleet checkout` — clones all vessels that are not yet present at their configured targets.
-- `fleet status [vessel|sub-fleet|path]` — prints bold, color-coded lines for each vessel that needs attention (missing, dirty, out-of-sync). Optionally supply a vessel name, include name, or manifest path (directory or `.fleet.yml`) to scope the report to that fleet (descendants included). Pass `-a|--all` to show every vessel and `--show-rebase` to highlight branches not rebased onto `origin/main`.
+- `fleet status [vessel|sub-fleet|path]` — prints bold, color-coded lines for each vessel that needs attention (missing, dirty, out-of-sync). Optionally supply a vessel name, include name, or manifest path (directory or `.fleet.yml`) to scope the report to that fleet (descendants included). Pass `-a|--all` to show every vessel, `--show-rebase` to highlight branches not rebased onto `origin/main`, and `--colors` to force ANSI output under tools like `watch`.
 - `fleet status` without `--deep` groups sub-fleets under the current directory into single lines (clean ones hidden unless `--all`). With `--deep`, sub-fleets expand into tree sections; `--all` still controls whether clean fleets/vessels appear.
+  - Hint: keep a steady watch with `watch -c -n 5 fleet status --deep -c`.
 - `fleet update` — fetches and rebases clean vessels onto their remote branch, skipping dirty or missing repositories with warnings.
 - `fleet version` — prints the installed Fleet version.
 - `fleet push` — fetches `origin` and pushes each clean vessel whose branch is ahead of `origin/<branch>`, skipping dirty, missing, or in-sync vessels.

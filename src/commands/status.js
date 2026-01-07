@@ -16,8 +16,8 @@ async function exists(dirPath) {
   }
 }
 
-function createStyles() {
-  const disabled = !process.stdout.isTTY || 'NO_COLOR' in process.env;
+function createStyles({ forceColors = false } = {}) {
+  const disabled = !forceColors && (!process.stdout.isTTY || 'NO_COLOR' in process.env);
 
   const wrap = (open, close) => (text) => {
     if (disabled) {
@@ -93,9 +93,17 @@ function formatStatusLine({ vessel, summary, styles, showAll, showRebase }) {
 
 export async function reportStatus(
   vessels,
-  { showAll = false, showRebase = false, deep = false, rootManifestPath, targetArg, manifestGraph } = {},
+  {
+    showAll = false,
+    showRebase = false,
+    deep = false,
+    forceColors = false,
+    rootManifestPath,
+    targetArg,
+    manifestGraph,
+  } = {},
 ) {
-  const styles = createStyles();
+  const styles = createStyles({ forceColors });
   const cwd = process.cwd();
 
   const scopedVessels = scopeVessels(vessels, { targetArg, cwd, manifestGraph });
