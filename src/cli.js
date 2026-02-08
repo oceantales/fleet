@@ -11,6 +11,7 @@ import { initFleetManifest } from './commands/init.js';
 import { acquireVessel } from './commands/acquire.js';
 import { runVesselBacklog } from './commands/vessel.js';
 import { musterVessels } from './commands/muster.js';
+import { crewInit } from './commands/crew-init.js';
 import { listLogbooks, searchLogbooks } from './commands/logbooks.js';
 
 const require = createRequire(import.meta.url);
@@ -43,7 +44,7 @@ function printUsage(topic) {
     return;
   }
 
-  console.log(`Fleet CLI\n\nUsage:\n  fleet <command> [options]\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  acquire         Acquire a vessel or include a sub-fleet (.fleet.yml)\n  abandon         Remove a vessel (adrift or scuttle)\n  checkout        Clone all missing vessels to their target paths\n  muster          Distribute crew files into vessel workspaces\n  logbooks        List logbook berths or search across them\n  status          Show branch and git status per vessel (flags: -a|--all, --show-rebase, --backlog, --crew)\n  update          Rebase clean vessels onto their origin branch\n  push            Push clean branches that are ahead of origin\n  vessel          Run backlog commands within a vessel target\n  version         Print the installed Fleet version\n\nUse \"fleet help <command>\" for detailed examples and flags.`);
+  console.log(`Fleet CLI\n\nUsage:\n  fleet <command> [options]\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  acquire         Acquire a vessel or include a sub-fleet (.fleet.yml)\n  abandon         Remove a vessel (adrift or scuttle)\n  checkout        Clone all missing vessels to their target paths\n  crew            Manage coding assistant crew (init, muster)\n  muster          Alias for \"crew muster\"\n  logbooks        List logbook berths or search across them\n  status          Show branch and git status per vessel (flags: -a|--all, --show-rebase, --backlog, --crew)\n  update          Rebase clean vessels onto their origin branch\n  push            Push clean branches that are ahead of origin\n  vessel          Run backlog commands within a vessel target\n  version         Print the installed Fleet version\n\nUse \"fleet help <command>\" for detailed examples and flags.`);
 }
 
 function printCommandUsage(command) {
@@ -112,6 +113,48 @@ Options:
     case 'muster': {
       console.log(`Usage:
   fleet muster [vessel|sub-fleet|path] [--dry-run]
+
+Description:
+  Alias for \"fleet crew muster\". Distribute crew files into vessel
+  workspaces by creating relative symlinks.
+
+Options:
+  --dry-run      Show planned symlink and exclude changes without writing
+  -h, --help    Show this help message`);
+      return true;
+    }
+    case 'crew': {
+      console.log(`Usage:
+  fleet crew <subcommand> [options]
+
+Description:
+  Manage coding assistant crew operations.
+
+Subcommands:
+  init           Scaffold and acquire an agents vessel, then wire crew config
+  muster         Distribute crew files into vessel workspaces
+
+Options:
+  -h, --help    Show this help message`);
+      return true;
+    }
+    case 'crew init': {
+      console.log(`Usage:
+  fleet crew init [--name <name>] [--target <path>]
+
+Description:
+  Scaffold a new agents vessel, initialize git, acquire it into the manifest,
+  and wire fleet and vessel crew paths.
+
+Options:
+  --name <name>    Override the vessel name (default: agents)
+  --target <path>  Override scaffold directory (default: <manifest-dir>/<name>)
+  -h, --help       Show this help message`);
+      return true;
+    }
+    case 'crew muster': {
+      console.log(`Usage:
+  fleet crew muster [vessel|sub-fleet|path] [--dry-run]
 
 Description:
   Distribute crew files into vessel workspaces by creating relative symlinks.
@@ -232,8 +275,27 @@ async function main() {
     commandRaw === '--version' || commandRaw === '-v' ? 'version' : commandRaw;
   const commandArgs = argv.slice(1);
 
+  if (normalizedCommand === 'crew' && commandArgs.length === 0) {
+    printCommandUsage('crew');
+    return;
+  }
+
+  if (normalizedCommand === 'crew' && commandArgs.length > 0) {
+    const crewSubcommand = commandArgs[0];
+    if (!['init', 'muster'].includes(crewSubcommand) && !crewSubcommand.startsWith('-')) {
+      console.error(`Unknown crew subcommand: ${crewSubcommand}`);
+      printCommandUsage('crew');
+      process.exitCode = 1;
+      return;
+    }
+  }
+
   if (hasHelpFlag(commandArgs)) {
-    if (!printCommandUsage(normalizedCommand)) {
+    const usageTopic =
+      normalizedCommand === 'crew' && commandArgs[0] && !commandArgs[0].startsWith('-')
+        ? `crew ${commandArgs[0]}`
+        : normalizedCommand;
+    if (!printCommandUsage(usageTopic)) {
       console.error(`Unknown command: ${normalizedCommand}`);
       printUsage();
       process.exitCode = 1;
@@ -266,6 +328,31 @@ async function main() {
   }
 
   const vessels = fleet.vessels;
+
+  async function runMusterFromArgs(args) {
+    let dryRun = false;
+    let targetArg = null;
+
+    for (const arg of args) {
+      if (arg === '--dry-run') {
+        dryRun = true;
+      } else if (!arg.startsWith('-') && targetArg === null) {
+        targetArg = arg;
+      } else {
+        console.error(`Unknown option for muster: ${arg}`);
+        process.exitCode = 1;
+        return;
+      }
+    }
+
+    await musterVessels(vessels, {
+      dryRun,
+      scope: targetArg,
+      fleetCrew: fleet.crew,
+      manifestGraph: fleet.manifestGraph,
+      rootManifestPath: fleet.manifestPath,
+    });
+  }
 
   switch (normalizedCommand) {
     case 'acquire': {
@@ -443,28 +530,92 @@ async function main() {
       break;
     }
     case 'muster': {
-      let dryRun = false;
-      let targetArg = null;
+      await runMusterFromArgs(commandArgs);
+      break;
+    }
+    case 'crew': {
+      const crewSubcommand = commandArgs[0];
+      const crewArgs = commandArgs.slice(1);
 
-      for (const arg of commandArgs) {
-        if (arg === '--dry-run') {
-          dryRun = true;
-        } else if (!arg.startsWith('-') && targetArg === null) {
-          targetArg = arg;
-        } else {
-          console.error(`Unknown option for muster: ${arg}`);
+      if (crewSubcommand === 'muster') {
+        await runMusterFromArgs(crewArgs);
+        break;
+      }
+
+      if (crewSubcommand === 'init') {
+        let name = null;
+        let target = null;
+
+        for (let i = 0; i < crewArgs.length; i += 1) {
+          const arg = crewArgs[i];
+          if (arg === '--name') {
+            const next = crewArgs[i + 1];
+            if (!next || next.startsWith('-')) {
+              console.error('Missing value after --name');
+              process.exitCode = 1;
+              return;
+            }
+            name = next;
+            i += 1;
+            continue;
+          }
+
+          if (arg.startsWith('--name=')) {
+            const value = arg.slice('--name='.length);
+            if (!value) {
+              console.error('Missing value after --name');
+              process.exitCode = 1;
+              return;
+            }
+            name = value;
+            continue;
+          }
+
+          if (arg === '--target') {
+            const next = crewArgs[i + 1];
+            if (!next || next.startsWith('-')) {
+              console.error('Missing value after --target');
+              process.exitCode = 1;
+              return;
+            }
+            target = next;
+            i += 1;
+            continue;
+          }
+
+          if (arg.startsWith('--target=')) {
+            const value = arg.slice('--target='.length);
+            if (!value) {
+              console.error('Missing value after --target');
+              process.exitCode = 1;
+              return;
+            }
+            target = value;
+            continue;
+          }
+
+          console.error(`Unknown option for crew init: ${arg}`);
           process.exitCode = 1;
           return;
         }
+
+        try {
+          await crewInit({
+            manifestPath: fleet.manifestPath,
+            vessels,
+            name,
+            target,
+          });
+        } catch (error) {
+          console.error(error.message ?? error);
+          process.exitCode = 1;
+        }
+        break;
       }
 
-      await musterVessels(vessels, {
-        dryRun,
-        scope: targetArg,
-        fleetCrew: fleet.crew,
-        manifestGraph: fleet.manifestGraph,
-        rootManifestPath: fleet.manifestPath,
-      });
+      console.error(`Unknown crew subcommand: ${crewSubcommand ?? '(none)'}`);
+      printCommandUsage('crew');
+      process.exitCode = 1;
       break;
     }
     case 'logbooks': {

@@ -1,0 +1,275 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { promisify } from 'node:util';
+import { execFile } from 'node:child_process';
+import { mkdtemp, mkdir, readFile, access, lstat, readlink, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { crewInit } from '../src/commands/crew-init.js';
+import { loadFleetConfig } from '../src/lib/config.js';
+import { musterVessels } from '../src/commands/muster.js';
+import { runGit } from '../src/lib/git.js';
+
+const execFileAsync = promisify(execFile);
+
+async function createTempDir() {
+  return mkdtemp(path.join(os.tmpdir(), 'fleet-crew-init-test-'));
+}
+
+async function pathExists(filePath) {
+  try {
+    await access(filePath, constants.F_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function writeManifest(rootDir, content) {
+  const manifestPath = path.join(rootDir, '.fleet.yml');
+  await writeFile(manifestPath, content, 'utf8');
+  return manifestPath;
+}
+
+test('crew init scaffolds fleet-wide and per-vessel directories', async () => {
+  const rootDir = await createTempDir();
+  const manifestPath = await writeManifest(
+    rootDir,
+    [
+      'vessels:',
+      '  - name: api',
+      '    remote: local',
+      '    target: api',
+      '  - name: web',
+      '    remote: local',
+      '    target: web',
+      '',
+    ].join('\n'),
+  );
+
+  await crewInit({
+    manifestPath,
+    vessels: [
+      { name: 'api', remote: 'local', target: path.join(rootDir, 'api') },
+      { name: 'web', remote: 'local', target: path.join(rootDir, 'web') },
+    ],
+  });
+
+  const agentsRoot = path.join(rootDir, 'agents');
+  assert.equal(await pathExists(path.join(agentsRoot, 'agents')), true);
+  assert.equal(await pathExists(path.join(agentsRoot, 'commands')), true);
+  assert.equal(await pathExists(path.join(agentsRoot, 'skills')), true);
+  assert.equal(await pathExists(path.join(agentsRoot, 'apps', 'api', 'agents', '.gitkeep')), true);
+  assert.equal(await pathExists(path.join(agentsRoot, 'apps', 'api', 'commands', '.gitkeep')), true);
+  assert.equal(await pathExists(path.join(agentsRoot, 'apps', 'api', 'skills', '.gitkeep')), true);
+  assert.equal(await pathExists(path.join(agentsRoot, 'apps', 'web', 'agents', '.gitkeep')), true);
+  assert.equal(await pathExists(path.join(agentsRoot, 'apps', 'web', 'commands', '.gitkeep')), true);
+  assert.equal(await pathExists(path.join(agentsRoot, 'apps', 'web', 'skills', '.gitkeep')), true);
+});
+
+test('crew init writes starter templates with expected content', async () => {
+  const rootDir = await createTempDir();
+  const manifestPath = await writeManifest(rootDir, 'vessels: []\n');
+
+  await crewInit({ manifestPath, vessels: [] });
+
+  const agentsRoot = path.join(rootDir, 'agents');
+  const agentsMd = await readFile(path.join(agentsRoot, 'AGENTS.md'), 'utf8');
+  const claudeMd = await readFile(path.join(agentsRoot, 'CLAUDE.md'), 'utf8');
+  const agentTemplate = await readFile(path.join(agentsRoot, 'agents', 'example.md'), 'utf8');
+  const opencodeTemplate = await readFile(path.join(agentsRoot, 'agents', 'example.opencode.md'), 'utf8');
+  const commandTemplate = await readFile(path.join(agentsRoot, 'commands', 'example.md'), 'utf8');
+  const skillTemplate = await readFile(path.join(agentsRoot, 'skills', 'example', 'SKILL.md'), 'utf8');
+
+  assert.match(agentsMd, /# Agent Instructions/);
+  assert.match(claudeMd, /# Claude Instructions/);
+  assert.match(agentTemplate, /description: Example universal agent/);
+  assert.match(opencodeTemplate, /description: Example OpenCode-specific agent/);
+  assert.match(commandTemplate, /description: Example slash command/);
+  assert.match(skillTemplate, /# Skill: example/);
+  assert.equal(await pathExists(path.join(agentsRoot, 'skills', 'example', 'references', '.gitkeep')), true);
+});
+
+test('crew init with empty fleet creates no per-vessel app directories', async () => {
+  const rootDir = await createTempDir();
+  const manifestPath = await writeManifest(rootDir, 'vessels: []\n');
+
+  await crewInit({ manifestPath, vessels: [] });
+
+  const appsDir = path.join(rootDir, 'agents', 'apps');
+  const entries = await readFile(path.join(rootDir, '.fleet.yml'), 'utf8');
+  assert.equal(await pathExists(appsDir), true);
+  assert.match(entries, /name: agents/);
+  assert.equal(await pathExists(path.join(appsDir, 'api')), false);
+});
+
+test('crew init refuses to overwrite existing target directory', async () => {
+  const rootDir = await createTempDir();
+  const manifestPath = await writeManifest(rootDir, 'vessels: []\n');
+  await mkdir(path.join(rootDir, 'agents'), { recursive: true });
+
+  await assert.rejects(() => crewInit({ manifestPath, vessels: [] }), /already exists/);
+});
+
+test('crew init supports custom name and target', async () => {
+  const rootDir = await createTempDir();
+  const manifestPath = await writeManifest(rootDir, 'vessels: []\n');
+  const customTarget = path.join(rootDir, 'ops-agents-repo');
+
+  const result = await crewInit({
+    manifestPath,
+    vessels: [],
+    name: 'ops-agents',
+    target: customTarget,
+  });
+
+  assert.equal(result.name, 'ops-agents');
+  assert.equal(result.target, customTarget);
+  assert.equal(await pathExists(path.join(customTarget, 'agents')), true);
+
+  const manifestAfter = await readFile(manifestPath, 'utf8');
+  assert.match(manifestAfter, /name: ops-agents/);
+  assert.match(manifestAfter, /target: ops-agents-repo/);
+});
+
+test('crew init initializes git repo with scaffold commit', async () => {
+  const rootDir = await createTempDir();
+  const manifestPath = await writeManifest(rootDir, 'vessels: []\n');
+
+  await crewInit({ manifestPath, vessels: [] });
+
+  const agentsRoot = path.join(rootDir, 'agents');
+  assert.equal(await pathExists(path.join(agentsRoot, '.git')), true);
+  const lastSubject = (await runGit(['log', '-1', '--pretty=%s'], { cwd: agentsRoot })).trim();
+  assert.equal(lastSubject, 'feat: scaffold agents vessel (generated by fleet crew init)');
+});
+
+test('crew init updates manifest with vessel entry and crew wiring', async () => {
+  const rootDir = await createTempDir();
+  const manifestPath = await writeManifest(
+    rootDir,
+    [
+      'vessels:',
+      '  - name: api',
+      '    remote: local',
+      '    target: api',
+      '',
+    ].join('\n'),
+  );
+
+  await crewInit({
+    manifestPath,
+    vessels: [{ name: 'api', remote: 'local', target: path.join(rootDir, 'api') }],
+  });
+
+  const after = await loadFleetConfig({ cwd: rootDir });
+  const agentsVessel = after.vessels.find((vessel) => vessel.name === 'agents');
+  const apiVessel = after.vessels.find((vessel) => vessel.name === 'api');
+
+  assert.ok(agentsVessel);
+  assert.equal(agentsVessel.remote, 'local');
+  assert.match(agentsVessel.target, /agents$/);
+  assert.ok(after.crew);
+  assert.ok(after.crew.agents[0].endsWith(path.join('agents', 'agents')));
+  assert.ok(after.crew.commands[0].endsWith(path.join('agents', 'commands')));
+  assert.ok(after.crew.skills[0].endsWith(path.join('agents', 'skills')));
+  assert.deepEqual(apiVessel?.crew?.agents, ['agents/apps/api/agents/']);
+  assert.deepEqual(apiVessel?.crew?.commands, ['agents/apps/api/commands/']);
+  assert.deepEqual(apiVessel?.crew?.skills, ['agents/apps/api/skills/']);
+});
+
+test('fleet crew help lists subcommands', async () => {
+  const { stdout } = await execFileAsync(process.execPath, ['src/cli.js', 'crew'], {
+    cwd: '/home/t/fleet',
+  });
+
+  assert.match(stdout, /Manage coding assistant crew operations/);
+  assert.match(stdout, /init/);
+  assert.match(stdout, /muster/);
+});
+
+test('fleet crew muster and fleet muster alias both route to muster', async () => {
+  const rootDir = await createTempDir();
+  const vesselRoot = path.join(rootDir, 'api');
+  await mkdir(vesselRoot, { recursive: true });
+  await runGit(['init'], { cwd: vesselRoot });
+
+  const crewRoot = path.join(rootDir, 'crew');
+  await mkdir(path.join(crewRoot, 'agents'), { recursive: true });
+  await mkdir(path.join(crewRoot, 'commands'), { recursive: true });
+  await mkdir(path.join(crewRoot, 'skills', 'example'), { recursive: true });
+  await writeFile(path.join(crewRoot, 'agents', 'helper.md'), '# helper\n', 'utf8');
+  await writeFile(path.join(crewRoot, 'commands', 'example.md'), '# command\n', 'utf8');
+  await writeFile(path.join(crewRoot, 'skills', 'example', 'SKILL.md'), '# skill\n', 'utf8');
+
+  await writeManifest(
+    rootDir,
+    [
+      'vessels:',
+      '  - name: api',
+      '    remote: local',
+      '    target: api',
+      'crew:',
+      '  assistants:',
+      '    - claude',
+      '  agents: crew/agents/',
+      '  commands: crew/commands/',
+      '  skills: crew/skills/',
+      '',
+    ].join('\n'),
+  );
+
+  const first = await execFileAsync(process.execPath, ['/home/t/fleet/src/cli.js', 'crew', 'muster', '--dry-run'], {
+    cwd: rootDir,
+  });
+  const second = await execFileAsync(process.execPath, ['/home/t/fleet/src/cli.js', 'muster', '--dry-run'], {
+    cwd: rootDir,
+  });
+
+  assert.match(first.stdout, /\[muster\]/);
+  assert.match(second.stdout, /\[muster\]/);
+});
+
+test('end-to-end init then muster distributes crew files to vessel', async () => {
+  const rootDir = await createTempDir();
+  const vesselRoot = path.join(rootDir, 'api');
+  await mkdir(vesselRoot, { recursive: true });
+  await runGit(['init'], { cwd: vesselRoot });
+
+  const manifestPath = await writeManifest(
+    rootDir,
+    [
+      'vessels:',
+      '  - name: api',
+      '    remote: local',
+      '    target: api',
+      '',
+    ].join('\n'),
+  );
+
+  await crewInit({
+    manifestPath,
+    vessels: [{ name: 'api', remote: 'local', target: vesselRoot }],
+  });
+
+  const fleet = await loadFleetConfig({ cwd: rootDir });
+  await musterVessels(fleet.vessels, {
+    fleetCrew: fleet.crew,
+    manifestGraph: fleet.manifestGraph,
+    rootManifestPath: fleet.manifestPath,
+  });
+
+  const distributedAgent = path.join(vesselRoot, '.claude', 'agents', 'example.md');
+  const distributedCommand = path.join(vesselRoot, '.claude', 'commands', 'example.md');
+  const distributedAgentsMd = path.join(vesselRoot, 'AGENTS.md');
+
+  assert.equal(await pathExists(distributedAgent), true);
+  assert.equal(await pathExists(distributedCommand), true);
+  assert.equal(await pathExists(distributedAgentsMd), true);
+
+  const stat = await lstat(distributedAgentsMd);
+  assert.equal(stat.isSymbolicLink(), true);
+  const linkedPath = await readlink(distributedAgentsMd);
+  assert.match(linkedPath, /agents\/AGENTS\.md$/);
+});
