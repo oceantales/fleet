@@ -49,7 +49,78 @@ function formatScalar(value) {
   return JSON.stringify(value);
 }
 
-export function serializeManifest({ includes = [], vessels = [] }) {
+function serializeValue(value, indentLevel) {
+  const indent = '  '.repeat(indentLevel);
+  if (Array.isArray(value)) {
+    if (value.length === 0) {
+      return `${indent}[]`;
+    }
+
+    const lines = [];
+    for (const item of value) {
+      if (item !== null && typeof item === 'object') {
+        if (Array.isArray(item)) {
+          if (item.length === 0) {
+            lines.push(`${indent}- []`);
+          } else {
+            lines.push(`${indent}-`);
+            lines.push(serializeValue(item, indentLevel + 1));
+          }
+          continue;
+        }
+
+        const entries = Object.entries(item);
+        if (entries.length === 0) {
+          lines.push(`${indent}- {}`);
+          continue;
+        }
+
+        const [firstKey, firstValue] = entries[0];
+        if (firstValue !== null && typeof firstValue === 'object') {
+          lines.push(`${indent}- ${firstKey}:`);
+          lines.push(serializeValue(firstValue, indentLevel + 2));
+        } else {
+          lines.push(`${indent}- ${firstKey}: ${formatScalar(firstValue)}`);
+        }
+
+        for (const [key, entryValue] of entries.slice(1)) {
+          if (entryValue !== null && typeof entryValue === 'object') {
+            lines.push(`${indent}  ${key}:`);
+            lines.push(serializeValue(entryValue, indentLevel + 2));
+          } else {
+            lines.push(`${indent}  ${key}: ${formatScalar(entryValue)}`);
+          }
+        }
+        continue;
+      }
+
+      lines.push(`${indent}- ${formatScalar(item)}`);
+    }
+    return lines.join('\n');
+  }
+
+  if (value !== null && typeof value === 'object') {
+    const entries = Object.entries(value);
+    if (entries.length === 0) {
+      return `${indent}{}`;
+    }
+
+    const lines = [];
+    for (const [key, entryValue] of entries) {
+      if (entryValue !== null && typeof entryValue === 'object') {
+        lines.push(`${indent}${key}:`);
+        lines.push(serializeValue(entryValue, indentLevel + 1));
+      } else {
+        lines.push(`${indent}${key}: ${formatScalar(entryValue)}`);
+      }
+    }
+    return lines.join('\n');
+  }
+
+  return `${indent}${formatScalar(value)}`;
+}
+
+export function serializeManifest({ includes = [], crew = undefined, vessels = [] }) {
   const lines = [];
   if (includes.length > 0) {
     lines.push('includes:');
@@ -64,19 +135,25 @@ export function serializeManifest({ includes = [], vessels = [] }) {
         lines.push(`  - ${formatScalar(entry)}`);
       }
     }
-    if (vessels.length > 0) {
-      lines.push('');
-    }
   } else {
     lines.push('includes: []');
-    if (vessels.length > 0) {
-      lines.push('');
-    }
+  }
+
+  if (crew !== undefined) {
+    lines.push('');
+    lines.push('crew:');
+    lines.push(serializeValue(crew, 1));
   }
 
   if (vessels.length === 0) {
+    if (lines.length > 0) {
+      lines.push('');
+    }
     lines.push('vessels: []');
   } else {
+    if (lines.length > 0) {
+      lines.push('');
+    }
     lines.push('vessels:');
     for (const vessel of vessels) {
       const keys = Object.keys(vessel);
@@ -99,15 +176,16 @@ export function serializeManifest({ includes = [], vessels = [] }) {
   return `${lines.join('\n')}\n`;
 }
 
-function parseManifestFile(rawContent, manifestPath) {
+export function parseManifestFile(rawContent, manifestPath) {
   if (!rawContent.trim()) {
-    return { includes: [], vessels: [] };
+    return { includes: [], crew: undefined, vessels: [] };
   }
 
   try {
     const parsed = parseSimpleYaml(rawContent);
     return {
       includes: Array.isArray(parsed.includes) ? parsed.includes : [],
+      crew: parsed.crew,
       vessels: Array.isArray(parsed.vessels)
         ? parsed.vessels
         : Array.isArray(parsed.boats)

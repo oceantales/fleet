@@ -9,7 +9,7 @@ import { updateVessels } from './commands/update.js';
 import { pushVessels } from './commands/push.js';
 import { initFleetManifest } from './commands/init.js';
 import { acquireVessel } from './commands/acquire.js';
-import { runVesselBacklog } from './commands/vessel.js';
+import { flagVessel, runVesselBacklog } from './commands/vessel.js';
 import { musterVessels } from './commands/muster.js';
 import { crewInit } from './commands/crew-init.js';
 import { listLogbooks, searchLogbooks } from './commands/logbooks.js';
@@ -179,13 +179,16 @@ Options:
     }
     case 'vessel': {
       console.log(`Usage:
+  fleet vessel [vessel] flag <url> [--push]
   fleet vessel [vessel] backlog [<args...>]
 
 Description:
-  Run the backlog CLI inside a vessel's target directory. Provide a vessel
-  name or run the command from within a vessel directory to auto-detect it.
+  Flag a vessel with its home-port remote URL, or run backlog inside a vessel
+  target directory. Provide a vessel name or run from within a vessel berth
+  to auto-detect it.
 
 Examples:
+  fleet vessel ocean-app flag git@github.com:org/ocean-app.git --push
   fleet vessel ocean-app backlog tasks list --plain
   fleet vessel backlog tasks list --plain -s To Do
 
@@ -745,11 +748,63 @@ async function main() {
       break;
     }
     case 'vessel': {
+      const flagIndex = commandArgs.indexOf('flag');
       const backlogIndex = commandArgs.indexOf('backlog');
-      if (backlogIndex === -1) {
-        console.error('Usage: fleet vessel [vessel] backlog [<args...>]');
+
+      const hasFlag = flagIndex !== -1;
+      const hasBacklog = backlogIndex !== -1;
+      if (!hasFlag && !hasBacklog) {
+        printCommandUsage('vessel');
         process.exitCode = 1;
         return;
+      }
+
+      if (hasFlag && hasBacklog) {
+        console.error('Use either "flag" or "backlog" in a single vessel command.');
+        process.exitCode = 1;
+        return;
+      }
+
+      if (hasFlag) {
+        const preArgs = commandArgs.slice(0, flagIndex);
+        if (preArgs.length > 1) {
+          console.error('Provide at most one vessel argument before the flag keyword.');
+          process.exitCode = 1;
+          return;
+        }
+
+        const vesselArg = preArgs[0] ?? null;
+        const postArgs = commandArgs.slice(flagIndex + 1);
+        const remoteUrl = postArgs.find((arg) => !arg.startsWith('-')) ?? null;
+        const push = postArgs.includes('--push');
+        const unknownFlagArg = postArgs.find((arg) => arg.startsWith('-') && arg !== '--push');
+
+        if (unknownFlagArg) {
+          console.error(`Unknown option for vessel flag: ${unknownFlagArg}`);
+          process.exitCode = 1;
+          return;
+        }
+
+        if (!remoteUrl) {
+          console.error('Usage: fleet vessel [vessel] flag <url> [--push]');
+          process.exitCode = 1;
+          return;
+        }
+
+        try {
+          await flagVessel({
+            vessels,
+            vesselArg,
+            remoteUrl,
+            push,
+            cwd: process.cwd(),
+            manifestPath: fleet.manifestPath,
+          });
+        } catch (error) {
+          console.error(error.message ?? error);
+          process.exitCode = 1;
+        }
+        break;
       }
 
       const preArgs = commandArgs.slice(0, backlogIndex);
