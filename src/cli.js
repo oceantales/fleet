@@ -10,6 +10,8 @@ import { pushVessels } from './commands/push.js';
 import { initFleetManifest } from './commands/init.js';
 import { acquireVessel } from './commands/acquire.js';
 import { runVesselBacklog } from './commands/vessel.js';
+import { musterVessels } from './commands/muster.js';
+import { listLogbooks, searchLogbooks } from './commands/logbooks.js';
 
 const require = createRequire(import.meta.url);
 const pkg = require('../package.json');
@@ -41,7 +43,7 @@ function printUsage(topic) {
     return;
   }
 
-  console.log(`Fleet CLI\n\nUsage:\n  fleet <command> [options]\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  acquire         Acquire a vessel or include a sub-fleet (.fleet.yml)\n  abandon         Remove a vessel (adrift or scuttle)\n  checkout        Clone all missing vessels to their target paths\n  status          Show branch and git status per vessel (flags: -a|--all, --show-rebase, --backlog)\n  update          Rebase clean vessels onto their origin branch\n  push            Push clean branches that are ahead of origin\n  vessel          Run backlog commands within a vessel target\n  version         Print the installed Fleet version\n\nUse \"fleet help <command>\" for detailed examples and flags.`);
+  console.log(`Fleet CLI\n\nUsage:\n  fleet <command> [options]\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  acquire         Acquire a vessel or include a sub-fleet (.fleet.yml)\n  abandon         Remove a vessel (adrift or scuttle)\n  checkout        Clone all missing vessels to their target paths\n  muster          Distribute crew files into vessel workspaces\n  logbooks        List logbook berths or search across them\n  status          Show branch and git status per vessel (flags: -a|--all, --show-rebase, --backlog, --crew)\n  update          Rebase clean vessels onto their origin branch\n  push            Push clean branches that are ahead of origin\n  vessel          Run backlog commands within a vessel target\n  version         Print the installed Fleet version\n\nUse \"fleet help <command>\" for detailed examples and flags.`);
 }
 
 function printCommandUsage(command) {
@@ -74,7 +76,7 @@ Options:
     }
     case 'acquire': {
       console.log(`Usage:
-  fleet acquire <remote|path> [description] [--name <name>]
+  fleet acquire <remote|path> [description] [--name <name>] [--checkout] [--muster]
 
   fleet acquire [--fleet] <path> [--name <name>]
 
@@ -90,15 +92,43 @@ Description:
 Options:
   --fleet [path]  Include the specified sub-fleet (.fleet.yml) instead of adding a vessel; when path is omitted, use the positional <path>
   --name <name>   Optional label to store with the vessel or included sub-fleet
+  --checkout      Clone newly acquired vessels after manifest update
+  --muster        Run muster after checkout (requires --checkout)
   -h, --help    Show this help message`);
       return true;
     }
     case 'checkout': {
       console.log(`Usage:
-  fleet checkout
+  fleet checkout [--muster]
 
 Description:
   Clone all missing vessels to their configured targets.
+
+Options:
+  --muster       Run muster for each vessel after clone
+  -h, --help    Show this help message`);
+      return true;
+    }
+    case 'muster': {
+      console.log(`Usage:
+  fleet muster [vessel|sub-fleet|path] [--dry-run]
+
+Description:
+  Distribute crew files into vessel workspaces by creating relative symlinks.
+
+Options:
+  --dry-run      Show planned symlink and exclude changes without writing
+  -h, --help    Show this help message`);
+      return true;
+    }
+    case 'logbooks': {
+      console.log(`Usage:
+  fleet logbooks [vessel|sub-fleet|path]
+  fleet logbooks search <pattern> [vessel|sub-fleet|path]
+
+Description:
+  List configured logbook berths per vessel, or search their contents fleet-wide.
+  Scope arguments follow the same rules as status and muster.
 
 Options:
   -h, --help    Show this help message`);
@@ -131,6 +161,7 @@ Description:
 
 Options:
   -a, --all        Show every vessel/fleet, even if clean and in sync.
+  --crew           Append crew muster state and logbook counts.
   --show-rebase    Include rebase guidance vs origin/main.
   --deep           Expand fleets into grouped vessel listings.
   -c, --colors     Force color output (default: auto).
@@ -241,6 +272,8 @@ async function main() {
       let fleetPath = null;
       let fleetMode = false;
       let providedName = null;
+      let checkoutAfterAcquire = false;
+      let musterAfterCheckout = false;
       const positional = [];
 
       for (let i = 0; i < commandArgs.length; i += 1) {
@@ -259,6 +292,14 @@ async function main() {
           if (!fleetPath) {
             fleetPath = arg.slice('--fleet='.length);
           }
+          continue;
+        }
+        if (arg === '--checkout') {
+          checkoutAfterAcquire = true;
+          continue;
+        }
+        if (arg === '--muster') {
+          musterAfterCheckout = true;
           continue;
         }
         if (arg === '--fleet-name' || arg === '--name') {
@@ -309,11 +350,19 @@ async function main() {
         return;
       }
 
+      if (musterAfterCheckout && !checkoutAfterAcquire) {
+        console.error('The --muster flag requires --checkout when acquiring.');
+        process.exitCode = 1;
+        return;
+      }
+
       const target = positional[0];
       const descriptionText = positional.slice(1).join(' ').trim();
       const description = descriptionText.length > 0 ? descriptionText : undefined;
 
       try {
+        const existingNames = new Set(vessels.map((vessel) => vessel.name));
+
         await acquireVessel({
           manifestPath: fleet.manifestPath,
           existingVessels: vessels,
@@ -322,6 +371,20 @@ async function main() {
           description,
           fleetPath,
         });
+
+        if (checkoutAfterAcquire) {
+          const updatedFleet = await loadFleetConfig({ cwd: process.cwd() });
+          const newlyAcquired = updatedFleet.vessels.filter((vessel) => !existingNames.has(vessel.name));
+
+          if (newlyAcquired.length === 0) {
+            console.log('[skip] acquire: no newly added vessels to checkout');
+          } else {
+            await checkoutVessels(newlyAcquired, {
+              muster: musterAfterCheckout,
+              fleetCrew: updatedFleet.crew,
+            });
+          }
+        }
       } catch (error) {
         console.error(error.message);
         process.exitCode = 1;
@@ -364,7 +427,78 @@ async function main() {
       break;
     }
     case 'checkout': {
-      await checkoutVessels(vessels);
+      let musterAfterCheckout = false;
+      for (const arg of commandArgs) {
+        if (arg === '--muster') {
+          musterAfterCheckout = true;
+          continue;
+        }
+
+        console.error(`Unknown option for checkout: ${arg}`);
+        process.exitCode = 1;
+        return;
+      }
+
+      await checkoutVessels(vessels, { muster: musterAfterCheckout, fleetCrew: fleet.crew });
+      break;
+    }
+    case 'muster': {
+      let dryRun = false;
+      let targetArg = null;
+
+      for (const arg of commandArgs) {
+        if (arg === '--dry-run') {
+          dryRun = true;
+        } else if (!arg.startsWith('-') && targetArg === null) {
+          targetArg = arg;
+        } else {
+          console.error(`Unknown option for muster: ${arg}`);
+          process.exitCode = 1;
+          return;
+        }
+      }
+
+      await musterVessels(vessels, {
+        dryRun,
+        scope: targetArg,
+        fleetCrew: fleet.crew,
+        manifestGraph: fleet.manifestGraph,
+        rootManifestPath: fleet.manifestPath,
+      });
+      break;
+    }
+    case 'logbooks': {
+      if (commandArgs[0] === 'search') {
+        const pattern = commandArgs[1];
+        const scopeArg = commandArgs[2] ?? null;
+
+        if (!pattern || commandArgs.length > 3) {
+          console.error('Usage: fleet logbooks search <pattern> [vessel|sub-fleet|path]');
+          process.exitCode = 1;
+          return;
+        }
+
+        await searchLogbooks(vessels, pattern, {
+          scope: scopeArg,
+          fleetCrew: fleet.crew,
+          manifestGraph: fleet.manifestGraph,
+          rootManifestPath: fleet.manifestPath,
+        });
+        break;
+      }
+
+      if (commandArgs.length > 1) {
+        console.error('Usage: fleet logbooks [vessel|sub-fleet|path]');
+        process.exitCode = 1;
+        return;
+      }
+
+      await listLogbooks(vessels, {
+        scope: commandArgs[0] ?? null,
+        fleetCrew: fleet.crew,
+        manifestGraph: fleet.manifestGraph,
+        rootManifestPath: fleet.manifestPath,
+      });
       break;
     }
     case 'status': {
@@ -373,6 +507,7 @@ async function main() {
       let showRebase = false;
       let deep = false;
       let forceColors = false;
+      let showCrew = false;
       let targetArg = null;
       let backlogFlag = null;
 
@@ -383,6 +518,8 @@ async function main() {
           forceColors = true;
         } else if (arg === '--show-rebase') {
           showRebase = true;
+        } else if (arg === '--crew') {
+          showCrew = true;
         } else if (arg === '--deep') {
           deep = true;
         } else if (arg === '--backlog') {
@@ -435,6 +572,8 @@ async function main() {
         showRebase,
         deep,
         forceColors,
+        showCrew,
+        fleetCrew: statusFleet.crew,
         rootManifestPath: statusFleet.manifestPath,
         manifestGraph: statusFleet.manifestGraph,
         targetArg,

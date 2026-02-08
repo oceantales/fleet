@@ -4,6 +4,8 @@ import os from 'os';
 import path from 'path';
 import { parseSimpleYaml, SimpleYamlError } from './simple-yaml.js';
 
+const DEFAULT_CREW_ASSISTANTS = ['claude', 'opencode', 'codex', 'gemini'];
+
 class FleetConfigError extends Error {
   constructor(message) {
     super(message);
@@ -27,16 +29,21 @@ export class FleetConfigLoader {
     this.vesselMap = new Map();
     this.manifestNames = new Map();
     this.includeGraph = new Map();
+    this.manifestCrewMap = new Map();
+    this.rootManifestPath = null;
+    this.rootCrew = null;
   }
 
   async load() {
     const manifestPath = await this.resolveRootManifest();
+    this.rootManifestPath = path.resolve(manifestPath);
     await this.collectFromManifest(manifestPath, null);
     const vessels = Array.from(this.vesselMap.values());
     return {
       manifestPath,
       vessels,
       boats: vessels, // legacy alias for backward compatibility
+      crew: this.rootCrew,
     };
   }
 
@@ -104,6 +111,12 @@ export class FleetConfigLoader {
       this.manifestNames.set(resolved, manifestLabel);
     }
 
+    const manifestCrew = await this.parseFleetCrew(parsed?.crew, resolved);
+    this.manifestCrewMap.set(resolved, manifestCrew);
+    if (resolved === this.rootManifestPath) {
+      this.rootCrew = manifestCrew;
+    }
+
     const includes = Array.isArray(parsed?.includes) ? parsed.includes : [];
     const childManifests = [];
     for (const includeEntry of includes) {
@@ -115,7 +128,7 @@ export class FleetConfigLoader {
 
     const vessels = this.extractVessels(parsed, resolved);
     for (const vessel of vessels) {
-      this.addVessel(vessel, resolved);
+      await this.addVessel(vessel, resolved, manifestCrew);
     }
   }
 
@@ -132,7 +145,7 @@ export class FleetConfigLoader {
     return vessels.length > 0 ? vessels : boats;
   }
 
-  addVessel(vessel, sourcePath) {
+  async addVessel(vessel, sourcePath, fleetCrew) {
     if (typeof vessel !== 'object' || vessel === null) {
       throw new FleetConfigError(`Invalid vessel entry in ${sourcePath}; expected an object.`);
     }
@@ -162,6 +175,7 @@ export class FleetConfigLoader {
       );
     }
 
+    const vesselCrew = await this.parseVesselCrew(vessel?.crew, sourcePath, name, fleetCrew);
     const resolvedTarget = this.resolveTargetPath(target, path.dirname(sourcePath));
 
     this.vesselMap.set(name, {
@@ -172,7 +186,244 @@ export class FleetConfigLoader {
       target: resolvedTarget,
       source: sourcePath,
       sourceName: this.manifestNames.get(path.resolve(sourcePath)),
+      crew: vesselCrew,
     });
+  }
+
+  validateAssistantsList(value, contextLabel) {
+    if (!Array.isArray(value)) {
+      throw new FleetConfigError(`${contextLabel} must be an array of strings.`);
+    }
+
+    const assistants = [];
+    for (const entry of value) {
+      if (typeof entry !== 'string' || entry.trim().length === 0) {
+        throw new FleetConfigError(`${contextLabel} must contain only non-empty strings.`);
+      }
+      assistants.push(entry.trim());
+    }
+
+    return Array.from(new Set(assistants));
+  }
+
+  normalizeCrewPathList(value, contextLabel) {
+    if (value === undefined) {
+      return [];
+    }
+
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      if (trimmed.length === 0) {
+        throw new FleetConfigError(`${contextLabel} path must not be empty.`);
+      }
+      return [trimmed];
+    }
+
+    if (!Array.isArray(value)) {
+      throw new FleetConfigError(`${contextLabel} must be a string path or an array of string paths.`);
+    }
+
+    return value.map((entry) => {
+      if (typeof entry !== 'string' || entry.trim().length === 0) {
+        throw new FleetConfigError(`${contextLabel} must contain only non-empty string paths.`);
+      }
+      return entry.trim();
+    });
+  }
+
+  normalizeCargo(value, contextLabel) {
+    if (value === undefined) {
+      return {};
+    }
+
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      throw new FleetConfigError(`${contextLabel} must be a mapping of name to path.`);
+    }
+
+    const cargo = {};
+    for (const [name, sourcePath] of Object.entries(value)) {
+      if (typeof name !== 'string' || name.trim().length === 0) {
+        throw new FleetConfigError(`${contextLabel} names must be non-empty strings.`);
+      }
+      if (typeof sourcePath !== 'string' || sourcePath.trim().length === 0) {
+        throw new FleetConfigError(`${contextLabel}.${name} must be a non-empty string path.`);
+      }
+      cargo[name] = sourcePath.trim();
+    }
+
+    return cargo;
+  }
+
+  normalizeLogbooks(value, contextLabel) {
+    if (value === undefined) {
+      return [];
+    }
+
+    if (!Array.isArray(value)) {
+      throw new FleetConfigError(`${contextLabel} must be an array of relative directory paths.`);
+    }
+
+    return value.map((entry) => {
+      if (typeof entry !== 'string' || entry.trim().length === 0) {
+        throw new FleetConfigError(`${contextLabel} must contain only non-empty string paths.`);
+      }
+      const trimmed = entry.trim();
+      if (path.isAbsolute(trimmed) || trimmed === '~' || trimmed.startsWith('~/')) {
+        throw new FleetConfigError(`${contextLabel} entries must be relative paths. Found: ${trimmed}`);
+      }
+      return trimmed;
+    });
+  }
+
+  resolveCrewPaths(rawCrew, manifestDir) {
+    const resolvedCargo = {};
+    for (const [name, cargoPath] of Object.entries(rawCrew.cargo)) {
+      resolvedCargo[name] = this.resolveTargetPath(cargoPath, manifestDir);
+    }
+
+    return {
+      assistants: [...rawCrew.assistants],
+      agents: rawCrew.agents.map((entry) => this.resolveTargetPath(entry, manifestDir)),
+      commands: rawCrew.commands.map((entry) => this.resolveTargetPath(entry, manifestDir)),
+      skills: rawCrew.skills.map((entry) => this.resolveTargetPath(entry, manifestDir)),
+      agents_md:
+        rawCrew.agents_md !== null ? this.resolveTargetPath(rawCrew.agents_md, manifestDir) : null,
+      claude_md:
+        rawCrew.claude_md !== null ? this.resolveTargetPath(rawCrew.claude_md, manifestDir) : null,
+      cargo: resolvedCargo,
+      logbooks: [...rawCrew.logbooks],
+    };
+  }
+
+  async warnMissingCrewPaths(crew, contextLabel) {
+    const sourcePaths = [
+      ...crew.agents,
+      ...crew.commands,
+      ...crew.skills,
+      ...Object.values(crew.cargo),
+      ...(crew.agents_md ? [crew.agents_md] : []),
+      ...(crew.claude_md ? [crew.claude_md] : []),
+    ];
+
+    for (const sourcePath of sourcePaths) {
+      if (!(await pathExists(sourcePath))) {
+        console.warn(`Fleet warning: ${contextLabel} source path does not exist: ${sourcePath}`);
+      }
+    }
+  }
+
+  normalizeCrewRaw(crewConfig, { contextLabel, defaultAssistants }) {
+    if (typeof crewConfig !== 'object' || crewConfig === null || Array.isArray(crewConfig)) {
+      throw new FleetConfigError(`${contextLabel} must be an object.`);
+    }
+
+    const assistants =
+      crewConfig.assistants !== undefined
+        ? this.validateAssistantsList(crewConfig.assistants, `${contextLabel}.assistants`)
+        : defaultAssistants
+          ? [...DEFAULT_CREW_ASSISTANTS]
+          : undefined;
+
+    return {
+      assistants,
+      agents: this.normalizeCrewPathList(crewConfig.agents, `${contextLabel}.agents`),
+      commands: this.normalizeCrewPathList(crewConfig.commands, `${contextLabel}.commands`),
+      skills: this.normalizeCrewPathList(crewConfig.skills, `${contextLabel}.skills`),
+      agents_md:
+        crewConfig.agents_md === undefined
+          ? null
+          : typeof crewConfig.agents_md === 'string' && crewConfig.agents_md.trim().length > 0
+            ? crewConfig.agents_md.trim()
+            : (() => {
+                throw new FleetConfigError(`${contextLabel}.agents_md must be a non-empty string path.`);
+              })(),
+      claude_md:
+        crewConfig.claude_md === undefined
+          ? null
+          : typeof crewConfig.claude_md === 'string' && crewConfig.claude_md.trim().length > 0
+            ? crewConfig.claude_md.trim()
+            : (() => {
+                throw new FleetConfigError(`${contextLabel}.claude_md must be a non-empty string path.`);
+              })(),
+      cargo: this.normalizeCargo(crewConfig.cargo, `${contextLabel}.cargo`),
+      logbooks: this.normalizeLogbooks(crewConfig.logbooks, `${contextLabel}.logbooks`),
+    };
+  }
+
+  async parseFleetCrew(crewConfig, sourcePath) {
+    if (crewConfig === undefined) {
+      return null;
+    }
+
+    const rawCrew = this.normalizeCrewRaw(crewConfig, {
+      contextLabel: `Manifest ${sourcePath} crew`,
+      defaultAssistants: true,
+    });
+    const resolvedCrew = this.resolveCrewPaths(rawCrew, path.dirname(sourcePath));
+    await this.warnMissingCrewPaths(resolvedCrew, `Manifest ${sourcePath} crew`);
+    return resolvedCrew;
+  }
+
+  async parseVesselCrew(crewConfig, sourcePath, vesselName, fleetCrew) {
+    if (crewConfig === undefined) {
+      return undefined;
+    }
+
+    const rawCrew = this.normalizeCrewRaw(crewConfig, {
+      contextLabel: `Vessel "${vesselName}" crew in ${sourcePath}`,
+      defaultAssistants: false,
+    });
+
+    const fleetAssistants = fleetCrew?.assistants ?? DEFAULT_CREW_ASSISTANTS;
+    if (rawCrew.assistants !== undefined) {
+      for (const assistant of rawCrew.assistants) {
+        if (!fleetAssistants.includes(assistant)) {
+          throw new FleetConfigError(
+            `Vessel "${vesselName}" in ${sourcePath} declares assistant "${assistant}" not present in fleet assistants.`,
+          );
+        }
+      }
+    }
+
+    const resolvedCrewForWarnings = this.resolveCrewPaths(
+      {
+        ...rawCrew,
+        assistants: rawCrew.assistants ?? fleetAssistants,
+      },
+      path.dirname(sourcePath),
+    );
+    await this.warnMissingCrewPaths(
+      resolvedCrewForWarnings,
+      `Vessel "${vesselName}" crew in ${sourcePath}`,
+    );
+
+    const vesselCrew = {};
+    if (rawCrew.assistants !== undefined) {
+      vesselCrew.assistants = rawCrew.assistants;
+    }
+    if (rawCrew.agents.length > 0) {
+      vesselCrew.agents = rawCrew.agents;
+    }
+    if (rawCrew.commands.length > 0) {
+      vesselCrew.commands = rawCrew.commands;
+    }
+    if (rawCrew.skills.length > 0) {
+      vesselCrew.skills = rawCrew.skills;
+    }
+    if (rawCrew.agents_md !== null) {
+      vesselCrew.agents_md = rawCrew.agents_md;
+    }
+    if (rawCrew.claude_md !== null) {
+      vesselCrew.claude_md = rawCrew.claude_md;
+    }
+    if (Object.keys(rawCrew.cargo).length > 0) {
+      vesselCrew.cargo = rawCrew.cargo;
+    }
+    if (rawCrew.logbooks.length > 0) {
+      vesselCrew.logbooks = rawCrew.logbooks;
+    }
+
+    return vesselCrew;
   }
 
   normalizeIncludeEntry(entry, baseDir) {

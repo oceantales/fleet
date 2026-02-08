@@ -2,6 +2,7 @@ import { mkdir, access } from 'fs/promises';
 import { constants } from 'fs';
 import path from 'path';
 import { runGit } from '../lib/git.js';
+import { musterVessel } from './muster.js';
 
 async function exists(filePath) {
   try {
@@ -17,7 +18,10 @@ async function ensureParentDirectory(dirPath) {
   await mkdir(parent, { recursive: true });
 }
 
-export async function checkoutVessels(vessels) {
+export async function checkoutVessels(
+  vessels,
+  { muster = false, fleetCrew = null, dryRun = false } = {},
+) {
   for (const vessel of vessels) {
     const destination = vessel.target;
     const alreadyExists = await exists(destination);
@@ -35,6 +39,10 @@ export async function checkoutVessels(vessels) {
         capture: false,
       });
       console.log(`[done] ${vessel.name}: cloned successfully`);
+
+      if (muster) {
+        await musterVessel(vessel, fleetCrew, { dryRun });
+      }
     } catch (error) {
       console.error(`[error] ${vessel.name}: failed to clone - ${error.message}`);
     }
