@@ -1,27 +1,15 @@
-import test from 'node:test';
+import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, readlink, symlink, writeFile, lstat, access } from 'node:fs/promises';
-import { constants } from 'node:fs';
-import os from 'node:os';
+import { mkdir, readFile, readlink, symlink, writeFile, lstat } from 'node:fs/promises';
 import path from 'node:path';
 import {
   cleanBrokenSymlinks,
   computeRelativePath,
   musterVessels,
 } from '../src/commands/muster.js';
+import { cleanupTempPaths, createTempDir, pathExists } from './helpers/test-helpers.js';
 
-async function createTempDir() {
-  return mkdtemp(path.join(os.tmpdir(), 'fleet-muster-test-'));
-}
-
-async function pathExists(filePath) {
-  try {
-    await access(filePath, constants.F_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
+afterEach(cleanupTempPaths);
 
 async function setupCrewSources(rootDir) {
   const crewRoot = path.join(rootDir, 'crew');
@@ -87,7 +75,7 @@ test('computeRelativePath returns portable target-relative path', () => {
 });
 
 test('muster creates symlinks for agents, commands, skills, root files, and cargo', async () => {
-  const tempDir = await createTempDir();
+  const tempDir = await createTempDir('fleet-muster-test-');
   const source = await setupCrewSources(tempDir);
   const vesselRoot = await setupVesselRepo(tempDir, 'api');
   const fleetCrew = makeFleetCrew(source);
@@ -123,7 +111,7 @@ test('muster creates symlinks for agents, commands, skills, root files, and carg
 });
 
 test('git exclude adds entries once without duplicates', async () => {
-  const tempDir = await createTempDir();
+  const tempDir = await createTempDir('fleet-muster-test-');
   const source = await setupCrewSources(tempDir);
   const vesselRoot = await setupVesselRepo(tempDir, 'api');
   const fleetCrew = makeFleetCrew(source);
@@ -146,7 +134,7 @@ test('git exclude adds entries once without duplicates', async () => {
 });
 
 test('cleanBrokenSymlinks removes broken links', async () => {
-  const tempDir = await createTempDir();
+  const tempDir = await createTempDir('fleet-muster-test-');
   const vesselRoot = await setupVesselRepo(tempDir, 'api');
   const brokenDir = path.join(vesselRoot, '.opencode', 'agents');
   await mkdir(brokenDir, { recursive: true });
@@ -159,7 +147,7 @@ test('cleanBrokenSymlinks removes broken links', async () => {
 });
 
 test('muster preserves existing regular files at targets', async () => {
-  const tempDir = await createTempDir();
+  const tempDir = await createTempDir('fleet-muster-test-');
   const source = await setupCrewSources(tempDir);
   const vesselRoot = await setupVesselRepo(tempDir, 'api');
   const fleetCrew = makeFleetCrew(source);
@@ -179,7 +167,7 @@ test('muster preserves existing regular files at targets', async () => {
 });
 
 test('muster updates stale symlinks', async () => {
-  const tempDir = await createTempDir();
+  const tempDir = await createTempDir('fleet-muster-test-');
   const source = await setupCrewSources(tempDir);
   const vesselRoot = await setupVesselRepo(tempDir, 'api');
   const fleetCrew = makeFleetCrew(source);
@@ -199,8 +187,36 @@ test('muster updates stale symlinks', async () => {
   assert.ok(summary.updated > 0);
 });
 
+test('muster warns and skips unknown assistant suffixes', async () => {
+  const tempDir = await createTempDir('fleet-muster-test-');
+  const source = await setupCrewSources(tempDir);
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+  const fleetCrew = makeFleetCrew(source);
+
+  await writeFile(path.join(source.agentsDir, 'mystery.unknown.md'), '# mystery\n', 'utf8');
+
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = (message) => {
+    warnings.push(String(message));
+  };
+
+  try {
+    await musterVessels(
+      [{ name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
+      { fleetCrew },
+    );
+  } finally {
+    console.warn = originalWarn;
+  }
+
+  assert.ok(warnings.some((line) => line.includes('unknown assistant')));
+  assert.equal(await pathExists(path.join(vesselRoot, '.claude', 'agents', 'mystery.md')), false);
+  assert.equal(await pathExists(path.join(vesselRoot, '.opencode', 'agents', 'mystery.md')), false);
+});
+
 test('dry run shows planned operations without filesystem changes', async () => {
-  const tempDir = await createTempDir();
+  const tempDir = await createTempDir('fleet-muster-test-');
   const source = await setupCrewSources(tempDir);
   const vesselRoot = await setupVesselRepo(tempDir, 'api');
   const fleetCrew = makeFleetCrew(source);
@@ -224,7 +240,7 @@ test('dry run shows planned operations without filesystem changes', async () => 
 });
 
 test('muster is idempotent on second run', async () => {
-  const tempDir = await createTempDir();
+  const tempDir = await createTempDir('fleet-muster-test-');
   const source = await setupCrewSources(tempDir);
   const vesselRoot = await setupVesselRepo(tempDir, 'api');
   const fleetCrew = makeFleetCrew(source);
@@ -240,7 +256,7 @@ test('muster is idempotent on second run', async () => {
 });
 
 test('muster supports vessel and sub-fleet scoping', async () => {
-  const tempDir = await createTempDir();
+  const tempDir = await createTempDir('fleet-muster-test-');
   const source = await setupCrewSources(tempDir);
   const alphaRoot = await setupVesselRepo(tempDir, 'alpha');
   const betaRoot = await setupVesselRepo(tempDir, 'beta');
@@ -270,7 +286,7 @@ test('muster supports vessel and sub-fleet scoping', async () => {
 });
 
 test('muster supports single-vessel scope', async () => {
-  const tempDir = await createTempDir();
+  const tempDir = await createTempDir('fleet-muster-test-');
   const source = await setupCrewSources(tempDir);
   const alphaRoot = await setupVesselRepo(tempDir, 'alpha');
   const betaRoot = await setupVesselRepo(tempDir, 'beta');
@@ -292,7 +308,7 @@ test('muster supports single-vessel scope', async () => {
 });
 
 test('muster skips missing vessels and continues', async () => {
-  const tempDir = await createTempDir();
+  const tempDir = await createTempDir('fleet-muster-test-');
   const source = await setupCrewSources(tempDir);
   const presentRoot = await setupVesselRepo(tempDir, 'present');
   const missingRoot = path.join(tempDir, 'repos', 'missing');

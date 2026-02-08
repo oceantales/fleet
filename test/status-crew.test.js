@@ -1,14 +1,12 @@
-import test from 'node:test';
+import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, symlink, writeFile } from 'node:fs/promises';
-import os from 'node:os';
+import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { musterVessels } from '../src/commands/muster.js';
 import { createStyles, detectCrewState, formatFleetStatusLines } from '../src/commands/status.js';
+import { cleanupTempPaths, createTempDir } from './helpers/test-helpers.js';
 
-async function makeTempDir() {
-  return mkdtemp(path.join(os.tmpdir(), 'fleet-status-crew-'));
-}
+afterEach(cleanupTempPaths);
 
 async function setupCrewSource(tempDir) {
   const agentsDir = path.join(tempDir, 'crew', 'agents');
@@ -41,7 +39,7 @@ async function setupVesselRoot(tempDir, name) {
 }
 
 test('detectCrewState classifies mustered, stale, and not mustered', async () => {
-  const tempDir = await makeTempDir();
+  const tempDir = await createTempDir('fleet-status-crew-');
   const fleetCrew = await setupCrewSource(tempDir);
 
   const musteredRoot = await setupVesselRoot(tempDir, 'mustered');
@@ -115,6 +113,34 @@ test('status output is unchanged when --crew is not enabled', () => {
   });
 
   assert.equal(base[0], 'api on main: clean');
+});
+
+test('status output shows unconfigured crew when crew flag is set', () => {
+  const lines = formatFleetStatusLines({
+    entries: [
+      {
+        vessel: { name: 'api', source: '/fleet/.fleet.yml' },
+        summary: { isClean: true, branch: 'main' },
+        crew: {
+          configured: false,
+          state: 'unconfigured',
+          assistantCount: 0,
+          logbookCount: 0,
+          existingLogbooks: 0,
+        },
+      },
+    ],
+    showAll: true,
+    showRebase: false,
+    showCrew: true,
+    deep: false,
+    styles: { bold: (v) => v, dim: (v) => v, green: (v) => v, yellow: (v) => v, red: (v) => v, cyan: (v) => v },
+    cwd: '/fleet',
+    rootManifestPath: '/fleet/.fleet.yml',
+    backlog: null,
+  });
+
+  assert.match(lines[0], /crew unconfigured/);
 });
 
 test('crew formatting respects NO_COLOR output', () => {

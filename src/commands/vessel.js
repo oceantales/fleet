@@ -11,6 +11,106 @@ function formatAvailableVessels(vessels) {
   return names.length > 0 ? `Available vessels: ${names.join(', ')}` : 'No vessels configured.';
 }
 
+function formatScalar(value) {
+  if (value === null) {
+    return 'null';
+  }
+  if (typeof value === 'number' || typeof value === 'boolean') {
+    return String(value);
+  }
+  if (typeof value !== 'string') {
+    return JSON.stringify(value);
+  }
+  if (/^[A-Za-z0-9@._~\-/:+]+$/.test(value)) {
+    return value;
+  }
+  return JSON.stringify(value);
+}
+
+function isScpLikeUrl(value) {
+  return /^[^@\s]+@[^:\s]+:.+/.test(value);
+}
+
+function isPathLike(value) {
+  return (
+    path.isAbsolute(value)
+    || value.startsWith('./')
+    || value.startsWith('../')
+    || value.includes('/')
+    || value.includes(path.sep)
+    || value.endsWith('.git')
+  );
+}
+
+function isValidRemoteUrl(value) {
+  if (!value || /\s/.test(value)) {
+    return false;
+  }
+  if (isScpLikeUrl(value)) {
+    return true;
+  }
+  try {
+    const parsed = new URL(value);
+    if (!parsed.protocol || !parsed.hostname) {
+      return false;
+    }
+    return ['http:', 'https:', 'ssh:', 'git:', 'file:'].includes(parsed.protocol);
+  } catch {
+    return isPathLike(value);
+  }
+}
+
+function updateManifestRemote(rawContent, vesselName, remoteUrl) {
+  const lines = rawContent.replace(/\r\n/g, '\n').split('\n');
+  const trimmedName = String(vesselName);
+  const nameMatch = (value) => {
+    if (typeof value !== 'string') return false;
+    const stripped = value.replace(/^['"]|['"]$/g, '');
+    return stripped === trimmedName;
+  };
+
+  let vesselLineIndex = -1;
+  let listIndent = null;
+  for (let i = 0; i < lines.length; i += 1) {
+    const match = lines[i].match(/^(\s*)-\s+name:\s*(.+)$/);
+    if (!match) continue;
+    if (!nameMatch(match[2].trim())) continue;
+    vesselLineIndex = i;
+    listIndent = match[1].length;
+    break;
+  }
+
+  if (vesselLineIndex === -1) {
+    return null;
+  }
+
+  let blockEnd = lines.length;
+  for (let i = vesselLineIndex + 1; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (!line.trim() || line.trim().startsWith('#')) {
+      continue;
+    }
+    const indentMatch = line.match(/^(\s*)\S/);
+    const indent = indentMatch ? indentMatch[1].length : 0;
+    if (indent <= listIndent && (line.trim().startsWith('- ') || /^[A-Za-z0-9_-]+:/.test(line.trim()))) {
+      blockEnd = i;
+      break;
+    }
+  }
+
+  const remoteLine = `${' '.repeat(listIndent + 2)}remote: ${formatScalar(remoteUrl)}`;
+  for (let i = vesselLineIndex + 1; i < blockEnd; i += 1) {
+    if (lines[i].trim().startsWith('remote:')) {
+      const prefix = lines[i].match(/^\s*/)[0];
+      lines[i] = `${prefix}remote: ${formatScalar(remoteUrl)}`;
+      return `${lines.join('\n')}`.replace(/\n*$/, '\n');
+    }
+  }
+
+  lines.splice(vesselLineIndex + 1, 0, remoteLine);
+  return `${lines.join('\n')}`.replace(/\n*$/, '\n');
+}
+
 async function resolveVessel({ vessels, vesselName, cwd }) {
   if (vesselName) {
     const match = vessels?.find((v) => v.name === vesselName);
@@ -68,11 +168,24 @@ export async function flagVessel({
     throw new Error('Remote URL is required: fleet vessel [vessel] flag <url> [--push]');
   }
 
+  const cleanRemoteUrl = remoteUrl.trim();
+  if (!isValidRemoteUrl(cleanRemoteUrl)) {
+    throw new Error('Remote URL must be a valid git URL or file path.');
+  }
+
   const vessel = await resolveVessel({ vessels, vesselName: vesselArg, cwd });
   await ensureTargetExists(vessel);
   await ensureGitRepository(vessel);
 
-  const cleanRemoteUrl = remoteUrl.trim();
+  const manifestContent = await readFile(manifestPath, 'utf8');
+  const manifestData = parseManifestFile(manifestContent, manifestPath);
+  const manifestVessels = Array.isArray(manifestData.vessels) ? [...manifestData.vessels] : [];
+  const vesselIndex = manifestVessels.findIndex((entry) => entry?.name === vessel.name);
+
+  if (vesselIndex === -1) {
+    throw new Error(`Vessel "${vessel.name}" not found in manifest ${manifestPath}.`);
+  }
+
   let originExists = false;
   try {
     await runGit(['remote', 'get-url', 'origin'], { cwd: vessel.target });
@@ -85,15 +198,6 @@ export async function flagVessel({
     await runGit(['remote', 'set-url', 'origin', cleanRemoteUrl], { cwd: vessel.target });
   } else {
     await runGit(['remote', 'add', 'origin', cleanRemoteUrl], { cwd: vessel.target });
-  }
-
-  const manifestContent = await readFile(manifestPath, 'utf8');
-  const manifestData = parseManifestFile(manifestContent, manifestPath);
-  const manifestVessels = Array.isArray(manifestData.vessels) ? [...manifestData.vessels] : [];
-  const vesselIndex = manifestVessels.findIndex((entry) => entry?.name === vessel.name);
-
-  if (vesselIndex === -1) {
-    throw new Error(`Vessel "${vessel.name}" not found in manifest ${manifestPath}.`);
   }
 
   const previousRemote = manifestVessels[vesselIndex]?.remote;
@@ -113,12 +217,17 @@ export async function flagVessel({
     remote: cleanRemoteUrl,
   };
 
-  const serialized = serializeManifest({
-    includes: manifestData.includes,
-    crew: manifestData.crew,
-    vessels: manifestVessels,
-  });
-  await writeFile(manifestPath, serialized, 'utf8');
+  const updatedManifest = updateManifestRemote(manifestContent, vessel.name, cleanRemoteUrl);
+  if (updatedManifest) {
+    await writeFile(manifestPath, updatedManifest, 'utf8');
+  } else {
+    const fallback = serializeManifest({
+      includes: manifestData.includes,
+      crew: manifestData.crew,
+      vessels: manifestVessels,
+    });
+    await writeFile(manifestPath, fallback, 'utf8');
+  }
 
   console.log(`[flag] Set remote for "${vessel.name}" to ${cleanRemoteUrl}`);
   console.log(`[flag] Updated manifest ${manifestPath}`);

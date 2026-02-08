@@ -4,6 +4,7 @@ import { constants } from 'node:fs';
 import path from 'node:path';
 import { FleetConfigError } from '../lib/config.js';
 import { parseSimpleYaml, SimpleYamlError } from '../lib/simple-yaml.js';
+import { expandHomePath } from '../lib/paths.js';
 
 const DEFAULT_ASSISTANTS = ['claude', 'opencode', 'codex', 'gemini'];
 
@@ -241,20 +242,291 @@ function parseManifest(raw, manifestPath) {
   }
 }
 
+function normalizeLineEndings(content) {
+  return content.replace(/\r\n/g, '\n');
+}
+
+function ensureTrailingNewline(content) {
+  return content.endsWith('\n') ? content : `${content}\n`;
+}
+
+function isTopLevelKey(line) {
+  return /^[A-Za-z0-9_-]+:\s*/.test(line.trim()) && line.match(/^\S/);
+}
+
+function findTopLevelSection(lines, key) {
+  const start = lines.findIndex((line) => line.startsWith(`${key}:`));
+  if (start === -1) {
+    return null;
+  }
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i += 1) {
+    if (isTopLevelKey(lines[i])) {
+      end = i;
+      break;
+    }
+  }
+  return { start, end };
+}
+
+function normalizeYamlScalar(value) {
+  if (typeof value !== 'string') return '';
+  return value.replace(/^['"]|['"]$/g, '');
+}
+
+function buildVesselEntryLines(vessel, indent = 2) {
+  const baseIndent = ' '.repeat(indent);
+  return [
+    `${baseIndent}- name: ${formatScalar(vessel.name)}`,
+    `${baseIndent}  remote: ${formatScalar(vessel.remote)}`,
+    `${baseIndent}  target: ${formatScalar(vessel.target)}`,
+  ];
+}
+
+function resolveListIndent(lines, start, end) {
+  for (let i = start + 1; i < end; i += 1) {
+    const match = lines[i].match(/^(\s*)-\s+/);
+    if (match) {
+      return match[1].length;
+    }
+  }
+  return 2;
+}
+
+function appendVesselEntry(lines, key, vesselEntryLines) {
+  const section = findTopLevelSection(lines, key);
+  if (!section) {
+    if (lines.length > 0 && lines[lines.length - 1].trim().length > 0) {
+      lines.push('');
+    }
+    lines.push(`${key}:`);
+    lines.push(...vesselEntryLines);
+    return true;
+  }
+
+  const { start, end } = section;
+  if (/^\w+:\s*\[\s*\]\s*$/.test(lines[start])) {
+    lines[start] = `${key}:`;
+    lines.splice(start + 1, 0, ...vesselEntryLines);
+    return true;
+  }
+
+  lines.splice(end, 0, ...vesselEntryLines);
+  return true;
+}
+
+function upsertCrewSection(lines, crew) {
+  if (!crew || Object.keys(crew).length === 0) {
+    return false;
+  }
+
+  const section = findTopLevelSection(lines, 'crew');
+  if (!section) {
+    if (lines.length > 0 && lines[lines.length - 1].trim().length > 0) {
+      lines.push('');
+    }
+    lines.push('crew:');
+    appendObject(lines, crew, '  ');
+    return true;
+  }
+
+  const { start, end } = section;
+  const existingKeys = new Set();
+  for (let i = start + 1; i < end; i += 1) {
+    const match = lines[i].match(/^\s{2}([A-Za-z0-9_-]+):/);
+    if (match) {
+      existingKeys.add(match[1]);
+    }
+  }
+
+  const missing = {};
+  for (const [key, value] of Object.entries(crew)) {
+    if (!existingKeys.has(key)) {
+      missing[key] = value;
+    }
+  }
+
+  if (Object.keys(missing).length === 0) {
+    return false;
+  }
+
+  const insertLines = [];
+  appendObject(insertLines, missing, '  ');
+  lines.splice(end, 0, ...insertLines);
+  return true;
+}
+
+function findVesselBlock(lines, vesselName, vesselKey) {
+  const section = findTopLevelSection(lines, vesselKey);
+  if (!section) return null;
+  const { start, end } = section;
+
+  for (let i = start + 1; i < end; i += 1) {
+    const match = lines[i].match(/^(\s*)-\s+name:\s*(.+)$/);
+    if (!match) continue;
+    const name = normalizeYamlScalar(match[2].trim());
+    if (name !== vesselName) continue;
+
+    const listIndent = match[1].length;
+    let blockEnd = end;
+    for (let j = i + 1; j < end; j += 1) {
+      const line = lines[j];
+      if (!line.trim() || line.trim().startsWith('#')) {
+        continue;
+      }
+      const indentMatch = line.match(/^(\s*)\S/);
+      const indent = indentMatch ? indentMatch[1].length : 0;
+      if (indent <= listIndent && line.trim().startsWith('- ')) {
+        blockEnd = j;
+        break;
+      }
+    }
+    return { start: i, end: blockEnd, indent: listIndent };
+  }
+  return null;
+}
+
+function upsertVesselCrew(lines, vesselName, vesselKey, desiredCrew) {
+  if (!desiredCrew || Object.keys(desiredCrew).length === 0) {
+    return false;
+  }
+  const block = findVesselBlock(lines, vesselName, vesselKey);
+  if (!block) {
+    return false;
+  }
+
+  const { start, end, indent } = block;
+  let crewLineIndex = -1;
+  let crewIndent = 0;
+  for (let i = start + 1; i < end; i += 1) {
+    const match = lines[i].match(/^(\s*)crew:\s*$/);
+    if (match) {
+      crewLineIndex = i;
+      crewIndent = match[1].length;
+      break;
+    }
+  }
+
+  if (crewLineIndex === -1) {
+    const crewLines = [`${' '.repeat(indent + 2)}crew:`];
+    appendObject(crewLines, desiredCrew, ' '.repeat(indent + 4));
+    lines.splice(end, 0, ...crewLines);
+    return true;
+  }
+
+  let crewEnd = end;
+  for (let i = crewLineIndex + 1; i < end; i += 1) {
+    const line = lines[i];
+    if (!line.trim() || line.trim().startsWith('#')) {
+      continue;
+    }
+    const indentMatch = line.match(/^(\s*)\S/);
+    const indentValue = indentMatch ? indentMatch[1].length : 0;
+    if (indentValue <= crewIndent) {
+      crewEnd = i;
+      break;
+    }
+  }
+
+  const existingKeys = new Set();
+  for (let i = crewLineIndex + 1; i < crewEnd; i += 1) {
+    const match = lines[i].match(new RegExp(`^\\s{${crewIndent + 2}}([A-Za-z0-9_-]+):`));
+    if (match) {
+      existingKeys.add(match[1]);
+    }
+  }
+
+  const missing = {};
+  for (const [key, value] of Object.entries(desiredCrew)) {
+    if (!existingKeys.has(key)) {
+      missing[key] = value;
+    }
+  }
+
+  if (Object.keys(missing).length === 0) {
+    return false;
+  }
+
+  const insertLines = [];
+  appendObject(insertLines, missing, ' '.repeat(crewIndent + 2));
+  lines.splice(crewEnd, 0, ...insertLines);
+  return true;
+}
+
+function updateCrewInitManifest({ rawContent, vesselKey, newVessel, fleetCrew, vesselCrewUpdates }) {
+  const lines = normalizeLineEndings(rawContent).split('\n');
+  if (lines.length === 1 && lines[0] === '') {
+    lines.length = 0;
+  }
+  let changed = false;
+
+  const vesselSection = findTopLevelSection(lines, vesselKey);
+  const indent = vesselSection ? resolveListIndent(lines, vesselSection.start, vesselSection.end) : 2;
+  const vesselEntryLines = buildVesselEntryLines(newVessel, indent);
+  changed = appendVesselEntry(lines, vesselKey, vesselEntryLines) || changed;
+
+  if (fleetCrew) {
+    changed = upsertCrewSection(lines, fleetCrew) || changed;
+  }
+
+  for (const [name, desiredCrew] of vesselCrewUpdates.entries()) {
+    changed = upsertVesselCrew(lines, name, vesselKey, desiredCrew) || changed;
+  }
+
+  if (!changed) {
+    return null;
+  }
+
+  return ensureTrailingNewline(lines.join('\n'));
+}
+
 function joinCrewPath(basePath, ...parts) {
   const joined = path.posix.join(basePath, ...parts);
   return toPosixPath(joined);
 }
 
+/**
+ * Scaffold an agents vessel, initialize git, and wire crew config into the manifest.
+ * @param {{manifestPath:string,vessels:Array<object>,name?:string,target?:string|null}} options
+ * @returns {Promise<{name:string,target:string,targetRelative:string}>}
+ */
 export async function crewInit({ manifestPath, vessels, name, target }) {
   const vesselName = (name ?? 'agents').trim();
   if (!vesselName) {
     throw new FleetConfigError('Vessel name must not be empty.');
   }
 
+  const manifestRaw = await readFile(manifestPath, 'utf8');
+  const manifest = parseManifest(manifestRaw, manifestPath);
+  const includes = Array.isArray(manifest.includes) ? manifest.includes : [];
+  const vesselKey = Array.isArray(manifest.vessels)
+    ? 'vessels'
+    : Array.isArray(manifest.boats)
+      ? 'boats'
+      : 'vessels';
+  const existingManifestVessels = Array.isArray(manifest[vesselKey])
+    ? manifest[vesselKey]
+    : [];
+
+  const seen = new Set();
+  for (const vesselEntry of existingManifestVessels) {
+    const entryName = vesselEntry?.name;
+    if (typeof entryName !== 'string' || entryName.trim().length === 0) {
+      continue;
+    }
+    if (seen.has(entryName)) {
+      throw new FleetConfigError(`Duplicate vessel name "${entryName}" found in ${manifestPath}.`);
+    }
+    seen.add(entryName);
+  }
+
+  if (existingManifestVessels.some((entry) => entry?.name === vesselName)) {
+    throw new FleetConfigError(`Vessel "${vesselName}" already exists in ${manifestPath}.`);
+  }
+
   const manifestDir = path.dirname(manifestPath);
   const targetDir = target
-    ? path.resolve(target)
+    ? path.resolve(expandHomePath(target))
     : path.resolve(path.dirname(manifestPath), vesselName);
 
   if (await pathExists(targetDir)) {
@@ -306,19 +578,6 @@ export async function crewInit({ manifestPath, vessels, name, target }) {
   const targetRelativeRaw = path.relative(manifestDir, targetDir) || '.';
   const targetRelative = toPosixPath(targetRelativeRaw);
 
-  const manifestRaw = await readFile(manifestPath, 'utf8');
-  const manifest = parseManifest(manifestRaw, manifestPath);
-  const includes = Array.isArray(manifest.includes) ? manifest.includes : [];
-  const existingManifestVessels = Array.isArray(manifest.vessels)
-    ? manifest.vessels
-    : Array.isArray(manifest.boats)
-      ? manifest.boats
-      : [];
-
-  if (existingManifestVessels.some((entry) => entry?.name === vesselName)) {
-    throw new FleetConfigError(`Vessel "${vesselName}" already exists in ${manifestPath}.`);
-  }
-
   const manifestVessels = [...existingManifestVessels, { name: vesselName, remote: 'local', target: targetRelative }];
 
   const desiredCrew = {
@@ -339,6 +598,7 @@ export async function crewInit({ manifestPath, vessels, name, target }) {
     }
   }
 
+  const vesselCrewUpdates = new Map();
   for (const vesselEntry of manifestVessels) {
     if (!isObject(vesselEntry) || vesselEntry.name === vesselName) {
       continue;
@@ -359,14 +619,26 @@ export async function crewInit({ manifestPath, vessels, name, target }) {
       }
     }
     vesselEntry.crew = vesselCrew;
+    vesselCrewUpdates.set(vesselEntry.name, desiredVesselCrew);
   }
 
-  const updatedManifest = serializeManifest({
-    includes,
-    vessels: manifestVessels,
-    crew: fleetCrew,
+  const updatedManifest = updateCrewInitManifest({
+    rawContent: manifestRaw,
+    vesselKey,
+    newVessel: { name: vesselName, remote: 'local', target: targetRelative },
+    fleetCrew,
+    vesselCrewUpdates,
   });
-  await writeFile(manifestPath, updatedManifest, 'utf8');
+  if (updatedManifest) {
+    await writeFile(manifestPath, updatedManifest, 'utf8');
+  } else {
+    const fallback = serializeManifest({
+      includes,
+      vessels: manifestVessels,
+      crew: fleetCrew,
+    });
+    await writeFile(manifestPath, fallback, 'utf8');
+  }
 
   console.log(`[crew-init] scaffolded vessel at ${targetDir}`);
   console.log(`[crew-init] acquired "${vesselName}" in ${manifestPath}`);

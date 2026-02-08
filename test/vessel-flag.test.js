@@ -1,10 +1,10 @@
-import test from 'node:test';
+import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
-import os from 'node:os';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { flagVessel } from '../src/commands/vessel.js';
+import { cleanupTempPaths, createTempDir } from './helpers/test-helpers.js';
 
 let runCounter = 0;
 
@@ -16,9 +16,7 @@ function git(args, cwd) {
   }).trim();
 }
 
-async function createTempDir(prefix = 'fleet-vessel-flag-') {
-  return mkdtemp(path.join(os.tmpdir(), prefix));
-}
+afterEach(cleanupTempPaths);
 
 async function createRepo(repoPath, { commit = true } = {}) {
   await mkdir(repoPath, { recursive: true });
@@ -79,7 +77,7 @@ async function runCliWithArgs(args, cwd) {
 }
 
 test('flag sets git remote origin when none exists', { concurrency: false }, async () => {
-  const root = await createTempDir();
+  const root = await createTempDir('fleet-vessel-flag-');
   const repoDir = path.join(root, 'agents');
   const manifestPath = path.join(root, '.fleet.yml');
   await createRepo(repoDir);
@@ -100,7 +98,7 @@ test('flag sets git remote origin when none exists', { concurrency: false }, asy
 });
 
 test('flag updates existing git remote origin', { concurrency: false }, async () => {
-  const root = await createTempDir();
+  const root = await createTempDir('fleet-vessel-flag-');
   const repoDir = path.join(root, 'api');
   const manifestPath = path.join(root, '.fleet.yml');
   await createRepo(repoDir);
@@ -122,7 +120,7 @@ test('flag updates existing git remote origin', { concurrency: false }, async ()
 });
 
 test('flag updates manifest remote field', { concurrency: false }, async () => {
-  const root = await createTempDir();
+  const root = await createTempDir('fleet-vessel-flag-');
   const repoDir = path.join(root, 'web');
   const manifestPath = path.join(root, '.fleet.yml');
   await createRepo(repoDir);
@@ -144,7 +142,7 @@ test('flag updates manifest remote field', { concurrency: false }, async () => {
 });
 
 test('flag preserves crew config, includes, and other vessels', { concurrency: false }, async () => {
-  const root = await createTempDir();
+  const root = await createTempDir('fleet-vessel-flag-');
   const agentsDir = path.join(root, 'agents');
   const docsDir = path.join(root, 'docs');
   const manifestPath = path.join(root, '.fleet.yml');
@@ -196,7 +194,7 @@ test('flag preserves crew config, includes, and other vessels', { concurrency: f
 });
 
 test('flag warns on non-placeholder remote override', { concurrency: false }, async () => {
-  const root = await createTempDir();
+  const root = await createTempDir('fleet-vessel-flag-');
   const repoDir = path.join(root, 'api');
   const manifestPath = path.join(root, '.fleet.yml');
   await createRepo(repoDir);
@@ -228,7 +226,7 @@ test('flag warns on non-placeholder remote override', { concurrency: false }, as
 });
 
 test('flag errors on missing vessel target directory', async () => {
-  const root = await createTempDir();
+  const root = await createTempDir('fleet-vessel-flag-');
   const repoDir = path.join(root, 'ghost');
   const manifestPath = path.join(root, '.fleet.yml');
   await writeFile(
@@ -250,7 +248,7 @@ test('flag errors on missing vessel target directory', async () => {
 });
 
 test('flag errors on non-git directory', async () => {
-  const root = await createTempDir();
+  const root = await createTempDir('fleet-vessel-flag-');
   const repoDir = path.join(root, 'docs');
   const manifestPath = path.join(root, '.fleet.yml');
   await mkdir(repoDir, { recursive: true });
@@ -272,8 +270,31 @@ test('flag errors on non-git directory', async () => {
   );
 });
 
+test('flag rejects invalid remote URLs', async () => {
+  const root = await createTempDir('fleet-vessel-flag-');
+  const repoDir = path.join(root, 'api');
+  const manifestPath = path.join(root, '.fleet.yml');
+  await createRepo(repoDir);
+  await writeFile(
+    manifestPath,
+    `vessels:\n  - name: api\n    remote: local\n    target: ${repoDir}\n`,
+    'utf8',
+  );
+
+  await assert.rejects(
+    () =>
+      flagVessel({
+        vessels: [{ name: 'api', target: repoDir }],
+        vesselArg: 'api',
+        remoteUrl: 'not a url',
+        manifestPath,
+      }),
+    /valid git URL or file path/,
+  );
+});
+
 test('cli vessel flag errors when URL is missing', { concurrency: false }, async () => {
-  const root = await createTempDir();
+  const root = await createTempDir('fleet-vessel-flag-');
   const manifestPath = path.join(root, '.fleet.yml');
   const repoDir = path.join(root, 'api');
   await createRepo(repoDir);
@@ -289,7 +310,7 @@ test('cli vessel flag errors when URL is missing', { concurrency: false }, async
 });
 
 test('flag auto-detects vessel from cwd', { concurrency: false }, async () => {
-  const root = await createTempDir();
+  const root = await createTempDir('fleet-vessel-flag-');
   const repoDir = path.join(root, 'agents');
   const nestedDir = path.join(repoDir, 'docs', 'notes');
   const manifestPath = path.join(root, '.fleet.yml');
@@ -313,7 +334,7 @@ test('flag auto-detects vessel from cwd', { concurrency: false }, async () => {
 });
 
 test('flag with --push pushes to a bare remote', { concurrency: false }, async () => {
-  const root = await createTempDir();
+  const root = await createTempDir('fleet-vessel-flag-');
   const repoDir = path.join(root, 'agents');
   const bareDir = path.join(root, 'agents-remote.git');
   const manifestPath = path.join(root, '.fleet.yml');
@@ -339,7 +360,7 @@ test('flag with --push pushes to a bare remote', { concurrency: false }, async (
 });
 
 test('flag with --push reports failure without rollback', { concurrency: false }, async () => {
-  const root = await createTempDir();
+  const root = await createTempDir('fleet-vessel-flag-');
   const repoDir = path.join(root, 'agents');
   const failingRemoteUrl = 'ssh://127.0.0.1:1/does-not-exist.git';
   const manifestPath = path.join(root, '.fleet.yml');
@@ -382,7 +403,7 @@ test('flag with --push reports failure without rollback', { concurrency: false }
 });
 
 test('fleet help vessel lists flag subcommand', { concurrency: false }, async () => {
-  const root = await createTempDir();
+  const root = await createTempDir('fleet-vessel-flag-');
   await writeFile(path.join(root, '.fleet.yml'), 'vessels: []\n', 'utf8');
 
   const result = await runCliWithArgs(['help', 'vessel'], root);

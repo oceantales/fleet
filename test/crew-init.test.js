@@ -1,30 +1,18 @@
-import test from 'node:test';
+import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, access, lstat, readlink, writeFile } from 'node:fs/promises';
-import { constants } from 'node:fs';
-import os from 'node:os';
+import { mkdir, readFile, lstat, readlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { crewInit } from '../src/commands/crew-init.js';
 import { loadFleetConfig } from '../src/lib/config.js';
 import { musterVessels } from '../src/commands/muster.js';
 import { runGit } from '../src/lib/git.js';
+import { cleanupTempPaths, createTempDir, pathExists } from './helpers/test-helpers.js';
 
 const execFileAsync = promisify(execFile);
 
-async function createTempDir() {
-  return mkdtemp(path.join(os.tmpdir(), 'fleet-crew-init-test-'));
-}
-
-async function pathExists(filePath) {
-  try {
-    await access(filePath, constants.F_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
+afterEach(cleanupTempPaths);
 
 async function writeManifest(rootDir, content) {
   const manifestPath = path.join(rootDir, '.fleet.yml');
@@ -33,7 +21,7 @@ async function writeManifest(rootDir, content) {
 }
 
 test('crew init scaffolds fleet-wide and per-vessel directories', async () => {
-  const rootDir = await createTempDir();
+  const rootDir = await createTempDir('fleet-crew-init-test-');
   const manifestPath = await writeManifest(
     rootDir,
     [
@@ -69,7 +57,7 @@ test('crew init scaffolds fleet-wide and per-vessel directories', async () => {
 });
 
 test('crew init writes starter templates with expected content', async () => {
-  const rootDir = await createTempDir();
+  const rootDir = await createTempDir('fleet-crew-init-test-');
   const manifestPath = await writeManifest(rootDir, 'vessels: []\n');
 
   await crewInit({ manifestPath, vessels: [] });
@@ -92,7 +80,7 @@ test('crew init writes starter templates with expected content', async () => {
 });
 
 test('crew init with empty fleet creates no per-vessel app directories', async () => {
-  const rootDir = await createTempDir();
+  const rootDir = await createTempDir('fleet-crew-init-test-');
   const manifestPath = await writeManifest(rootDir, 'vessels: []\n');
 
   await crewInit({ manifestPath, vessels: [] });
@@ -105,15 +93,81 @@ test('crew init with empty fleet creates no per-vessel app directories', async (
 });
 
 test('crew init refuses to overwrite existing target directory', async () => {
-  const rootDir = await createTempDir();
+  const rootDir = await createTempDir('fleet-crew-init-test-');
   const manifestPath = await writeManifest(rootDir, 'vessels: []\n');
   await mkdir(path.join(rootDir, 'agents'), { recursive: true });
 
   await assert.rejects(() => crewInit({ manifestPath, vessels: [] }), /already exists/);
 });
 
+test('crew init preserves existing crew values and warns on conflicts', async () => {
+  const rootDir = await createTempDir('fleet-crew-init-test-');
+  const manifestPath = await writeManifest(
+    rootDir,
+    [
+      'crew:',
+      '  assistants:',
+      '    - claude',
+      '  agents: custom/agents',
+      '  commands: custom/commands',
+      'vessels:',
+      '  - name: api',
+      '    remote: local',
+      '    target: api',
+      '    crew:',
+      '      agents: api/agents',
+      '      commands: api/commands',
+      '',
+    ].join('\n'),
+  );
+
+  const warnings = [];
+  const previousWarn = console.warn;
+  console.warn = (message) => {
+    warnings.push(String(message));
+  };
+
+  try {
+    await crewInit({
+      manifestPath,
+      vessels: [{ name: 'api', remote: 'local', target: path.join(rootDir, 'api') }],
+    });
+  } finally {
+    console.warn = previousWarn;
+  }
+
+  assert.ok(warnings.some((line) => line.includes('manifest crew.agents already set')));
+  assert.ok(warnings.some((line) => line.includes('manifest crew.commands already set')));
+  assert.ok(warnings.some((line) => line.includes('vessel api crew.agents already set')));
+  assert.ok(warnings.some((line) => line.includes('vessel api crew.commands already set')));
+
+  const after = await loadFleetConfig({ cwd: rootDir });
+  assert.equal(after.crew.agents[0].endsWith(path.join('custom', 'agents')), true);
+  assert.equal(after.crew.commands[0].endsWith(path.join('custom', 'commands')), true);
+  const apiVessel = after.vessels.find((vessel) => vessel.name === 'api');
+  assert.deepEqual(apiVessel?.crew?.agents, ['api/agents']);
+  assert.deepEqual(apiVessel?.crew?.commands, ['api/commands']);
+});
+
+test('crew init rejects duplicate vessel names in manifest', async () => {
+  const rootDir = await createTempDir('fleet-crew-init-test-');
+  const manifestPath = await writeManifest(
+    rootDir,
+    [
+      'vessels:',
+      '  - name: agents',
+      '    remote: local',
+      '    target: agents',
+      '',
+    ].join('\n'),
+  );
+
+  await assert.rejects(() => crewInit({ manifestPath, vessels: [] }), /already exists/);
+  assert.equal(await pathExists(path.join(rootDir, 'agents')), false);
+});
+
 test('crew init supports custom name and target', async () => {
-  const rootDir = await createTempDir();
+  const rootDir = await createTempDir('fleet-crew-init-test-');
   const manifestPath = await writeManifest(rootDir, 'vessels: []\n');
   const customTarget = path.join(rootDir, 'ops-agents-repo');
 
@@ -133,8 +187,33 @@ test('crew init supports custom name and target', async () => {
   assert.match(manifestAfter, /target: ops-agents-repo/);
 });
 
+test('crew init expands tilde in target paths', async () => {
+  const rootDir = await createTempDir('fleet-crew-init-test-');
+  const homeDir = path.join(rootDir, 'home');
+  await mkdir(homeDir, { recursive: true });
+  const manifestPath = await writeManifest(rootDir, 'vessels: []\n');
+
+  const previousHome = process.env.HOME;
+  process.env.HOME = homeDir;
+
+  try {
+    const result = await crewInit({
+      manifestPath,
+      vessels: [],
+      target: '~/crew-agents',
+    });
+    assert.equal(result.target, path.join(homeDir, 'crew-agents'));
+  } finally {
+    if (previousHome === undefined) {
+      delete process.env.HOME;
+    } else {
+      process.env.HOME = previousHome;
+    }
+  }
+});
+
 test('crew init initializes git repo with scaffold commit', async () => {
-  const rootDir = await createTempDir();
+  const rootDir = await createTempDir('fleet-crew-init-test-');
   const manifestPath = await writeManifest(rootDir, 'vessels: []\n');
 
   await crewInit({ manifestPath, vessels: [] });
@@ -146,7 +225,7 @@ test('crew init initializes git repo with scaffold commit', async () => {
 });
 
 test('crew init updates manifest with vessel entry and crew wiring', async () => {
-  const rootDir = await createTempDir();
+  const rootDir = await createTempDir('fleet-crew-init-test-');
   const manifestPath = await writeManifest(
     rootDir,
     [
@@ -190,7 +269,7 @@ test('fleet crew help lists subcommands', async () => {
 });
 
 test('fleet crew muster and fleet muster alias both route to muster', async () => {
-  const rootDir = await createTempDir();
+  const rootDir = await createTempDir('fleet-crew-init-test-');
   const vesselRoot = path.join(rootDir, 'api');
   await mkdir(vesselRoot, { recursive: true });
   await runGit(['init'], { cwd: vesselRoot });
@@ -232,7 +311,7 @@ test('fleet crew muster and fleet muster alias both route to muster', async () =
 });
 
 test('end-to-end init then muster distributes crew files to vessel', async () => {
-  const rootDir = await createTempDir();
+  const rootDir = await createTempDir('fleet-crew-init-test-');
   const vesselRoot = path.join(rootDir, 'api');
   await mkdir(vesselRoot, { recursive: true });
   await runGit(['init'], { cwd: vesselRoot });

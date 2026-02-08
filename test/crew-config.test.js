@@ -1,14 +1,13 @@
-import { describe, it } from 'node:test';
+import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { loadFleetConfig, FleetConfigError } from '../src/lib/config.js';
 import { parseAgentFileName, resolveCrewForVessel } from '../src/lib/crew.js';
+import { cleanupTempPaths, createTempDir } from './helpers/test-helpers.js';
 
-async function createTempDir() {
-  return mkdtemp(path.join(os.tmpdir(), 'fleet-crew-test-'));
-}
+afterEach(cleanupTempPaths);
 
 describe('crew config parsing', () => {
   it('parses all crew keys and applies assistant defaults', async () => {
@@ -155,6 +154,45 @@ describe('crew config parsing', () => {
     await assert.rejects(async () => loadFleetConfig({ cwd: tempDir }), FleetConfigError);
   });
 
+  it('rejects unsafe assistant identifiers', async () => {
+    const tempDir = await createTempDir();
+    await writeFile(
+      path.join(tempDir, '.fleet.yml'),
+      [
+        'crew:',
+        '  assistants:',
+        '    - claude',
+        '    - ../codex',
+        'vessels:',
+        '  - name: app',
+        '    remote: git@example.com:app.git',
+        '    target: repos/app',
+      ].join('\n'),
+      'utf8',
+    );
+
+    await assert.rejects(async () => loadFleetConfig({ cwd: tempDir }), FleetConfigError);
+  });
+
+  it('rejects unsafe cargo identifiers', async () => {
+    const tempDir = await createTempDir();
+    await writeFile(
+      path.join(tempDir, '.fleet.yml'),
+      [
+        'crew:',
+        '  cargo:',
+        '    ../secrets: cargo/secret',
+        'vessels:',
+        '  - name: app',
+        '    remote: git@example.com:app.git',
+        '    target: repos/app',
+      ].join('\n'),
+      'utf8',
+    );
+
+    await assert.rejects(async () => loadFleetConfig({ cwd: tempDir }), FleetConfigError);
+  });
+
   it('keeps backward compatibility when crew is absent', async () => {
     const tempDir = await createTempDir();
     await writeFile(
@@ -233,14 +271,17 @@ describe('crew resolution utilities', () => {
     assert.deepEqual(parseAgentFileName('reviewer.opencode.md', ['claude', 'opencode']), {
       baseName: 'reviewer',
       assistant: 'opencode',
+      unknownAssistant: null,
     });
     assert.deepEqual(parseAgentFileName('coder.md', ['claude', 'opencode']), {
       baseName: 'coder',
       assistant: null,
+      unknownAssistant: null,
     });
     assert.deepEqual(parseAgentFileName('reviewer.unknown.md', ['claude', 'opencode']), {
-      baseName: 'reviewer.unknown',
+      baseName: 'reviewer',
       assistant: null,
+      unknownAssistant: 'unknown',
     });
   });
 

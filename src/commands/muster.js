@@ -204,6 +204,12 @@ async function distributeAgents(vessel, crew, summary, dryRun) {
       if (!parsed) {
         continue;
       }
+      if (parsed.unknownAssistant) {
+        console.warn(
+          `[warn] ${vessel.name}: skipping agent ${entry.name} (unknown assistant ${parsed.unknownAssistant})`,
+        );
+        continue;
+      }
 
       const assistants = parsed.assistant ? [parsed.assistant] : crew.assistants;
       const sourcePath = path.join(sourceDir, entry.name);
@@ -285,6 +291,13 @@ async function cleanVesselBrokenLinks(vessel, assistants, dryRun, summary) {
   }
 }
 
+/**
+ * Distribute crew assets into a single vessel workspace.
+ * @param {object} vessel
+ * @param {object|null} fleetCrew
+ * @param {object} options
+ * @returns {Promise<{created:number,updated:number,skipped:number,removed:number}>}
+ */
 export async function musterVessel(vessel, fleetCrew, options = {}) {
   const { dryRun = false } = options;
   const summary = {
@@ -300,7 +313,7 @@ export async function musterVessel(vessel, fleetCrew, options = {}) {
     return summary;
   }
 
-  const crew = resolveCrewForVessel(fleetCrew, vessel.crew);
+  const crew = resolveCrewForVessel(vessel.fleetCrew ?? fleetCrew, vessel.crew);
 
   await cleanVesselBrokenLinks(vessel, crew.assistants, dryRun, summary);
   await distributeAgents(vessel, crew, summary, dryRun);
@@ -308,26 +321,38 @@ export async function musterVessel(vessel, fleetCrew, options = {}) {
   await distributeSkills(vessel, crew, summary, dryRun);
 
   if (crew.agents_md) {
-    await distributeSymlink({
-      sourcePath: crew.agents_md,
-      targetPath: path.join(vessel.target, 'AGENTS.md'),
-      vessel,
-      dryRun,
-      summary,
-    });
+    if (!(await pathExists(crew.agents_md))) {
+      console.warn(`[warn] ${vessel.name}: agents_md source missing at ${crew.agents_md}`);
+    } else {
+      await distributeSymlink({
+        sourcePath: crew.agents_md,
+        targetPath: path.join(vessel.target, 'AGENTS.md'),
+        vessel,
+        dryRun,
+        summary,
+      });
+    }
   }
 
   if (crew.claude_md) {
-    await distributeSymlink({
-      sourcePath: crew.claude_md,
-      targetPath: path.join(vessel.target, 'CLAUDE.md'),
-      vessel,
-      dryRun,
-      summary,
-    });
+    if (!(await pathExists(crew.claude_md))) {
+      console.warn(`[warn] ${vessel.name}: claude_md source missing at ${crew.claude_md}`);
+    } else {
+      await distributeSymlink({
+        sourcePath: crew.claude_md,
+        targetPath: path.join(vessel.target, 'CLAUDE.md'),
+        vessel,
+        dryRun,
+        summary,
+      });
+    }
   }
 
   for (const [cargoName, cargoPath] of Object.entries(crew.cargo || {})) {
+    if (!(await pathExists(cargoPath))) {
+      console.warn(`[warn] ${vessel.name}: cargo source missing at ${cargoPath}`);
+      continue;
+    }
     await distributeSymlink({
       sourcePath: cargoPath,
       targetPath: path.join(vessel.target, cargoName),
@@ -347,6 +372,12 @@ function mergeSummary(total, current) {
   total.removed += current.removed;
 }
 
+/**
+ * Distribute crew assets across scoped vessels.
+ * @param {Array<object>} vessels
+ * @param {object} options
+ * @returns {Promise<{created:number,updated:number,skipped:number,removed:number}>}
+ */
 export async function musterVessels(vessels, options = {}) {
   const {
     dryRun = false,

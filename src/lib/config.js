@@ -3,8 +3,10 @@ import { constants } from 'fs';
 import os from 'os';
 import path from 'path';
 import { parseSimpleYaml, SimpleYamlError } from './simple-yaml.js';
+import { expandHomePath } from './paths.js';
 
 const DEFAULT_CREW_ASSISTANTS = ['claude', 'opencode', 'codex', 'gemini'];
+const SAFE_IDENTIFIER_PATTERN = /^[A-Za-z0-9._-]+$/;
 
 class FleetConfigError extends Error {
   constructor(message) {
@@ -178,6 +180,8 @@ export class FleetConfigLoader {
     const vesselCrew = await this.parseVesselCrew(vessel?.crew, sourcePath, name, fleetCrew);
     const resolvedTarget = this.resolveTargetPath(target, path.dirname(sourcePath));
 
+    const effectiveFleetCrew = fleetCrew ?? this.rootCrew;
+
     this.vesselMap.set(name, {
       name,
       remote,
@@ -187,6 +191,7 @@ export class FleetConfigLoader {
       source: sourcePath,
       sourceName: this.manifestNames.get(path.resolve(sourcePath)),
       crew: vesselCrew,
+      fleetCrew: effectiveFleetCrew ?? null,
     });
   }
 
@@ -200,7 +205,9 @@ export class FleetConfigLoader {
       if (typeof entry !== 'string' || entry.trim().length === 0) {
         throw new FleetConfigError(`${contextLabel} must contain only non-empty strings.`);
       }
-      assistants.push(entry.trim());
+      const trimmed = entry.trim();
+      this.assertSafeIdentifier(trimmed, `${contextLabel} entry`);
+      assistants.push(trimmed);
     }
 
     return Array.from(new Set(assistants));
@@ -245,6 +252,7 @@ export class FleetConfigLoader {
       if (typeof name !== 'string' || name.trim().length === 0) {
         throw new FleetConfigError(`${contextLabel} names must be non-empty strings.`);
       }
+      this.assertSafeIdentifier(name.trim(), `${contextLabel} name`);
       if (typeof sourcePath !== 'string' || sourcePath.trim().length === 0) {
         throw new FleetConfigError(`${contextLabel}.${name} must be a non-empty string path.`);
       }
@@ -252,6 +260,14 @@ export class FleetConfigLoader {
     }
 
     return cargo;
+  }
+
+  assertSafeIdentifier(value, contextLabel) {
+    if (!SAFE_IDENTIFIER_PATTERN.test(value) || value.includes('..') || /[\\/]/.test(value)) {
+      throw new FleetConfigError(
+        `${contextLabel} must match ${SAFE_IDENTIFIER_PATTERN} and not include path separators or "..".`,
+      );
+    }
   }
 
   normalizeLogbooks(value, contextLabel) {
@@ -453,10 +469,7 @@ export class FleetConfigLoader {
       );
     }
 
-    const expanded =
-      includeValue.startsWith('~/') || includeValue === '~'
-        ? path.join(os.homedir(), includeValue.slice(2))
-        : includeValue;
+    const expanded = expandHomePath(includeValue);
 
     if (path.isAbsolute(expanded)) {
       return expanded;
@@ -471,12 +484,7 @@ export class FleetConfigLoader {
       throw new FleetConfigError('Target path must not be empty.');
     }
 
-    let expanded = trimmed;
-    if (expanded === '~') {
-      expanded = os.homedir();
-    } else if (expanded.startsWith('~/')) {
-      expanded = path.join(os.homedir(), expanded.slice(2));
-    }
+    let expanded = expandHomePath(trimmed);
 
     if (path.isAbsolute(expanded)) {
       return expanded;

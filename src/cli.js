@@ -196,6 +196,19 @@ Options:
   -h, --help    Show this help message`);
       return true;
     }
+    case 'vessel flag': {
+      console.log(`Usage:
+  fleet vessel [vessel] flag <url> [--push]
+
+Description:
+  Flag a vessel with its home-port remote URL, updating the local git origin
+  and manifest entry.
+
+Options:
+  --push        Push the current branch to origin after updating
+  -h, --help    Show this help message`);
+      return true;
+    }
     case 'status': {
       console.log(`Usage:
   fleet status [options] [vessel|sub-fleet|path]
@@ -294,10 +307,12 @@ async function main() {
   }
 
   if (hasHelpFlag(commandArgs)) {
-    const usageTopic =
-      normalizedCommand === 'crew' && commandArgs[0] && !commandArgs[0].startsWith('-')
-        ? `crew ${commandArgs[0]}`
-        : normalizedCommand;
+    let usageTopic = normalizedCommand;
+    if (normalizedCommand === 'crew' && commandArgs[0] && !commandArgs[0].startsWith('-')) {
+      usageTopic = `crew ${commandArgs[0]}`;
+    } else if (normalizedCommand === 'vessel' && commandArgs.includes('flag')) {
+      usageTopic = 'vessel flag';
+    }
     if (!printCommandUsage(usageTopic)) {
       console.error(`Unknown command: ${normalizedCommand}`);
       printUsage();

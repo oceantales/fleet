@@ -59,7 +59,7 @@ export function parseAgentFileName(filename, assistants = []) {
   const lastDot = withoutExtension.lastIndexOf('.');
 
   if (lastDot === -1) {
-    return { baseName: withoutExtension, assistant: null };
+    return { baseName: withoutExtension, assistant: null, unknownAssistant: null };
   }
 
   const possibleAssistant = withoutExtension.slice(lastDot + 1);
@@ -69,10 +69,10 @@ export function parseAgentFileName(filename, assistants = []) {
   }
 
   if (assistants.includes(possibleAssistant)) {
-    return { baseName, assistant: possibleAssistant };
+    return { baseName, assistant: possibleAssistant, unknownAssistant: null };
   }
 
-  return { baseName: withoutExtension, assistant: null };
+  return { baseName, assistant: null, unknownAssistant: possibleAssistant };
 }
 
 export function resolveCrewForVessel(fleetCrew, vesselCrew, assistants = []) {

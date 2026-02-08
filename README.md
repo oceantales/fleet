@@ -95,6 +95,51 @@ By default Fleet looks for `.fleet.yml` in the current directory. If not found, 
 - `fleet version` — prints the installed Fleet version.
 - `fleet push` — fetches `origin` and pushes each clean vessel whose branch is ahead of `origin/<branch>`, skipping dirty, missing, or in-sync vessels.
 
+## Crew Provisioning
+
+Fleet can provision and distribute coding assistant assets (agents, commands, skills, logbooks) across your vessels. The crew flow centers on an agents vessel that holds shared files, then uses `muster` to distribute symlinks into each vessel workspace.
+
+Core commands:
+
+- `fleet crew init` — scaffold a new agents vessel, initialize git with a starter commit, acquire it into the manifest, and wire default crew paths.
+- `fleet crew muster` (alias: `fleet muster`) — distribute crew assets into vessel workspaces by creating relative symlinks.
+- `fleet logbooks` — list configured logbook berths per vessel.
+- `fleet logbooks search <pattern>` — search across configured logbook directories.
+- `fleet vessel flag <url> [--push]` — assign a vessel's remote origin and update the manifest entry.
+- `fleet status --crew` — show crew distribution state, assistant count, and logbook existence per vessel.
+
+Manifest schema (fleet-level `crew:`):
+
+```yaml
+crew:
+  assistants:
+    - claude
+    - opencode
+    - codex
+    - gemini
+  agents: crew/agents/
+  commands: crew/commands/
+  skills: crew/skills/
+  agents_md: crew/AGENTS.md
+  claude_md: crew/CLAUDE.md
+  cargo:
+    openspec: crew/cargo/openspec
+  logbooks:
+    - doc/research
+    - doc/reviews
+```
+
+Crew paths resolve relative to the manifest that defines them. Vessel-level `crew:` entries merge with the fleet crew (vessel values take precedence). Included manifests can define their own fleet crew, which applies to vessels defined in that sub-fleet.
+
+`fleet crew init` side effects:
+
+- Creates an agents vessel directory with starter templates and subdirectories.
+- Initializes a git repo and creates a scaffold commit.
+- Updates the manifest by adding the agents vessel plus default crew wiring.
+- Preserves any existing `crew.*` or vessel `crew.*` values and logs warnings instead of overwriting.
+
+See `doc/guides/crew-provisioning.md` for the full crew provisioning guide, merge rules, and examples.
+
 ## Backlog Summaries
 
 Fleet bundles the [`backlog.md`](https://www.npmjs.com/package/backlog.md) CLI so you can inspect and manage vessel task lists without leaving Fleet:

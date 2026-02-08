@@ -4,6 +4,7 @@ import os from 'os';
 import { FleetConfigError } from '../lib/config.js';
 import { constants } from 'fs';
 import { getGitStatusSummary } from '../lib/git.js';
+import { expandHomePath } from '../lib/paths.js';
 import {
   computeBacklogDigest,
   getBacklogCachePath,
@@ -55,6 +56,10 @@ function formatMissingLine(vessel, styles) {
 }
 
 function formatCrewStateLabel(state, styles) {
+  if (state === 'unconfigured') {
+    const dim = styles.dim ?? ((text) => text);
+    return dim('unconfigured');
+  }
   if (state === 'mustered') {
     return styles.green('mustered');
   }
@@ -114,11 +119,16 @@ function formatStatusLine({ vessel, summary, styles, showAll, showRebase, crewIn
     }
   }
 
-  if (crewInfo?.configured) {
-    const stateLabel = formatCrewStateLabel(crewInfo.state, styles);
-    parts.push(
-      `crew ${stateLabel} (${crewInfo.assistantCount} assistants; logbooks ${crewInfo.existingLogbooks}/${crewInfo.logbookCount})`,
-    );
+  if (crewInfo) {
+    if (!crewInfo.configured) {
+      const stateLabel = formatCrewStateLabel('unconfigured', styles);
+      parts.push(`crew ${stateLabel}`);
+    } else {
+      const stateLabel = formatCrewStateLabel(crewInfo.state, styles);
+      parts.push(
+        `crew ${stateLabel} (${crewInfo.assistantCount} assistants; logbooks ${crewInfo.existingLogbooks}/${crewInfo.logbookCount})`,
+      );
+    }
   }
 
   return `${prefix}: ${parts.join('; ')}`;
@@ -154,6 +164,9 @@ async function collectExpectedCrewLinks(vessel, crew) {
 
       const parsed = parseAgentFileName(entry.name, crew.assistants);
       if (!parsed) {
+        continue;
+      }
+      if (parsed.unknownAssistant) {
         continue;
       }
 
@@ -239,12 +252,19 @@ async function inspectExpectedSymlink(targetPath, sourcePath) {
   }
 }
 
+/**
+ * Inspect a vessel workspace for crew distribution state.
+ * @param {object} vessel
+ * @param {{fleetCrew?: object|null}} [options]
+ * @returns {Promise<{configured:boolean,state:string,assistantCount:number,logbookCount:number,existingLogbooks:number,expectedSymlinks:number}>}
+ */
 export async function detectCrewState(vessel, { fleetCrew = null } = {}) {
-  const hasCrewConfig = Boolean(fleetCrew || vessel.crew);
+  const crewContext = vessel.fleetCrew ?? fleetCrew;
+  const hasCrewConfig = Boolean(crewContext || vessel.crew);
   if (!hasCrewConfig) {
     return {
       configured: false,
-      state: 'not mustered',
+      state: 'unconfigured',
       assistantCount: 0,
       logbookCount: 0,
       existingLogbooks: 0,
@@ -252,7 +272,7 @@ export async function detectCrewState(vessel, { fleetCrew = null } = {}) {
     };
   }
 
-  const crew = resolveCrewForVessel(fleetCrew, vessel.crew);
+  const crew = resolveCrewForVessel(crewContext, vessel.crew);
   const expectedLinks = await collectExpectedCrewLinks(vessel, crew);
 
   let foundSymlinks = 0;
@@ -296,6 +316,12 @@ export async function detectCrewState(vessel, { fleetCrew = null } = {}) {
   };
 }
 
+/**
+ * Print fleet status lines (optionally with crew and backlog summaries).
+ * @param {Array<object>} vessels
+ * @param {object} [options]
+ * @returns {Promise<void>}
+ */
 export async function reportStatus(
   vessels,
   {
@@ -474,16 +500,6 @@ export function scopeVessels(vessels, { targetArg, cwd, manifestGraph, rootManif
   throw new FleetConfigError(
     `Target "${targetArg}" not found. Known vessels: ${knownVessels.join(', ')}; fleets: ${knownManifests.join(', ')}`,
   );
-}
-
-function expandHomePath(value) {
-  if (value === '~') {
-    return os.homedir();
-  }
-  if (value.startsWith('~/')) {
-    return path.join(os.homedir(), value.slice(2));
-  }
-  return value;
 }
 
 function resolveManifestPath(arg, cwd) {
