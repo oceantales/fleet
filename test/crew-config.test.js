@@ -193,6 +193,40 @@ describe('crew config parsing', () => {
     await assert.rejects(async () => loadFleetConfig({ cwd: tempDir }), FleetConfigError);
   });
 
+  it('parses inline JSON crew values on vessel entries', async () => {
+    const tempDir = await createTempDir();
+    const originalWarn = console.warn;
+    console.warn = () => {};
+    try {
+      await writeFile(
+        path.join(tempDir, '.fleet.yml'),
+        [
+          'crew:',
+          '  assistants:',
+          '    - claude',
+          '    - opencode',
+          '  agents: agents/agents/',
+          'vessels:',
+          '  - name: app',
+          '    remote: git@example.com:org/app.git',
+          '    target: /home/user/apps/app',
+          '    crew: {"agents":"agents/apps/app/agents/","commands":"agents/apps/app/commands/","skills":"agents/apps/app/skills/"}',
+        ].join('\n'),
+        'utf8',
+      );
+
+      const config = await loadFleetConfig({ cwd: tempDir });
+      assert.equal(config.vessels.length, 1);
+      const vessel = config.vessels[0];
+      assert.ok(vessel.crew, 'vessel crew should be parsed as an object');
+      assert.deepEqual(vessel.crew.agents, ['agents/apps/app/agents/']);
+      assert.deepEqual(vessel.crew.commands, ['agents/apps/app/commands/']);
+      assert.deepEqual(vessel.crew.skills, ['agents/apps/app/skills/']);
+    } finally {
+      console.warn = originalWarn;
+    }
+  });
+
   it('keeps backward compatibility when crew is absent', async () => {
     const tempDir = await createTempDir();
     await writeFile(
