@@ -105,7 +105,7 @@ test('reanchor with moveFiles and assumeYes moves files', async () => {
   const tempDir = await createTempDir();
   const manifestPath = path.join(tempDir, '.fleet.yml');
   const oldPath = path.join(tempDir, 'old-app');
-  const newPath = path.join(tempDir, 'new-app');
+  const newPath = path.join(tempDir, 'new-app', 'app');
   await mkdir(oldPath, { recursive: true });
   await writeFile(manifestPath, `vessels:
   - name: app
@@ -116,7 +116,7 @@ test('reanchor with moveFiles and assumeYes moves files', async () => {
   await reanchorVessel({ manifestPath, vesselName: 'app', newTarget: 'new-app', moveFiles: true, assumeYes: true });
 
   const rawManifest = await readFile(manifestPath, 'utf8');
-  assert.match(rawManifest, /target: new-app/);
+  assert.match(rawManifest, /target: new-app\/app/);
   assert.equal(await exists(oldPath), false);
   assert.equal(await exists(newPath), true);
 });
@@ -132,5 +132,5 @@ test('reanchor with --move warns when vessel has no target', async () => {
   await reanchorVessel({ manifestPath, vesselName: 'app', newTarget: 'new-path', moveFiles: true, assumeYes: true });
 
   const rawManifest = await readFile(manifestPath, 'utf8');
-  assert.match(rawManifest, /target: new-path/);
+  assert.match(rawManifest, /target: new-path\/app/);
 });

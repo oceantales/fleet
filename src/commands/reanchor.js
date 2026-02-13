@@ -1,4 +1,4 @@
-import { readFile, writeFile, rename } from 'node:fs/promises';
+import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import readline from 'node:readline';
 import { FleetConfigError } from '../lib/config.js';
@@ -62,7 +62,9 @@ export async function reanchorVessel({
   const oldTarget = vessel.target;
   const manifestDir = path.dirname(manifestPath);
   const resolvedOldTarget = oldTarget ? path.resolve(manifestDir, oldTarget) : null;
-  const resolvedNewTarget = path.resolve(manifestDir, newTarget);
+
+  const effectiveTarget = path.join(newTarget, vesselName);
+  const resolvedNewTarget = path.resolve(manifestDir, effectiveTarget);
 
   if (moveFiles && !oldTarget) {
     console.warn('[reanchor] Warning: --move specified but vessel has no target path to move.');
@@ -87,18 +89,20 @@ export async function reanchorVessel({
 
   parsed.vessels[vesselIndex] = {
     ...vessel,
-    target: newTarget,
+    target: effectiveTarget,
   };
 
   const serialized = serializeManifest({ includes: parsed.includes, crew: parsed.crew, vessels: parsed.vessels });
   await writeFile(manifestPath, serialized, 'utf8');
 
-  console.log(`[reanchor] Updated target for "${vesselName}" to ${newTarget}`);
+  console.log(`[reanchor] Updated target for "${vesselName}" to ${effectiveTarget}`);
   console.log(`[reanchor] Updated manifest ${manifestPath}`);
 }
 
 async function performMove(resolvedOldTarget, resolvedNewTarget) {
   try {
+    const newParent = path.dirname(resolvedNewTarget);
+    await mkdir(newParent, { recursive: true });
     await rename(resolvedOldTarget, resolvedNewTarget);
     console.log(`[reanchor] Moved files from ${resolvedOldTarget} to ${resolvedNewTarget}`);
   } catch (error) {
