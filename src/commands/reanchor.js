@@ -1,6 +1,5 @@
-import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
+import { readFile, writeFile, rename, mkdir, access, constants } from 'node:fs/promises';
 import path from 'node:path';
-import readline from 'node:readline';
 import { FleetConfigError } from '../lib/config.js';
 import { parseManifestFile, serializeManifest } from './add.js';
 import { loadManifest } from '../lib/manifest.js';
@@ -11,11 +10,13 @@ function isPathInside(childPath, parentPath) {
   return resolvedChild.startsWith(resolvedParent + path.sep) || resolvedChild === resolvedParent;
 }
 
-async function confirm(question) {
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  const answer = await new Promise((resolve) => rl.question(question, resolve));
-  rl.close();
-  return /^y(es)?$/i.test(answer.trim());
+async function pathExists(filePath) {
+  try {
+    await access(filePath, constants.F_OK);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -25,8 +26,6 @@ async function confirm(question) {
  * @param {string} options.manifestPath - Path to the fleet manifest
  * @param {string} options.vesselName - Name of the vessel to reanchor
  * @param {string} options.newTarget - New target path for the vessel
- * @param {boolean} [options.moveFiles=false] - Whether to move actual files to new target
- * @param {boolean} [options.assumeYes=false] - Skip confirmation prompt
  * @returns {Promise<void>}
  * @throws {FleetConfigError} If vessel name is missing, target is missing, or path validation fails
  */
@@ -34,15 +33,13 @@ export async function reanchorVessel({
   manifestPath,
   vesselName,
   newTarget,
-  moveFiles = false,
-  assumeYes = false,
 }) {
   if (!vesselName) {
-    throw new FleetConfigError('Vessel name is required: fleet reanchor <vessel> <new-target> [--move]');
+    throw new FleetConfigError('Vessel name is required: fleet vessel <vessel> reanchor <new-target>');
   }
 
   if (!newTarget) {
-    throw new FleetConfigError('New target path is required: fleet reanchor <vessel> <new-target> [--move]');
+    throw new FleetConfigError('New target path is required: fleet vessel <vessel> reanchor <new-target>');
   }
 
   if (path.isAbsolute(newTarget)) {
@@ -66,24 +63,27 @@ export async function reanchorVessel({
   const effectiveTarget = path.join(newTarget, vesselName);
   const resolvedNewTarget = path.resolve(manifestDir, effectiveTarget);
 
-  if (moveFiles && !oldTarget) {
-    console.warn('[reanchor] Warning: --move specified but vessel has no target path to move.');
+  if (!isPathInside(resolvedNewTarget, manifestDir)) {
+    throw new FleetConfigError(`Target path "${effectiveTarget}" would escape the fleet directory. Use a path inside the manifest directory.`);
   }
 
-  if (moveFiles && resolvedOldTarget && resolvedOldTarget !== resolvedNewTarget) {
-    if (!isPathInside(resolvedNewTarget, manifestDir)) {
-      throw new FleetConfigError(`Target path "${newTarget}" would escape the fleet directory. Use a path inside the manifest directory.`);
-    }
+  if (!oldTarget) {
+    console.warn('[reanchor] Warning: vessel has no target path to move.');
+  } else {
+    const oldExists = await pathExists(resolvedOldTarget);
+    const newExists = await pathExists(resolvedNewTarget);
 
-    if (!assumeYes) {
-      const ok = await confirm(`Move files from ${resolvedOldTarget} to ${resolvedNewTarget}? [y/N] `);
-      if (!ok) {
-        console.log('[reanchor] File move skipped by user confirmation.');
-      } else {
-        await performMove(resolvedOldTarget, resolvedNewTarget);
-      }
+    if (!oldExists && !newExists) {
+      console.warn(`[reanchor] Source target ${resolvedOldTarget} not found and target doesn't exist. Creating target directory.`);
+      await mkdir(resolvedNewTarget, { recursive: true });
+    } else if (!oldExists && newExists) {
+      console.log(`[reanchor] Files already at target ${resolvedNewTarget} (manually moved)`);
+    } else if (oldExists && newExists) {
+      throw new FleetConfigError(`Both source ${resolvedOldTarget} and target ${resolvedNewTarget} exist. Move files manually or remove one.`);
     } else {
-      await performMove(resolvedOldTarget, resolvedNewTarget);
+      await mkdir(path.dirname(resolvedNewTarget), { recursive: true });
+      await rename(resolvedOldTarget, resolvedNewTarget);
+      console.log(`[reanchor] Moved files from ${resolvedOldTarget} to ${resolvedNewTarget}`);
     }
   }
 
@@ -97,21 +97,4 @@ export async function reanchorVessel({
 
   console.log(`[reanchor] Updated target for "${vesselName}" to ${effectiveTarget}`);
   console.log(`[reanchor] Updated manifest ${manifestPath}`);
-}
-
-async function performMove(resolvedOldTarget, resolvedNewTarget) {
-  try {
-    const newParent = path.dirname(resolvedNewTarget);
-    await mkdir(newParent, { recursive: true });
-    await rename(resolvedOldTarget, resolvedNewTarget);
-    console.log(`[reanchor] Moved files from ${resolvedOldTarget} to ${resolvedNewTarget}`);
-  } catch (error) {
-    if (error.code === 'ENOENT') {
-      console.warn(`[reanchor] Source target ${resolvedOldTarget} not found, skipping file move.`);
-    } else if (error.code === 'ENOTEMPTY' || error.code === 'EEXIST') {
-      throw new FleetConfigError(`Target directory ${resolvedNewTarget} already exists. Remove it first or choose a different path.`);
-    } else {
-      throw new FleetConfigError(`Failed to move files: ${error.message}`);
-    }
-  }
 }

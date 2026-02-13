@@ -184,9 +184,9 @@ Options:
       console.log(`Usage:
   fleet vessel [vessel] flag <url> [--push]
   fleet vessel [vessel] backlog [<args...>]
-  fleet vessel [vessel] reanchor <new-target> [--move] [-y|--yes]
+  fleet vessel [vessel] reanchor <new-target>
   fleet vessel [vessel] rechristen <new-name>
-  fleet vessel [vessel] transfer <target-manifest> [new-target] [--move] [-y|--yes]
+  fleet vessel [vessel] transfer <target-manifest> [new-target]
 
 Description:
   Manage vessel operations. Provide a vessel name or run from within a vessel
@@ -202,7 +202,7 @@ Subcommands:
 Examples:
   fleet vessel ocean-app flag git@github.com:org/ocean-app.git --push
   fleet vessel ocean-app backlog tasks list --plain
-  fleet vessel ocean-app reanchor apps/ --move
+  fleet vessel ocean-app reanchor apps/
   fleet vessel ocean-app rechristen ocean-service
 
 Options:
@@ -855,11 +855,9 @@ async function main() {
         const vesselArg = preArgs[0] ?? null;
         const postArgs = commandArgs.slice(reanchorIndex + 1);
         const positional = postArgs.filter((arg) => !arg.startsWith('-'));
-        const moveFiles = postArgs.includes('--move');
-        const assumeYes = postArgs.includes('-y') || postArgs.includes('--yes');
 
         if (positional.length < 1) {
-          console.error('Usage: fleet vessel [vessel] reanchor <new-target> [--move] [-y|--yes]');
+          console.error('Usage: fleet vessel [vessel] reanchor <new-target>');
           process.exitCode = 1;
           return;
         }
@@ -877,8 +875,6 @@ async function main() {
             manifestPath: fleet.manifestPath,
             vesselName: vesselArg,
             newTarget,
-            moveFiles,
-            assumeYes,
           });
         } catch (error) {
           console.error(error.message ?? error);
@@ -937,11 +933,9 @@ async function main() {
         const vesselArg = preArgs[0] ?? null;
         const postArgs = commandArgs.slice(transferIndex + 1);
         const positional = postArgs.filter((arg) => !arg.startsWith('-'));
-        const moveFiles = postArgs.includes('--move');
-        const assumeYes = postArgs.includes('-y') || postArgs.includes('--yes');
 
         if (positional.length < 1) {
-          console.error('Usage: fleet vessel [vessel] transfer <target-manifest> [new-target] [--move] [-y|--yes]');
+          console.error('Usage: fleet vessel [vessel] transfer <target-manifest> [new-target]');
           process.exitCode = 1;
           return;
         }
@@ -961,8 +955,6 @@ async function main() {
             vesselName: vesselArg,
             targetManifestPath,
             newTarget,
-            moveFiles,
-            assumeYes,
           });
         } catch (error) {
           console.error(error.message ?? error);
