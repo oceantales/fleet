@@ -1,0 +1,360 @@
+import { afterEach, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { loadFleetConfig, FleetConfigError } from '../src/lib/config.js';
+import { parseAgentFileName, resolveCrewForVessel } from '../src/lib/crew.js';
+import { cleanupTempPaths, createTempDir } from './helpers/test-helpers.js';
+
+afterEach(cleanupTempPaths);
+
+describe('crew config parsing', () => {
+  it('parses all crew keys and applies assistant defaults', async () => {
+    const tempDir = await createTempDir();
+    await mkdir(path.join(tempDir, 'agents'), { recursive: true });
+    await mkdir(path.join(tempDir, 'commands'), { recursive: true });
+    await mkdir(path.join(tempDir, 'skills'), { recursive: true });
+    await mkdir(path.join(tempDir, 'vessel-agents'), { recursive: true });
+    await mkdir(path.join(tempDir, 'cargo', 'openspec'), { recursive: true });
+    await mkdir(path.join(tempDir, 'cargo', 'backlog'), { recursive: true });
+    await writeFile(path.join(tempDir, 'AGENTS.md'), '# agents\n', 'utf8');
+    await writeFile(path.join(tempDir, 'CLAUDE.md'), '# claude\n', 'utf8');
+
+    await writeFile(
+      path.join(tempDir, '.fleet.yml'),
+      [
+        'crew:',
+        '  agents: agents',
+        '  commands:',
+        '    - commands',
+        '  skills: skills',
+        '  agents_md: AGENTS.md',
+        '  claude_md: CLAUDE.md',
+        '  cargo:',
+        '    openspec: cargo/openspec',
+        '    backlog: cargo/backlog',
+        '  logbooks:',
+        '    - doc/research',
+        '    - doc/reviews',
+        'vessels:',
+        '  - name: core',
+        '    remote: git@example.com:core.git',
+        '    target: repos/core',
+        '    crew:',
+        '      agents: vessel-agents',
+        '      logbooks:',
+        '        - doc/worklogs',
+      ].join('\n'),
+      'utf8',
+    );
+
+    const config = await loadFleetConfig({ cwd: tempDir });
+    assert.deepEqual(config.crew.assistants, ['claude', 'opencode', 'codex', 'gemini']);
+    assert.deepEqual(config.crew.agents, [path.join(tempDir, 'agents')]);
+    assert.deepEqual(config.crew.commands, [path.join(tempDir, 'commands')]);
+    assert.deepEqual(config.crew.skills, [path.join(tempDir, 'skills')]);
+    assert.equal(config.crew.agents_md, path.join(tempDir, 'AGENTS.md'));
+    assert.equal(config.crew.claude_md, path.join(tempDir, 'CLAUDE.md'));
+    assert.deepEqual(config.crew.cargo, {
+      openspec: path.join(tempDir, 'cargo', 'openspec'),
+      backlog: path.join(tempDir, 'cargo', 'backlog'),
+    });
+    assert.deepEqual(config.crew.logbooks, ['doc/research', 'doc/reviews']);
+    assert.deepEqual(config.vessels[0].crew, {
+      agents: ['vessel-agents'],
+      logbooks: ['doc/worklogs'],
+    });
+  });
+
+  it('resolves relative, absolute, and tilde crew paths', async () => {
+    const tempDir = await createTempDir();
+    const absoluteAgents = path.join(tempDir, 'absolute-agents');
+    await mkdir(absoluteAgents, { recursive: true });
+    await mkdir(path.join(tempDir, 'skills'), { recursive: true });
+
+    const expectedTilde = path.join(os.homedir(), 'fleet-crew-tilde-source');
+    const originalWarn = console.warn;
+    console.warn = () => {};
+    try {
+      await writeFile(
+        path.join(tempDir, '.fleet.yml'),
+        [
+          'crew:',
+          `  agents: ${absoluteAgents}`,
+          '  commands: ~/fleet-crew-tilde-source',
+          '  skills: skills',
+          'vessels:',
+          '  - name: app',
+          '    remote: git@example.com:app.git',
+          '    target: repos/app',
+        ].join('\n'),
+        'utf8',
+      );
+
+      const config = await loadFleetConfig({ cwd: tempDir });
+      assert.deepEqual(config.crew.agents, [absoluteAgents]);
+      assert.deepEqual(config.crew.commands, [expectedTilde]);
+      assert.deepEqual(config.crew.skills, [path.join(tempDir, 'skills')]);
+    } finally {
+      console.warn = originalWarn;
+    }
+  });
+
+  it('warns for missing crew paths without failing', async () => {
+    const tempDir = await createTempDir();
+    const warnings = [];
+    const originalWarn = console.warn;
+    console.warn = (message) => {
+      warnings.push(String(message));
+    };
+
+    try {
+      await writeFile(
+        path.join(tempDir, '.fleet.yml'),
+        [
+          'crew:',
+          '  agents: missing-agents',
+          'vessels:',
+          '  - name: app',
+          '    remote: git@example.com:app.git',
+          '    target: repos/app',
+        ].join('\n'),
+        'utf8',
+      );
+
+      const config = await loadFleetConfig({ cwd: tempDir });
+      assert.equal(config.vessels.length, 1);
+      assert.equal(warnings.length, 1);
+      assert.match(warnings[0], /source path does not exist/);
+    } finally {
+      console.warn = originalWarn;
+    }
+  });
+
+  it('rejects vessel assistants outside the fleet assistants subset', async () => {
+    const tempDir = await createTempDir();
+    await writeFile(
+      path.join(tempDir, '.fleet.yml'),
+      [
+        'crew:',
+        '  assistants:',
+        '    - claude',
+        'vessels:',
+        '  - name: app',
+        '    remote: git@example.com:app.git',
+        '    target: repos/app',
+        '    crew:',
+        '      assistants:',
+        '        - codex',
+      ].join('\n'),
+      'utf8',
+    );
+
+    await assert.rejects(async () => loadFleetConfig({ cwd: tempDir }), FleetConfigError);
+  });
+
+  it('rejects unsafe assistant identifiers', async () => {
+    const tempDir = await createTempDir();
+    await writeFile(
+      path.join(tempDir, '.fleet.yml'),
+      [
+        'crew:',
+        '  assistants:',
+        '    - claude',
+        '    - ../codex',
+        'vessels:',
+        '  - name: app',
+        '    remote: git@example.com:app.git',
+        '    target: repos/app',
+      ].join('\n'),
+      'utf8',
+    );
+
+    await assert.rejects(async () => loadFleetConfig({ cwd: tempDir }), FleetConfigError);
+  });
+
+  it('rejects unsafe cargo identifiers', async () => {
+    const tempDir = await createTempDir();
+    await writeFile(
+      path.join(tempDir, '.fleet.yml'),
+      [
+        'crew:',
+        '  cargo:',
+        '    ../secrets: cargo/secret',
+        'vessels:',
+        '  - name: app',
+        '    remote: git@example.com:app.git',
+        '    target: repos/app',
+      ].join('\n'),
+      'utf8',
+    );
+
+    await assert.rejects(async () => loadFleetConfig({ cwd: tempDir }), FleetConfigError);
+  });
+
+  it('parses inline JSON crew values on vessel entries', async () => {
+    const tempDir = await createTempDir();
+    const originalWarn = console.warn;
+    console.warn = () => {};
+    try {
+      await writeFile(
+        path.join(tempDir, '.fleet.yml'),
+        [
+          'crew:',
+          '  assistants:',
+          '    - claude',
+          '    - opencode',
+          '  agents: agents/agents/',
+          'vessels:',
+          '  - name: app',
+          '    remote: git@example.com:org/app.git',
+          '    target: /home/user/apps/app',
+          '    crew: {"agents":"agents/apps/app/agents/","commands":"agents/apps/app/commands/","skills":"agents/apps/app/skills/"}',
+        ].join('\n'),
+        'utf8',
+      );
+
+      const config = await loadFleetConfig({ cwd: tempDir });
+      assert.equal(config.vessels.length, 1);
+      const vessel = config.vessels[0];
+      assert.ok(vessel.crew, 'vessel crew should be parsed as an object');
+      assert.deepEqual(vessel.crew.agents, ['agents/apps/app/agents/']);
+      assert.deepEqual(vessel.crew.commands, ['agents/apps/app/commands/']);
+      assert.deepEqual(vessel.crew.skills, ['agents/apps/app/skills/']);
+    } finally {
+      console.warn = originalWarn;
+    }
+  });
+
+  it('keeps backward compatibility when crew is absent', async () => {
+    const tempDir = await createTempDir();
+    await writeFile(
+      path.join(tempDir, '.fleet.yml'),
+      [
+        'vessels:',
+        '  - name: app',
+        '    remote: git@example.com:app.git',
+        '    target: repos/app',
+      ].join('\n'),
+      'utf8',
+    );
+
+    const config = await loadFleetConfig({ cwd: tempDir });
+    assert.equal(config.crew, null);
+    assert.equal(config.vessels[0].crew, undefined);
+  });
+
+  it('loads includes with crew at different manifest levels', async () => {
+    const tempDir = await createTempDir();
+    const childDir = path.join(tempDir, 'child');
+    await mkdir(path.join(tempDir, 'root-agents'), { recursive: true });
+    await mkdir(path.join(childDir, 'child-commands'), { recursive: true });
+
+    await writeFile(
+      path.join(childDir, 'fleet.yml'),
+      [
+        'crew:',
+        '  assistants:',
+        '    - claude',
+        '  commands: child-commands',
+        'vessels:',
+        '  - name: child-app',
+        '    remote: git@example.com:child.git',
+        '    target: repos/child',
+        '    crew:',
+        '      assistants:',
+        '        - claude',
+        '      logbooks:',
+        '        - doc/worklogs',
+      ].join('\n'),
+      'utf8',
+    );
+
+    await writeFile(
+      path.join(tempDir, '.fleet.yml'),
+      [
+        'crew:',
+        '  assistants:',
+        '    - claude',
+        '    - opencode',
+        '  agents: root-agents',
+        'includes:',
+        '  - child/fleet.yml',
+        'vessels:',
+        '  - name: root-app',
+        '    remote: git@example.com:root.git',
+        '    target: repos/root',
+      ].join('\n'),
+      'utf8',
+    );
+
+    const config = await loadFleetConfig({ cwd: tempDir });
+    assert.deepEqual(config.crew.assistants, ['claude', 'opencode']);
+    assert.deepEqual(config.crew.agents, [path.join(tempDir, 'root-agents')]);
+    const childVessel = config.vessels.find((vessel) => vessel.name === 'child-app');
+    assert.deepEqual(childVessel.crew, {
+      assistants: ['claude'],
+      logbooks: ['doc/worklogs'],
+    });
+  });
+});
+
+describe('crew resolution utilities', () => {
+  it('parses assistant-suffixed and universal agent file names', () => {
+    assert.deepEqual(parseAgentFileName('reviewer.opencode.md', ['claude', 'opencode']), {
+      baseName: 'reviewer',
+      assistant: 'opencode',
+      unknownAssistant: null,
+    });
+    assert.deepEqual(parseAgentFileName('coder.md', ['claude', 'opencode']), {
+      baseName: 'coder',
+      assistant: null,
+      unknownAssistant: null,
+    });
+    assert.deepEqual(parseAgentFileName('reviewer.unknown.md', ['claude', 'opencode']), {
+      baseName: 'reviewer',
+      assistant: null,
+      unknownAssistant: 'unknown',
+    });
+  });
+
+  it('merges fleet and vessel crew with vessel precedence', () => {
+    const merged = resolveCrewForVessel(
+      {
+        assistants: ['claude', 'opencode'],
+        agents: ['/fleet/agents/common', '/fleet/agents/shared'],
+        commands: ['/fleet/commands'],
+        skills: ['/fleet/skills/review', '/fleet/skills/qa'],
+        cargo: { openspec: '/fleet/openspec', backlog: '/fleet/backlog' },
+        logbooks: ['doc/research', 'doc/reviews'],
+        agents_md: '/fleet/AGENTS.md',
+      },
+      {
+        agents: ['/vessel/agents/override'],
+        commands: ['/vessel/commands'],
+        skills: ['/vessel/skills/review', '/vessel/skills/dev'],
+        cargo: { openspec: '/vessel/openspec' },
+        logbooks: ['doc/reviews', 'doc/worklogs'],
+        claude_md: '/vessel/CLAUDE.md',
+      },
+      ['claude'],
+    );
+
+    assert.deepEqual(merged.assistants, ['claude']);
+    assert.deepEqual(merged.agents, [
+      '/vessel/agents/override',
+      '/fleet/agents/common',
+      '/fleet/agents/shared',
+    ]);
+    assert.deepEqual(merged.commands, ['/vessel/commands', '/fleet/commands']);
+    assert.deepEqual(merged.skills, ['/vessel/skills/review', '/fleet/skills/qa', '/vessel/skills/dev']);
+    assert.deepEqual(merged.cargo, {
+      openspec: '/vessel/openspec',
+      backlog: '/fleet/backlog',
+    });
+    assert.deepEqual(merged.logbooks, ['doc/research', 'doc/reviews', 'doc/worklogs']);
+    assert.equal(merged.agents_md, '/fleet/AGENTS.md');
+    assert.equal(merged.claude_md, '/vessel/CLAUDE.md');
+  });
+});

@@ -1,9 +1,10 @@
-import { access } from 'fs/promises';
+import { access, lstat, readdir, readlink } from 'fs/promises';
 import path from 'path';
 import os from 'os';
 import { FleetConfigError } from '../lib/config.js';
 import { constants } from 'fs';
 import { getGitStatusSummary } from '../lib/git.js';
+import { expandHomePath } from '../lib/paths.js';
 import {
   computeBacklogDigest,
   getBacklogCachePath,
@@ -16,6 +17,7 @@ import {
 } from '../lib/backlog-cache.js';
 import { Spinner } from '../lib/spinner.js';
 import { runBacklogPlain, summarizeOpenBacklogCounts } from '../lib/backlog.js';
+import { parseAgentFileName, resolveCrewForVessel } from '../lib/crew.js';
 
 const DEFAULT_REBASE_REF = 'origin/main';
 const BACKLOG_LIST_ARGS = ['tasks', 'list', '--plain'];
@@ -29,7 +31,7 @@ async function exists(dirPath) {
   }
 }
 
-function createStyles({ forceColors = false } = {}) {
+export function createStyles({ forceColors = false } = {}) {
   const disabled = !forceColors && (!process.stdout.isTTY || 'NO_COLOR' in process.env);
 
   const wrap = (open, close) => (text) => {
@@ -41,6 +43,7 @@ function createStyles({ forceColors = false } = {}) {
 
   return {
     bold: wrap(1, 22),
+    dim: wrap(2, 22),
     green: wrap(32, 39),
     yellow: wrap(33, 39),
     red: wrap(31, 39),
@@ -52,7 +55,22 @@ function formatMissingLine(vessel, styles) {
   return `${styles.bold(vessel.name)}: ${styles.red('missing (not cloned)')}`;
 }
 
-function formatStatusLine({ vessel, summary, styles, showAll, showRebase }) {
+function formatCrewStateLabel(state, styles) {
+  if (state === 'unconfigured') {
+    const dim = styles.dim ?? ((text) => text);
+    return dim('unconfigured');
+  }
+  if (state === 'mustered') {
+    return styles.green('mustered');
+  }
+  if (state === 'stale') {
+    return styles.yellow('stale');
+  }
+  const dim = styles.dim ?? ((text) => text);
+  return dim('not mustered');
+}
+
+function formatStatusLine({ vessel, summary, styles, showAll, showRebase, crewInfo }) {
   const vesselName = styles.bold(vessel.name);
   const branchText = summary.branch ? ` on ${styles.cyan(summary.branch)}` : '';
   const prefix = `${vesselName}${branchText}`;
@@ -101,9 +119,209 @@ function formatStatusLine({ vessel, summary, styles, showAll, showRebase }) {
     }
   }
 
+  if (crewInfo) {
+    if (!crewInfo.configured) {
+      const stateLabel = formatCrewStateLabel('unconfigured', styles);
+      parts.push(`crew ${stateLabel}`);
+    } else {
+      const stateLabel = formatCrewStateLabel(crewInfo.state, styles);
+      parts.push(
+        `crew ${stateLabel} (${crewInfo.assistantCount} assistants; logbooks ${crewInfo.existingLogbooks}/${crewInfo.logbookCount})`,
+      );
+    }
+  }
+
   return `${prefix}: ${parts.join('; ')}`;
 }
 
+function addExpectedLink(linkMap, targetPath, sourcePath) {
+  if (!linkMap.has(targetPath)) {
+    linkMap.set(targetPath, sourcePath);
+  }
+}
+
+async function listDirectoryEntries(dirPath) {
+  if (!(await exists(dirPath))) {
+    return [];
+  }
+
+  try {
+    return await readdir(dirPath, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+}
+
+async function collectExpectedCrewLinks(vessel, crew) {
+  const expectedLinks = new Map();
+
+  for (const sourceDir of crew.agents) {
+    const entries = await listDirectoryEntries(sourceDir);
+    for (const entry of entries) {
+      if (!entry.isFile()) {
+        continue;
+      }
+
+      const parsed = parseAgentFileName(entry.name, crew.assistants);
+      if (!parsed) {
+        continue;
+      }
+      if (parsed.unknownAssistant) {
+        continue;
+      }
+
+      const sourcePath = path.join(sourceDir, entry.name);
+      const assistants = parsed.assistant ? [parsed.assistant] : crew.assistants;
+      for (const assistant of assistants) {
+        addExpectedLink(
+          expectedLinks,
+          path.join(vessel.target, `.${assistant}`, 'agents', `${parsed.baseName}.md`),
+          sourcePath,
+        );
+      }
+    }
+  }
+
+  for (const sourceDir of crew.commands) {
+    const entries = await listDirectoryEntries(sourceDir);
+    for (const entry of entries) {
+      if (!entry.isFile() || !entry.name.endsWith('.md')) {
+        continue;
+      }
+
+      const sourcePath = path.join(sourceDir, entry.name);
+      for (const assistant of crew.assistants) {
+        addExpectedLink(
+          expectedLinks,
+          path.join(vessel.target, `.${assistant}`, 'commands', entry.name),
+          sourcePath,
+        );
+      }
+    }
+  }
+
+  for (const sourceDir of crew.skills) {
+    const entries = await listDirectoryEntries(sourceDir);
+    for (const entry of entries) {
+      if (!entry.isDirectory()) {
+        continue;
+      }
+
+      const sourcePath = path.join(sourceDir, entry.name);
+      for (const assistant of crew.assistants) {
+        addExpectedLink(
+          expectedLinks,
+          path.join(vessel.target, `.${assistant}`, 'skills', entry.name),
+          sourcePath,
+        );
+      }
+    }
+  }
+
+  if (crew.agents_md) {
+    addExpectedLink(expectedLinks, path.join(vessel.target, 'AGENTS.md'), crew.agents_md);
+  }
+  if (crew.claude_md) {
+    addExpectedLink(expectedLinks, path.join(vessel.target, 'CLAUDE.md'), crew.claude_md);
+  }
+  for (const [cargoName, cargoPath] of Object.entries(crew.cargo || {})) {
+    addExpectedLink(expectedLinks, path.join(vessel.target, cargoName), cargoPath);
+  }
+
+  return expectedLinks;
+}
+
+async function inspectExpectedSymlink(targetPath, sourcePath) {
+  try {
+    const targetStat = await lstat(targetPath);
+    if (!targetStat.isSymbolicLink()) {
+      return { found: true, correct: false };
+    }
+
+    const linkValue = await readlink(targetPath);
+    const resolvedLink = path.isAbsolute(linkValue)
+      ? path.resolve(linkValue)
+      : path.resolve(path.dirname(targetPath), linkValue);
+    const resolvedSource = path.resolve(sourcePath);
+    return { found: true, correct: resolvedLink === resolvedSource };
+  } catch (error) {
+    if (error?.code === 'ENOENT') {
+      return { found: false, correct: false };
+    }
+    throw error;
+  }
+}
+
+/**
+ * Inspect a vessel workspace for crew distribution state.
+ * @param {object} vessel
+ * @param {{fleetCrew?: object|null}} [options]
+ * @returns {Promise<{configured:boolean,state:string,assistantCount:number,logbookCount:number,existingLogbooks:number,expectedSymlinks:number}>}
+ */
+export async function detectCrewState(vessel, { fleetCrew = null } = {}) {
+  const crewContext = vessel.fleetCrew ?? fleetCrew;
+  const hasCrewConfig = Boolean(crewContext || vessel.crew);
+  if (!hasCrewConfig) {
+    return {
+      configured: false,
+      state: 'unconfigured',
+      assistantCount: 0,
+      logbookCount: 0,
+      existingLogbooks: 0,
+      expectedSymlinks: 0,
+    };
+  }
+
+  const crew = resolveCrewForVessel(crewContext, vessel.crew);
+  const expectedLinks = await collectExpectedCrewLinks(vessel, crew);
+
+  let foundSymlinks = 0;
+  let correctSymlinks = 0;
+  for (const [targetPath, sourcePath] of expectedLinks.entries()) {
+    const status = await inspectExpectedSymlink(targetPath, sourcePath);
+    if (status.found) {
+      foundSymlinks += 1;
+    }
+    if (status.correct) {
+      correctSymlinks += 1;
+    }
+  }
+
+  const expectedSymlinks = expectedLinks.size;
+  let state = 'mustered';
+  if (expectedSymlinks > 0) {
+    if (correctSymlinks === expectedSymlinks) {
+      state = 'mustered';
+    } else if (foundSymlinks === 0) {
+      state = 'not mustered';
+    } else {
+      state = 'stale';
+    }
+  }
+
+  let existingLogbooks = 0;
+  for (const logbookPath of crew.logbooks) {
+    if (await exists(path.join(vessel.target, logbookPath))) {
+      existingLogbooks += 1;
+    }
+  }
+
+  return {
+    configured: true,
+    state,
+    assistantCount: crew.assistants.length,
+    logbookCount: crew.logbooks.length,
+    existingLogbooks,
+    expectedSymlinks,
+  };
+}
+
+/**
+ * Print fleet status lines (optionally with crew and backlog summaries).
+ * @param {Array<object>} vessels
+ * @param {object} [options]
+ * @returns {Promise<void>}
+ */
 export async function reportStatus(
   vessels,
   {
@@ -114,6 +332,8 @@ export async function reportStatus(
     rootManifestPath,
     targetArg,
     manifestGraph,
+    showCrew = false,
+    fleetCrew = null,
     backlog = { showSections: false },
   } = {},
 ) {
@@ -151,7 +371,12 @@ export async function reportStatus(
         }
       }
 
-      entries.push({ vessel, summary, backlog: backlogDetails });
+      let crewInfo = null;
+      if (showCrew) {
+        crewInfo = await detectCrewState(vessel, { fleetCrew });
+      }
+
+      entries.push({ vessel, summary, backlog: backlogDetails, crew: crewInfo });
     } catch (error) {
       entries.push({ vessel, error: error.message });
     }
@@ -170,6 +395,7 @@ export async function reportStatus(
     rootManifestPath,
     homeManifestPath,
     backlog: backlogOptions,
+    showCrew,
   });
   for (const line of lines) {
     console.log(line);
@@ -276,16 +502,6 @@ export function scopeVessels(vessels, { targetArg, cwd, manifestGraph, rootManif
   );
 }
 
-function expandHomePath(value) {
-  if (value === '~') {
-    return os.homedir();
-  }
-  if (value.startsWith('~/')) {
-    return path.join(os.homedir(), value.slice(2));
-  }
-  return value;
-}
-
 function resolveManifestPath(arg, cwd) {
   const expanded = expandHomePath(arg);
   const absolute = path.isAbsolute(expanded) ? expanded : path.resolve(cwd, expanded);
@@ -337,6 +553,7 @@ export function formatFleetStatusLines({
   entries,
   showAll,
   showRebase,
+  showCrew = false,
   deep,
   styles = createStyles(),
   cwd = process.cwd(),
@@ -403,6 +620,7 @@ export function formatFleetStatusLines({
             styles,
             showAll: true,
             showRebase,
+            crewInfo: showCrew ? entry.crew : null,
           });
           const renderedLine = backlogOptions ? applyBacklogSuffix(baseLine, entry) : baseLine;
           lines.push(`  - ${renderedLine}`);
@@ -432,7 +650,14 @@ export function formatFleetStatusLines({
           continue;
         }
 
-        const baseLine = formatStatusLine({ vessel: entry.vessel, summary: entry.summary, styles, showAll, showRebase });
+        const baseLine = formatStatusLine({
+          vessel: entry.vessel,
+          summary: entry.summary,
+          styles,
+          showAll,
+          showRebase,
+          crewInfo: showCrew ? entry.crew : null,
+        });
         const renderedLine = backlogOptions ? applyBacklogSuffix(baseLine, entry) : baseLine;
         lines.push(renderedLine);
         lines.push(

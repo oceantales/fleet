@@ -1,0 +1,416 @@
+import { constants } from 'fs';
+import {
+  access,
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  readlink,
+  stat,
+  symlink,
+  unlink,
+  writeFile,
+} from 'fs/promises';
+import path from 'path';
+import { parseAgentFileName, resolveCrewForVessel } from '../lib/crew.js';
+import { scopeVessels } from './status.js';
+
+async function pathExists(filePath) {
+  try {
+    await access(filePath, constants.F_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function computeRelativePath(targetPath, sourcePath) {
+  return path.relative(path.dirname(targetPath), sourcePath);
+}
+
+export async function ensureDir(dirPath, dryRun = false) {
+  if (dryRun) {
+    return;
+  }
+  await mkdir(dirPath, { recursive: true });
+}
+
+export async function ensureSymlink(sourcePath, targetPath, dryRun = false) {
+  const relativeSource = computeRelativePath(targetPath, sourcePath);
+
+  try {
+    const targetStat = await lstat(targetPath);
+    if (!targetStat.isSymbolicLink()) {
+      console.warn(`[warn] target exists as regular file or directory, skipping: ${targetPath}`);
+      return { status: 'skipped', reason: 'protected', sourcePath, targetPath };
+    }
+
+    const currentLink = await readlink(targetPath);
+    if (currentLink === relativeSource) {
+      return { status: 'skipped', reason: 'unchanged', sourcePath, targetPath };
+    }
+
+    if (!dryRun) {
+      await unlink(targetPath);
+      await symlink(relativeSource, targetPath);
+    }
+
+    return { status: 'updated', sourcePath, targetPath };
+  } catch (error) {
+    if (error?.code !== 'ENOENT') {
+      throw error;
+    }
+  }
+
+  await ensureDir(path.dirname(targetPath), dryRun);
+  if (!dryRun) {
+    await symlink(relativeSource, targetPath);
+  }
+  return { status: 'created', sourcePath, targetPath };
+}
+
+export async function cleanBrokenSymlinks(dirPath, { dryRun = false } = {}) {
+  if (!(await pathExists(dirPath))) {
+    return [];
+  }
+
+  const entries = await readdir(dirPath);
+  const removed = [];
+
+  for (const entry of entries) {
+    const entryPath = path.join(dirPath, entry);
+    let entryStat;
+    try {
+      entryStat = await lstat(entryPath);
+    } catch {
+      continue;
+    }
+
+    if (!entryStat.isSymbolicLink()) {
+      continue;
+    }
+
+    const linkValue = await readlink(entryPath);
+    const linkTarget = path.isAbsolute(linkValue)
+      ? linkValue
+      : path.resolve(path.dirname(entryPath), linkValue);
+
+    try {
+      await stat(linkTarget);
+    } catch (error) {
+      if (error?.code !== 'ENOENT') {
+        throw error;
+      }
+      if (!dryRun) {
+        await unlink(entryPath);
+      }
+      removed.push(entryPath);
+    }
+  }
+
+  return removed;
+}
+
+function normalizeExcludeContent(content) {
+  return content
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+}
+
+export async function addToGitExclude(repoRoot, relativePath, dryRun = false) {
+  const gitDir = path.join(repoRoot, '.git');
+  let gitDirStat;
+  try {
+    gitDirStat = await lstat(gitDir);
+  } catch {
+    return { status: 'skipped', reason: 'non-git' };
+  }
+
+  if (!gitDirStat.isDirectory()) {
+    return { status: 'skipped', reason: 'non-git' };
+  }
+
+  const infoDir = path.join(gitDir, 'info');
+  const excludePath = path.join(infoDir, 'exclude');
+  const entry = relativePath.replaceAll(path.sep, '/');
+
+  let existingEntries = [];
+  if (await pathExists(excludePath)) {
+    const raw = await readFile(excludePath, 'utf8');
+    existingEntries = normalizeExcludeContent(raw);
+  }
+
+  if (existingEntries.includes(entry)) {
+    return { status: 'skipped', reason: 'exists' };
+  }
+
+  if (dryRun) {
+    console.log(`[dry-run] exclude ${entry} -> ${excludePath}`);
+    return { status: 'added' };
+  }
+
+  await mkdir(infoDir, { recursive: true });
+  const current = await pathExists(excludePath) ? await readFile(excludePath, 'utf8') : '';
+  const needsNewline = current.length > 0 && !current.endsWith('\n');
+  const line = `${needsNewline ? '\n' : ''}${entry}\n`;
+  await writeFile(excludePath, `${current}${line}`, 'utf8');
+  return { status: 'added' };
+}
+
+async function listDirectoryEntries(dirPath) {
+  if (!(await pathExists(dirPath))) {
+    return [];
+  }
+
+  try {
+    return await readdir(dirPath, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+}
+
+async function distributeSymlink({ sourcePath, targetPath, vessel, dryRun, summary, addExclude = true }) {
+  if (dryRun) {
+    console.log(`[dry-run] symlink ${sourcePath} -> ${targetPath}`);
+  }
+
+  const result = await ensureSymlink(sourcePath, targetPath, dryRun);
+  if (result.status === 'created') {
+    summary.created += 1;
+  } else if (result.status === 'updated') {
+    summary.updated += 1;
+  } else {
+    summary.skipped += 1;
+  }
+
+  if (addExclude && result.reason !== 'protected') {
+    const relPath = path.relative(vessel.target, targetPath);
+    await addToGitExclude(vessel.target, relPath, dryRun);
+  }
+}
+
+async function distributeAgents(vessel, crew, summary, dryRun) {
+  const claimedTargets = new Set();
+
+  for (const sourceDir of crew.agents) {
+    const entries = await listDirectoryEntries(sourceDir);
+    for (const entry of entries) {
+      if (!entry.isFile()) {
+        continue;
+      }
+
+      const parsed = parseAgentFileName(entry.name, crew.assistants);
+      if (!parsed) {
+        continue;
+      }
+      if (parsed.unknownAssistant) {
+        console.warn(
+          `[warn] ${vessel.name}: skipping agent ${entry.name} (unknown assistant ${parsed.unknownAssistant})`,
+        );
+        continue;
+      }
+
+      const assistants = parsed.assistant ? [parsed.assistant] : crew.assistants;
+      const sourcePath = path.join(sourceDir, entry.name);
+      for (const assistant of assistants) {
+        const targetPath = path.join(vessel.target, `.${assistant}`, 'agents', `${parsed.baseName}.md`);
+        if (claimedTargets.has(targetPath)) {
+          continue;
+        }
+        claimedTargets.add(targetPath);
+        await distributeSymlink({ sourcePath, targetPath, vessel, dryRun, summary });
+      }
+    }
+  }
+}
+
+async function distributeCommands(vessel, crew, summary, dryRun) {
+  const claimedTargets = new Set();
+
+  for (const sourceDir of crew.commands) {
+    const entries = await listDirectoryEntries(sourceDir);
+    for (const entry of entries) {
+      if (!entry.isFile() || !entry.name.endsWith('.md')) {
+        continue;
+      }
+
+      const sourcePath = path.join(sourceDir, entry.name);
+      for (const assistant of crew.assistants) {
+        const targetPath = path.join(vessel.target, `.${assistant}`, 'commands', entry.name);
+        if (claimedTargets.has(targetPath)) {
+          continue;
+        }
+        claimedTargets.add(targetPath);
+        await distributeSymlink({ sourcePath, targetPath, vessel, dryRun, summary });
+      }
+    }
+  }
+}
+
+async function distributeSkills(vessel, crew, summary, dryRun) {
+  const claimedTargets = new Set();
+
+  for (const sourceDir of crew.skills) {
+    const entries = await listDirectoryEntries(sourceDir);
+    for (const entry of entries) {
+      if (!entry.isDirectory()) {
+        continue;
+      }
+
+      const sourcePath = path.join(sourceDir, entry.name);
+      for (const assistant of crew.assistants) {
+        const targetPath = path.join(vessel.target, `.${assistant}`, 'skills', entry.name);
+        if (claimedTargets.has(targetPath)) {
+          continue;
+        }
+        claimedTargets.add(targetPath);
+        await distributeSymlink({ sourcePath, targetPath, vessel, dryRun, summary });
+      }
+    }
+  }
+}
+
+async function cleanVesselBrokenLinks(vessel, assistants, dryRun, summary) {
+  const cleanupDirs = [vessel.target];
+  for (const assistant of assistants) {
+    cleanupDirs.push(path.join(vessel.target, `.${assistant}`));
+    cleanupDirs.push(path.join(vessel.target, `.${assistant}`, 'agents'));
+    cleanupDirs.push(path.join(vessel.target, `.${assistant}`, 'commands'));
+    cleanupDirs.push(path.join(vessel.target, `.${assistant}`, 'skills'));
+  }
+
+  for (const cleanupDir of cleanupDirs) {
+    const removed = await cleanBrokenSymlinks(cleanupDir, { dryRun });
+    for (const removedPath of removed) {
+      if (dryRun) {
+        console.log(`[dry-run] remove broken symlink ${removedPath}`);
+      }
+      summary.removed += 1;
+    }
+  }
+}
+
+/**
+ * Distribute crew assets into a single vessel workspace.
+ * @param {object} vessel
+ * @param {object|null} fleetCrew
+ * @param {object} options
+ * @returns {Promise<{created:number,updated:number,skipped:number,removed:number}>}
+ */
+export async function musterVessel(vessel, fleetCrew, options = {}) {
+  const { dryRun = false } = options;
+  const summary = {
+    created: 0,
+    updated: 0,
+    skipped: 0,
+    removed: 0,
+  };
+
+  if (!(await pathExists(vessel.target))) {
+    console.log(`[skip] ${vessel.name}: not checked out at ${vessel.target}`);
+    summary.skipped += 1;
+    return summary;
+  }
+
+  const crew = resolveCrewForVessel(vessel.fleetCrew ?? fleetCrew, vessel.crew);
+
+  await cleanVesselBrokenLinks(vessel, crew.assistants, dryRun, summary);
+  await distributeAgents(vessel, crew, summary, dryRun);
+  await distributeCommands(vessel, crew, summary, dryRun);
+  await distributeSkills(vessel, crew, summary, dryRun);
+
+  if (crew.agents_md) {
+    if (!(await pathExists(crew.agents_md))) {
+      console.warn(`[warn] ${vessel.name}: agents_md source missing at ${crew.agents_md}`);
+    } else {
+      await distributeSymlink({
+        sourcePath: crew.agents_md,
+        targetPath: path.join(vessel.target, 'AGENTS.md'),
+        vessel,
+        dryRun,
+        summary,
+      });
+    }
+  }
+
+  if (crew.claude_md) {
+    if (!(await pathExists(crew.claude_md))) {
+      console.warn(`[warn] ${vessel.name}: claude_md source missing at ${crew.claude_md}`);
+    } else {
+      await distributeSymlink({
+        sourcePath: crew.claude_md,
+        targetPath: path.join(vessel.target, 'CLAUDE.md'),
+        vessel,
+        dryRun,
+        summary,
+      });
+    }
+  }
+
+  for (const [cargoName, cargoPath] of Object.entries(crew.cargo || {})) {
+    if (!(await pathExists(cargoPath))) {
+      console.warn(`[warn] ${vessel.name}: cargo source missing at ${cargoPath}`);
+      continue;
+    }
+    await distributeSymlink({
+      sourcePath: cargoPath,
+      targetPath: path.join(vessel.target, cargoName),
+      vessel,
+      dryRun,
+      summary,
+    });
+  }
+
+  return summary;
+}
+
+function mergeSummary(total, current) {
+  total.created += current.created;
+  total.updated += current.updated;
+  total.skipped += current.skipped;
+  total.removed += current.removed;
+}
+
+/**
+ * Distribute crew assets across scoped vessels.
+ * @param {Array<object>} vessels
+ * @param {object} options
+ * @returns {Promise<{created:number,updated:number,skipped:number,removed:number}>}
+ */
+export async function musterVessels(vessels, options = {}) {
+  const {
+    dryRun = false,
+    scope = null,
+    fleetCrew = null,
+    manifestGraph,
+    rootManifestPath,
+  } = options;
+
+  const selected = scope
+    ? scopeVessels(vessels, {
+        targetArg: scope,
+        cwd: process.cwd(),
+        manifestGraph,
+        rootManifestPath,
+      })
+    : vessels;
+
+  const summary = {
+    created: 0,
+    updated: 0,
+    skipped: 0,
+    removed: 0,
+  };
+
+  for (const vessel of selected) {
+    const vesselSummary = await musterVessel(vessel, fleetCrew, { dryRun });
+    mergeSummary(summary, vesselSummary);
+  }
+
+  console.log(
+    `[muster] created=${summary.created} updated=${summary.updated} skipped=${summary.skipped} removed=${summary.removed}`,
+  );
+
+  return summary;
+}

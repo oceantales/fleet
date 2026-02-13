@@ -21,6 +21,52 @@ function removeComment(line) {
   return line;
 }
 
+function parseFlowValue(text) {
+  const trimmed = text.trim();
+  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    const inner = trimmed.slice(1, -1).trim();
+    if (inner === '') return {};
+    const obj = {};
+    for (const pair of splitFlowItems(inner)) {
+      const colonIdx = pair.indexOf(':');
+      if (colonIdx === -1) continue;
+      const key = parseScalar(pair.slice(0, colonIdx).trim());
+      const val = parseFlowValue(pair.slice(colonIdx + 1).trim());
+      obj[key] = val;
+    }
+    return obj;
+  }
+  if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+    const inner = trimmed.slice(1, -1).trim();
+    if (inner === '') return [];
+    return splitFlowItems(inner).map((item) => parseFlowValue(item.trim()));
+  }
+  return parseScalar(trimmed);
+}
+
+function splitFlowItems(text) {
+  const items = [];
+  let depth = 0;
+  let inSingle = false;
+  let inDouble = false;
+  let start = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === "'" && !inDouble) inSingle = !inSingle;
+    else if (ch === '"' && !inSingle) inDouble = !inDouble;
+    else if (!inSingle && !inDouble) {
+      if (ch === '{' || ch === '[') depth += 1;
+      else if (ch === '}' || ch === ']') depth -= 1;
+      else if (ch === ',' && depth === 0) {
+        items.push(text.slice(start, i));
+        start = i + 1;
+      }
+    }
+  }
+  if (start < text.length) items.push(text.slice(start));
+  return items;
+}
+
 function parseScalar(value) {
   if (value === 'true') return true;
   if (value === 'false') return false;
@@ -34,6 +80,10 @@ function parseScalar(value) {
   if (value.startsWith("'") && value.endsWith("'")) {
     return value.slice(1, -1).replace(/\\'/g, "'");
   }
+  if ((value.startsWith('{') && value.endsWith('}')) ||
+      (value.startsWith('[') && value.endsWith(']'))) {
+    return parseFlowValue(value);
+  }
   return value;
 }
 
@@ -45,7 +95,7 @@ function parseMappingLine(content) {
   const key = content.slice(0, colonIndex).trim();
   const valuePart = content.slice(colonIndex + 1).trim();
   const isContainer = valuePart === '';
-  const value = isContainer ? null : parseScalar(valuePart);
+  const value = isContainer ? null : parseFlowValue(valuePart);
   return { key, value, isContainer };
 }
 
@@ -96,6 +146,12 @@ export function parseSimpleYaml(content) {
         const newItem = {};
         parentValue.push(newItem);
         stack.push({ level, value: newItem, type: 'object' });
+        continue;
+      }
+
+      if ((rest.startsWith('{') && rest.endsWith('}')) ||
+          (rest.startsWith('[') && rest.endsWith(']'))) {
+        parentValue.push(parseFlowValue(rest));
         continue;
       }
 

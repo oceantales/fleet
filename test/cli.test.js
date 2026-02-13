@@ -42,3 +42,16 @@ test('fleet acquire -h prints command-specific help', { concurrency: false }, as
   assert.match(output, /fleet acquire <remote\|path> \[description\] \[--name <name>\]/);
   assert.match(output, /remote hub or existing vessel berth/i);
 });
+
+test('fleet crew shows namespace help', { concurrency: false }, async () => {
+  const output = await runCliWithArgs(['crew']);
+  assert.match(output, /fleet crew <subcommand> \[options\]/);
+  assert.match(output, /init\s+Scaffold and acquire an agents vessel/);
+  assert.match(output, /muster\s+Distribute crew files/);
+});
+
+test('fleet crew init --help shows crew-init usage', { concurrency: false }, async () => {
+  const output = await runCliWithArgs(['crew', 'init', '--help']);
+  assert.match(output, /fleet crew init \[--name <name>\] \[--target <path>\]/);
+  assert.match(output, /default: agents/);
+});
