@@ -1,34 +1,43 @@
-import { readFile, writeFile, rename, access } from 'node:fs/promises';
+import { readFile, writeFile, rename } from 'node:fs/promises';
 import path from 'node:path';
+import readline from 'node:readline';
 import { FleetConfigError } from '../lib/config.js';
 import { parseManifestFile, serializeManifest } from './add.js';
+import { loadManifest, manifestExists } from '../lib/manifest.js';
 
-async function loadManifest(manifestPath) {
-  try {
-    return await readFile(manifestPath, 'utf8');
-  } catch (error) {
-    if (error.code === 'ENOENT') {
-      throw new FleetConfigError(`Manifest not found at ${manifestPath}.`);
-    }
-    throw error;
-  }
+function isPathInside(childPath, parentPath) {
+  const resolvedChild = path.resolve(childPath);
+  const resolvedParent = path.resolve(parentPath);
+  return resolvedChild.startsWith(resolvedParent + path.sep) || resolvedChild === resolvedParent;
 }
 
-async function manifestExists(manifestPath) {
-  try {
-    await access(manifestPath);
-    return true;
-  } catch {
-    return false;
-  }
+async function confirm(question) {
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  const answer = await new Promise((resolve) => rl.question(question, resolve));
+  rl.close();
+  return /^y(es)?$/i.test(answer.trim());
 }
 
+/**
+ * Transfers a vessel from one fleet manifest to another.
+ *
+ * @param {Object} options - Options for transferring a vessel
+ * @param {string} options.sourceManifestPath - Path to the source fleet manifest
+ * @param {string} options.vesselName - Name of the vessel to transfer
+ * @param {string} options.targetManifestPath - Path to the target fleet manifest
+ * @param {string|null} [options.newTarget=null] - Optional new target path for the vessel
+ * @param {boolean} [options.moveFiles=false] - Whether to move actual files to new target
+ * @param {boolean} [options.assumeYes=false] - Skip confirmation prompt
+ * @returns {Promise<void>}
+ * @throws {FleetConfigError} If vessel name is missing, target manifest path is missing, or path validation fails
+ */
 export async function transferVessel({
   sourceManifestPath,
   vesselName,
   targetManifestPath,
-  newTarget,
+  newTarget = null,
   moveFiles = false,
+  assumeYes = false,
 }) {
   if (!vesselName) {
     throw new FleetConfigError('Vessel name is required: fleet transfer <vessel> <target-manifest> [new-target] [--move]');
@@ -70,18 +79,24 @@ export async function transferVessel({
   const sourceDir = path.dirname(sourceManifestPath);
   const resolvedOldTarget = vessel.target ? path.resolve(sourceDir, vessel.target) : null;
 
+  if (moveFiles && !vessel.target) {
+    console.warn('[transfer] Warning: --move specified but vessel has no target path to move.');
+  }
+
   if (moveFiles && resolvedOldTarget && resolvedNewTarget && resolvedOldTarget !== resolvedNewTarget) {
-    try {
-      await rename(resolvedOldTarget, resolvedNewTarget);
-      console.log(`[transfer] Moved files from ${resolvedOldTarget} to ${resolvedNewTarget}`);
-    } catch (error) {
-      if (error.code === 'ENOENT') {
-        console.warn(`[transfer] Source target ${resolvedOldTarget} not found, skipping file move.`);
-      } else if (error.code === 'ENOTEMPTY' || error.code === 'EEXIST') {
-        throw new FleetConfigError(`Target directory ${resolvedNewTarget} already exists. Remove it first or choose a different target.`);
+    if (resolvedNewTarget && !isPathInside(resolvedNewTarget, targetDir)) {
+      throw new FleetConfigError(`Target path "${finalTarget}" would escape the fleet directory. Use a path inside the manifest directory.`);
+    }
+
+    if (!assumeYes) {
+      const ok = await confirm(`Move files from ${resolvedOldTarget} to ${resolvedNewTarget}? [y/N] `);
+      if (!ok) {
+        console.log('[transfer] File move skipped by user confirmation.');
       } else {
-        throw new FleetConfigError(`Failed to move files: ${error.message}`);
+        await performMove(resolvedOldTarget, resolvedNewTarget);
       }
+    } else {
+      await performMove(resolvedOldTarget, resolvedNewTarget);
     }
   }
 
@@ -102,4 +117,19 @@ export async function transferVessel({
 
   console.log(`[transfer] Added "${vesselName}" to manifest ${targetManifestPath}`);
   console.log(`[transfer] Vessel target set to ${finalTarget}`);
+}
+
+async function performMove(resolvedOldTarget, resolvedNewTarget) {
+  try {
+    await rename(resolvedOldTarget, resolvedNewTarget);
+    console.log(`[transfer] Moved files from ${resolvedOldTarget} to ${resolvedNewTarget}`);
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      console.warn(`[transfer] Source target ${resolvedOldTarget} not found, skipping file move.`);
+    } else if (error.code === 'ENOTEMPTY' || error.code === 'EEXIST') {
+      throw new FleetConfigError(`Target directory ${resolvedNewTarget} already exists. Remove it first or choose a different target.`);
+    } else {
+      throw new FleetConfigError(`Failed to move files: ${error.message}`);
+    }
+  }
 }

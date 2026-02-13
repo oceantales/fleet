@@ -74,6 +74,8 @@ fleet version
    fleet status --backlog      # Show backlog tasks under each vessel (or set FLEET_STATUS_BACKLOG=true)
    fleet vessel app backlog tasks list --plain   # Run backlog inside a vessel (auto-detects from cwd)
    fleet abandon app   # Remove a vessel (adrift keeps files, --scuttle deletes)
+   fleet reanchor app new-location              # Change vessel target path
+   fleet transfer app ../other/fleet.yml        # Transfer vessel to another fleet
    fleet update        # Rebase clean branches onto their origin counterpart
    fleet push          # Push clean branches that are ahead of origin
    ```
@@ -86,6 +88,8 @@ By default Fleet looks for `.fleet.yml` in the current directory. If not found, 
 - `fleet acquire <remote|path> [description] [--name <name>]` — acquires a vessel from a remote hub or existing vessel berth; for paths it reads the repo’s origin and uses the repo path as the target.
 - `fleet acquire --fleet <path> [--name <name>]` — adds another Fleet manifest to the current manifest’s `includes` list (accepts a directory containing `.fleet.yml` or a direct path to the file). Passing a `.fleet.yml` file without `--fleet` automatically triggers this mode.
 - `fleet abandon <vessel> [--adrift|--scuttle] [-y|--yes]` — remove a vessel from the manifest; default adrift keeps files, `--scuttle` deletes the directory (prompts unless `-y`).
+- `fleet reanchor <vessel> <new-target> [--move] [-y|--yes]` — move a vessel's target location within the current fleet. Use `--move` to also move the actual files from the old target to the new target (prompts unless `-y`).
+- `fleet transfer <vessel> <target-manifest> [new-target] [--move] [-y|--yes]` — transfer a vessel from the current fleet to another fleet manifest. Use `--move` to also move the actual files to the new target location (prompts unless `-y`).
 - `fleet checkout` — clones all vessels that are not yet present at their configured targets.
 - `fleet status [vessel|sub-fleet|path]` — prints bold, color-coded lines for each vessel that needs attention (missing, dirty, out-of-sync). Optionally supply a vessel name, include name, or manifest path (directory or `.fleet.yml`) to scope the report to that fleet (descendants included). Pass `-a|--all` to show every vessel, `--show-rebase` to highlight branches not rebased onto `origin/main`, and `--backlog`/`--no-backlog` (or `FLEET_STATUS_BACKLOG=true|false`) to control whether backlog task lists are rendered beneath each vessel.
 - `fleet status` without `--deep` groups sub-fleets under the current directory into single lines (clean ones hidden unless `--all`). With `--deep`, sub-fleets expand into tree sections; `--all` still controls whether clean fleets/vessels appear. Regardless of the toggle, Fleet appends the count of backlog tasks (`To Do`, `In Progress`, `Done`) to every vessel line when tasks exist.

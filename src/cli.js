@@ -81,7 +81,8 @@ Options:
     }
     case 'reanchor': {
       console.log(`Usage:
-  fleet reanchor <vessel> <new-target> [--move]
+  fleet reanchor <vessel> <new-target> [--move] [-y|--yes]
+
 
 Description:
   Move a vessel's target location within the current fleet. This updates the
@@ -90,12 +91,14 @@ Description:
 
 Options:
   --move          Move the actual files to the new target location
-  -h, --help      Show this help message`);
+  -y, --yes      Skip confirmation prompt when moving files
+  -h, --help     Show this help message`);
       return true;
     }
     case 'transfer': {
       console.log(`Usage:
-  fleet transfer <vessel> <target-manifest> [new-target] [--move]
+  fleet transfer <vessel> <target-manifest> [new-target] [--move] [-y|--yes]
+
 
 Description:
   Transfer a vessel from the current fleet to another fleet manifest. The vessel
@@ -104,7 +107,8 @@ Description:
 
 Options:
   --move          Move the actual files to the new target location
-  -h, --help      Show this help message`);
+  -y, --yes      Skip confirmation prompt when moving files
+  -h, --help     Show this help message`);
       return true;
     }
     case 'acquire': {
@@ -566,9 +570,10 @@ async function main() {
     case 'reanchor': {
       const reanchorPositional = commandArgs.filter((arg) => !arg.startsWith('-'));
       const moveFiles = commandArgs.includes('--move');
+      const assumeYes = commandArgs.includes('-y') || commandArgs.includes('--yes');
 
       if (reanchorPositional.length < 2) {
-        console.error('Usage: fleet reanchor <vessel> <new-target> [--move]');
+        console.error('Usage: fleet reanchor <vessel> <new-target> [--move] [-y|--yes]');
         process.exitCode = 1;
         return;
       }
@@ -582,6 +587,7 @@ async function main() {
           vesselName,
           newTarget,
           moveFiles,
+          assumeYes,
         });
       } catch (error) {
         console.error(error.message ?? error);
@@ -592,9 +598,10 @@ async function main() {
     case 'transfer': {
       const transferPositional = commandArgs.filter((arg) => !arg.startsWith('-'));
       const moveFiles = commandArgs.includes('--move');
+      const assumeYes = commandArgs.includes('-y') || commandArgs.includes('--yes');
 
       if (transferPositional.length < 2) {
-        console.error('Usage: fleet transfer <vessel> <target-manifest> [new-target] [--move]');
+        console.error('Usage: fleet transfer <vessel> <target-manifest> [new-target] [--move] [-y|--yes]');
         process.exitCode = 1;
         return;
       }
@@ -610,6 +617,7 @@ async function main() {
           targetManifestPath,
           newTarget,
           moveFiles,
+          assumeYes,
         });
       } catch (error) {
         console.error(error.message ?? error);
