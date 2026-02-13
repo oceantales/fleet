@@ -1,6 +1,7 @@
-import { access, stat } from 'node:fs/promises';
+import { access, stat, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { constants } from 'node:fs';
+import { execSync } from 'node:child_process';
 import { FleetConfigError } from '../lib/config.js';
 import { runGit } from '../lib/git.js';
 import {
@@ -14,6 +15,15 @@ async function pathIsDirectory(maybePath) {
   try {
     const info = await stat(maybePath);
     return info.isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function commandExists(command) {
+  try {
+    execSync(`command -v ${command}`, { stdio: 'ignore' });
+    return true;
   } catch {
     return false;
   }
@@ -35,6 +45,90 @@ async function readOriginRemote(repoPath) {
     throw new FleetConfigError(`Repository at ${repoPath} has no origin remote configured.`);
   }
   return remote;
+}
+
+async function launchVessel({ name, target, provider, isPrivate, defaultBranch, manifestPath, existingVessels }) {
+  const manifestDir = path.dirname(manifestPath);
+  const vesselName = name;
+  let effectiveTarget = vesselName;
+  if (target) {
+    effectiveTarget = path.isAbsolute(target) ? target : path.join(manifestDir, target, vesselName);
+  } else {
+    effectiveTarget = path.join(manifestDir, effectiveTarget);
+  }
+
+  const targetExists = await pathIsDirectory(effectiveTarget);
+  if (!targetExists) {
+    await mkdir(effectiveTarget, { recursive: true });
+    await runGit(['init', '-b', defaultBranch], { cwd: effectiveTarget });
+
+    const readmePath = path.join(effectiveTarget, 'README.md');
+    await writeFile(readmePath, `# ${vesselName}\n\nCreated via Fleet.\n`);
+
+    await runGit(['add', 'README.md'], { cwd: effectiveTarget });
+    await runGit(['commit', '-m', 'Initial commit'], { cwd: effectiveTarget });
+  }
+
+  let remoteUrl = null;
+
+  if (provider) {
+    if (provider === 'gitlab') {
+      if (!commandExists('glab')) {
+        throw new FleetConfigError('glab CLI is not installed. Install it from https://gitlab.com/gitlab-org/cli');
+      }
+      const visibility = isPrivate === false ? 'public' : 'private';
+      try {
+        const output = execSync(`glab repo create ${vesselName} --${visibility} --description "Created via Fleet" --defaultBranch ${defaultBranch}`, {
+          cwd: effectiveTarget,
+          encoding: 'utf-8',
+        });
+        const urlMatch = output.match(/https?:\/\/[^\s]+/);
+        if (urlMatch) {
+          remoteUrl = urlMatch[0].replace('https://', 'git@gitlab.com:').replace('.git/', '.git');
+        }
+      } catch (error) {
+        throw new FleetConfigError(`Failed to create GitLab repo: ${error.message}`);
+      }
+    } else if (provider === 'github') {
+      if (!commandExists('gh')) {
+        throw new FleetConfigError('gh CLI is not installed. Install it from https://cli.github.com');
+      }
+      const visibility = isPrivate === false ? 'public' : 'private';
+      try {
+        const output = execSync(`gh repo create ${vesselName} --${visibility} --source=. --clone=false --description "Created via Fleet"`, {
+          cwd: effectiveTarget,
+          encoding: 'utf-8',
+        });
+        const urlMatch = output.match(/https?:\/\/[^\s]+/);
+        if (urlMatch) {
+          remoteUrl = urlMatch[0].replace('https://', 'git@github.com:').replace('.git/', '.git');
+        }
+      } catch (error) {
+        throw new FleetConfigError(`Failed to create GitHub repo: ${error.message}`);
+      }
+    } else {
+      throw new FleetConfigError(`Unknown provider: ${provider}. Use 'gitlab' or 'github'.`);
+    }
+
+    if (remoteUrl) {
+      await runGit(['remote', 'add', 'origin', remoteUrl], { cwd: effectiveTarget });
+    }
+  }
+
+  const manifestRemote = remoteUrl || effectiveTarget;
+
+  await appendVesselToManifest({
+    manifestPath,
+    existingVessels,
+    vessel: {
+      name: vesselName,
+      remote: manifestRemote,
+      target: effectiveTarget,
+    },
+    operationLabel: 'launch',
+  });
+
+  return { name: vesselName, target: effectiveTarget, remote: remoteUrl };
 }
 
 async function captureExistingRepo({ manifestPath, existingVessels, repoPath, target, name, description }) {
@@ -95,16 +189,32 @@ async function captureExistingRepo({ manifestPath, existingVessels, repoPath, ta
   });
 }
 
-export async function acquireVessel({ manifestPath, existingVessels, remote, target, name, description, fleetPath }) {
+export async function acquireVessel({ manifestPath, existingVessels, remote, target, name, description, fleetPath, launch }) {
   const includeCandidate = await resolveIncludeCandidate({ manifestPath, fleetPath, target });
   if (includeCandidate) {
     await includeSubFleet({ manifestPath, fleetPath: includeCandidate, includeName: name, operationLabel: 'acquire' });
     return;
   }
 
-  if (!remote) {
+  if (launch) {
+    if (!name) {
+      throw new FleetConfigError('Vessel name is required for --launch: fleet acquire --launch <name>');
+    }
+    await launchVessel({
+      name,
+      target: launch.target,
+      provider: launch.provider,
+      isPrivate: launch.private,
+      defaultBranch: launch.defaultBranch,
+      manifestPath,
+      existingVessels,
+    });
+    return;
+  }
+
+  if (!remote && !launch) {
     throw new FleetConfigError(
-      'Remote URL or path is required: fleet acquire <remote|path> [target] [--name <name>] [--description <text>]',
+      'Remote URL or path is required: fleet acquire <remote|path> [target] [--name <name>] [--description <text>]\nOr use --launch to create a new vessel: fleet acquire --launch <name> [target]',
     );
   }
 

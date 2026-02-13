@@ -83,6 +83,8 @@ Options:
 
   fleet acquire [--fleet] <path> [--name <name>]
 
+  fleet acquire --launch <name> [target] [--provider gitlab|github] [--private|--public]
+
 Description:
   Acquire a vessel from a remote hub or existing vessel berth. The target path
   is relative to the manifest directory and the vessel name is automatically
@@ -93,8 +95,15 @@ Description:
   When including a sub-fleet, Fleet adds it to the nearest manifest's includes
   list instead of creating a vessel entry.
 
+  Use --launch to create a new vessel: this creates a local git repository and
+  optionally creates a remote repository on GitLab or GitHub.
+
 Options:
   --fleet [path]  Include the specified sub-fleet (.fleet.yml) instead of adding a vessel; when path is omitted, use the positional <path>
+  --launch        Create a new vessel (local repo, optionally remote)
+  --provider      Git provider: gitlab or github (uses glab/gh CLI)
+  --private       Make the repository private (default)
+  --public        Make the repository public
   --name <name>   Optional label to store with the vessel or included sub-fleet
   --description   Optional description for the vessel
   --checkout      Clone newly acquired vessels after manifest update
@@ -392,6 +401,9 @@ async function main() {
       let providedDescription = null;
       let checkoutAfterAcquire = false;
       let musterAfterCheckout = false;
+      let launchMode = false;
+      let launchProvider = null;
+      let launchPrivate = null;
       const positional = [];
 
       for (let i = 0; i < commandArgs.length; i += 1) {
@@ -469,6 +481,38 @@ async function main() {
           }
           continue;
         }
+        if (arg === '--launch') {
+          launchMode = true;
+          continue;
+        }
+        if (arg === '--provider' || arg === '-p') {
+          const next = commandArgs[i + 1];
+          if (!next || next.startsWith('-')) {
+            console.error('Missing provider after --provider');
+            process.exitCode = 1;
+            return;
+          }
+          launchProvider = next;
+          i += 1;
+          continue;
+        }
+        if (arg.startsWith('--provider=') || arg.startsWith('-p=')) {
+          launchProvider = arg.includes('=') ? arg.slice(arg.indexOf('=') + 1) : null;
+          if (!launchProvider) {
+            console.error('Missing provider after --provider');
+            process.exitCode = 1;
+            return;
+          }
+          continue;
+        }
+        if (arg === '--private') {
+          launchPrivate = true;
+          continue;
+        }
+        if (arg === '--public') {
+          launchPrivate = false;
+          continue;
+        }
         positional.push(arg);
       }
 
@@ -494,11 +538,28 @@ async function main() {
         return;
       }
 
-      const remote = positional[0];
-      const target = positional[1];
+      const remoteArg = positional[0];
+      let target = positional[1];
       const description = providedDescription;
 
-      if (!remote) {
+      let effectiveProvider = launchProvider || process.env.FLEET_DEFAULT_PROVIDER || null;
+      let effectivePrivate = launchPrivate;
+      if (effectivePrivate === null && process.env.FLEET_DEFAULT_VISIBILITY) {
+        effectivePrivate = process.env.FLEET_DEFAULT_VISIBILITY === 'private';
+      }
+      const defaultBranch = process.env.FLEET_DEFAULT_BRANCH || 'main';
+
+      let launchName = null;
+      let launchTarget = null;
+      let effectiveRemote = remoteArg;
+      if (launchMode) {
+        launchName = remoteArg;
+        launchTarget = target;
+        target = null;
+        effectiveRemote = null;
+      }
+
+      if (!effectiveRemote && !launchMode) {
         console.error('Remote URL or path required: fleet acquire <remote|path> [target] [--name <name>] [--description <text>]');
         process.exitCode = 1;
         return;
@@ -510,11 +571,17 @@ async function main() {
         await acquireVessel({
           manifestPath: fleet.manifestPath,
           existingVessels: vessels,
-          remote,
+          remote: effectiveRemote,
           target,
-          name: providedName,
+          name: launchMode ? launchName : providedName,
           description,
           fleetPath,
+          launch: launchMode ? {
+            provider: effectiveProvider,
+            private: effectivePrivate,
+            defaultBranch,
+            target: launchTarget,
+          } : null,
         });
 
         if (checkoutAfterAcquire) {
