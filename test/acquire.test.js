@@ -28,7 +28,7 @@ test('acquire adds by remote URL', { concurrency: false }, async () => {
   await acquireVessel({
     manifestPath,
     existingVessels: config.vessels,
-    target: 'git@github.com:org/new-vessel.git',
+    remote: 'git@github.com:org/new-vessel.git',
   });
 
   const after = await loadFleetConfig({ cwd: tempDir });
@@ -46,7 +46,7 @@ test('acquire honors explicit --name for vessel entries', { concurrency: false }
   await acquireVessel({
     manifestPath,
     existingVessels: config.vessels,
-    target: 'git@github.com:org/service.git',
+    remote: 'git@github.com:org/service.git',
     name: 'ia.agents',
     description: 'Agent service',
   });
@@ -69,13 +69,13 @@ test('acquire captures an existing local repo', { concurrency: false }, async ()
   await acquireVessel({
     manifestPath,
     existingVessels: before.vessels,
-    target: repoDir,
+    remote: repoDir,
   });
 
   const after = await loadFleetConfig({ cwd: tempDir });
   const vessel = after.vessels.find((b) => b.name === 'captured');
   assert.ok(vessel);
-  assert.equal(vessel.target, repoDir);
+  assert.equal(vessel.target, path.join(tempDir, 'captured'));
 });
 
 test('acquire --fleet adds a sub-fleet include', { concurrency: false }, async () => {

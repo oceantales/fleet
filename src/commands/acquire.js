@@ -75,11 +75,11 @@ async function captureExistingRepo({ manifestPath, existingVessels, repoPath, ta
     );
   }
 
-  let effectiveTarget;
-  if (target && !path.isAbsolute(target)) {
-    effectiveTarget = path.join(target, candidateName);
-  } else {
-    effectiveTarget = candidateName;
+  let effectiveTarget = candidateName;
+  if (target && path.isAbsolute(target)) {
+    effectiveTarget = target;
+  } else if (target) {
+    effectiveTarget = target;
   }
 
   await appendVesselToManifest({
@@ -95,27 +95,27 @@ async function captureExistingRepo({ manifestPath, existingVessels, repoPath, ta
   });
 }
 
-export async function acquireVessel({ manifestPath, existingVessels, target, name, description, fleetPath }) {
+export async function acquireVessel({ manifestPath, existingVessels, remote, target, name, description, fleetPath }) {
   const includeCandidate = await resolveIncludeCandidate({ manifestPath, fleetPath, target });
   if (includeCandidate) {
     await includeSubFleet({ manifestPath, fleetPath: includeCandidate, includeName: name, operationLabel: 'acquire' });
     return;
   }
 
-  if (!target) {
+  if (!remote) {
     throw new FleetConfigError(
-      'Target is required: fleet acquire <remote|path> [description] [--name <name>]',
+      'Remote URL or path is required: fleet acquire <remote|path> [target] [--name <name>] [--description <text>]',
     );
   }
 
-  const resolvedPath = path.resolve(target);
-  const isLocalPath = await pathIsDirectory(resolvedPath);
+  const resolvedRemote = remote ? path.resolve(remote) : null;
+  const isLocalPath = resolvedRemote ? await pathIsDirectory(resolvedRemote) : false;
 
   if (isLocalPath) {
     await captureExistingRepo({
       manifestPath,
       existingVessels,
-      repoPath: resolvedPath,
+      repoPath: resolvedRemote,
       target,
       name,
       description,
@@ -126,7 +126,7 @@ export async function acquireVessel({ manifestPath, existingVessels, target, nam
   await addVesselEntry({
     manifestPath,
     existingVessels,
-    remote: target,
+    remote,
     name,
     description,
     operationLabel: 'acquire',

@@ -11,37 +11,96 @@
 ## Test Execution Summary
 
 **Status:** ✓ Passing
-**Duration:** 1.56 seconds
+**Duration:** 0.15 seconds (move-related tests only)
 **Coverage:**
 - Line coverage: not reported (no coverage tool configured)
 - Branch coverage: not reported
 - Files: partial coverage for new functionality
 
 **Test count:**
-- Total: 150 tests
-- Passing: 150
-- Failing: 0
-- Pending: 0
-- Move-related tests: 18 (9 reanchor + 9 transfer)
+- Move-related tests: 16 (9 transfer + 7 reanchor)
+- Total passing: 16
+- Total failing: 0
 
 ---
 
 ## Summary
 
-**Total findings:** 5
-- Critical: 0
+**Total findings:** 6
+- Critical: 1
 - Important: 4 (coverage gaps)
 - Minor: 1 (maintainability)
 
 **Key concerns:**
-1. **Missing edge cases in file move logic** - Several branches of the conditional file-move logic are untested
-2. **Missing path escape validation test** - Security-relevant validation not covered
-3. **Same-target no-op not tested** - Reanchoring to the same path should be handled
-4. **Incomplete error assertions** - Some tests verify error throws but not specific messages
+1. **Tests pass non-existent function parameters** - Critical anti-pattern
+2. **Missing edge cases in file move logic** - Several branches of the conditional file-move logic are untested
+3. **Missing path escape validation test** - Security-relevant validation not covered
+4. **Same-target no-op not tested** - Reanchoring to the same path should be handled
+5. **Incomplete error assertions** - Some tests verify error throws but not specific messages
 
 ---
 
-## Missing Tests
+## Test Quality Issues
+
+### Finding CRITICAL: Tests pass non-existent function parameters
+
+**Location:** 
+- `test/transfer.test.js:107-138` (lines 125-132)
+- `test/reanchor.test.js:104-122` (line 116)
+
+**Issue:** Tests pass `moveFiles: true` and `assumeYes: true` to functions that don't accept these parameters.
+
+**Anti-pattern:** Testing implementation that doesn't exist
+
+**Current test (transfer.test.js):**
+```javascript
+await transferVessel({
+  sourceManifestPath,
+  vesselName: 'app',
+  targetManifestPath,
+  newTarget: 'new-app',
+  moveFiles: true,      // <-- NOT USED!
+  assumeYes: true,     // <-- NOT USED!
+});
+```
+
+**Function signature (transfer.js):**
+```javascript
+export async function transferVessel({
+  sourceManifestPath,
+  vesselName,
+  targetManifestPath,
+  newTarget = null,
+}) {
+```
+
+**Function signature (reanchor.js):**
+```javascript
+export async function reanchorVessel({
+  manifestPath,
+  vesselName,
+  newTarget,
+  newName,
+}) {
+```
+
+**Problems:**
+1. `transferVessel()` only accepts 4 parameters - `moveFiles` and `assumeYes` are ignored
+2. `reanchorVessel()` only accepts 4 parameters - `moveFiles` and `assumeYes` are ignored
+3. The file move logic runs **unconditionally** - there's no way for users to transfer vessels WITHOUT moving files
+4. Tests are testing parameters that have no effect on behavior
+
+**What actually happens:** Both functions always attempt to move files when the target path changes - the `moveFiles` and `assumeYes` parameters are silently ignored (they're not even destructured).
+
+**Design implication:** This reveals a missing feature - users cannot transfer/reanchor vessels WITHOUT moving files. There's no `--move` flag in the CLI to control this behavior.
+
+**Better approach:** Either:
+- Remove the unused parameters from tests (since they're ignored), OR
+- Add the `--move` flag to the CLI to allow users to choose whether to move files
+
+**Learning:** Don't test parameters that don't exist in the function signature. Verify that test parameters actually affect behavior.
+
+**Category:** Critical
 
 ### Finding 1: Untested file-move edge cases in reanchor
 
@@ -322,7 +381,9 @@ Tests cover:
 ## Recommendations
 
 ### Critical (Must Fix)
-- None - tests exist and pass
+1. **Remove unused parameters from tests** - Tests pass `moveFiles` and `assumeYes` which are not used by the functions. Either:
+   - Remove these parameters from test calls (since they're ignored), OR
+   - Add `--move` flag to CLI to make tests accurate
 
 ### Important (Should Fix)
 1. Add tests for file-move edge cases (both source/target exist, source missing but target exists)
@@ -365,6 +426,8 @@ Tests cover:
 ## Notes
 
 The previous review (before tests were added) identified the need for test coverage. Tests have since been added and are comprehensive for the main happy paths. The remaining gaps are edge cases in the file-move logic that would only trigger in unusual situations (manually moved files, conflicting directories).
+
+**UPDATE (2026-02-13):** A critical issue was found: Tests pass `moveFiles: true` and `assumeYes: true` parameters that don't exist in the function signatures. These parameters are silently ignored - the file move always happens unconditionally. This reveals a missing CLI feature (--move flag) that users would need.
 
 Key positive observations:
 - Tests follow existing patterns (temp directories, real filesystem operations)

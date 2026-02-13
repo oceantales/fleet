@@ -79,13 +79,14 @@ Options:
     }
     case 'acquire': {
       console.log(`Usage:
-  fleet acquire <remote|path> [description] [--name <name>] [--checkout] [--muster]
+  fleet acquire <remote|path> [target] [--name <name>] [--description <text>] [--checkout] [--muster]
 
   fleet acquire [--fleet] <path> [--name <name>]
 
 Description:
-  Acquire a vessel from a remote hub or existing vessel berth. For paths,
-  Fleet reads the repo's origin and uses the repo path as the target.
+  Acquire a vessel from a remote hub or existing vessel berth. The target path
+  is relative to the manifest directory and the vessel name is automatically
+  appended (e.g., acquire remote.git apps/ creates target apps/vessel-name).
 
   Supplying a .fleet.yml file automatically switches to sub-fleet mode, so
   --fleet is optional when the argument already points to a manifest file.
@@ -95,6 +96,7 @@ Description:
 Options:
   --fleet [path]  Include the specified sub-fleet (.fleet.yml) instead of adding a vessel; when path is omitted, use the positional <path>
   --name <name>   Optional label to store with the vessel or included sub-fleet
+  --description   Optional description for the vessel
   --checkout      Clone newly acquired vessels after manifest update
   --muster        Run muster after checkout (requires --checkout)
   -h, --help    Show this help message`);
@@ -387,6 +389,7 @@ async function main() {
       let fleetPath = null;
       let fleetMode = false;
       let providedName = null;
+      let providedDescription = null;
       let checkoutAfterAcquire = false;
       let musterAfterCheckout = false;
       const positional = [];
@@ -446,6 +449,26 @@ async function main() {
           }
           continue;
         }
+        if (arg === '--description' || arg === '-d') {
+          const next = commandArgs[i + 1];
+          if (!next || next.startsWith('-')) {
+            console.error('Missing description after --description');
+            process.exitCode = 1;
+            return;
+          }
+          providedDescription = next;
+          i += 1;
+          continue;
+        }
+        if (arg.startsWith('--description=') || arg.startsWith('-d=')) {
+          providedDescription = arg.includes('=') ? arg.slice(arg.indexOf('=') + 1) : null;
+          if (!providedDescription) {
+            console.error('Missing description after --description');
+            process.exitCode = 1;
+            return;
+          }
+          continue;
+        }
         positional.push(arg);
       }
 
@@ -471,9 +494,15 @@ async function main() {
         return;
       }
 
-      const target = positional[0];
-      const descriptionText = positional.slice(1).join(' ').trim();
-      const description = descriptionText.length > 0 ? descriptionText : undefined;
+      const remote = positional[0];
+      const target = positional[1];
+      const description = providedDescription;
+
+      if (!remote) {
+        console.error('Remote URL or path required: fleet acquire <remote|path> [target] [--name <name>] [--description <text>]');
+        process.exitCode = 1;
+        return;
+      }
 
       try {
         const existingNames = new Set(vessels.map((vessel) => vessel.name));
@@ -481,6 +510,7 @@ async function main() {
         await acquireVessel({
           manifestPath: fleet.manifestPath,
           existingVessels: vessels,
+          remote,
           target,
           name: providedName,
           description,
