@@ -47,10 +47,7 @@ function printUsage(topic) {
     return;
   }
 
-  console.log(`Fleet CLI\n\nUsage:\n  fleet <command> [options]\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  acquire         Acquire a vessel or include a sub-fleet (.fleet.yml)\n  abandon         Remove a vessel (adrift or scuttle)
-  reanchor        Move a vessel's target location within a fleet
-  rechristen     Rename a vessel in the fleet manifest
-  transfer        Transfer a vessel to another fleet\n  checkout        Clone all missing vessels to their target paths\n  crew            Manage coding assistant crew (init, muster)\n  muster          Alias for \"crew muster\"\n  logbooks        List logbook berths or search across them\n  status          Show branch and git status per vessel (flags: -a|--all, --show-rebase, --backlog, --crew)\n  update          Rebase clean vessels onto their origin branch\n  push            Push clean branches that are ahead of origin\n  vessel          Run backlog commands within a vessel target\n  version         Print the installed Fleet version\n\nUse \"fleet help <command>\" for detailed examples and flags.`);
+  console.log(`Fleet CLI\n\nUsage:\n  fleet <command> [options]\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  acquire         Acquire a vessel or include a sub-fleet (.fleet.yml)\n  abandon         Remove a vessel (adrift or scuttle)\n  checkout        Clone all missing vessels to their target paths\n  crew            Manage coding assistant crew (init, muster)\n  muster          Alias for \"crew muster\"\n  logbooks        List logbook berths or search across them\n  status          Show branch and git status per vessel (flags: -a|--all, --show-rebase, --backlog, --crew)\n  update          Rebase clean vessels onto their origin branch\n  push            Push clean branches that are ahead of origin\n  vessel          Vessel operations (flag, backlog, reanchor, rechristen, transfer)\n  version         Print the installed Fleet version\n\nUse \"fleet help <command>\" for detailed examples and flags.`);
 }
 
 function printCommandUsage(command) {
@@ -79,51 +76,6 @@ Options:
   --scuttle       Remove and delete target directory
   -y, --yes       Skip confirmation when scuttling
   -h, --help      Show this help message`);
-      return true;
-    }
-    case 'reanchor': {
-      console.log(`Usage:
-  fleet reanchor <vessel> <new-target> [--move] [-y|--yes]
-
-
-Description:
-  Move a vessel's target location within the current fleet. The vessel name
-  is automatically appended to the target path (e.g., reanchor f.captain apps/
-  moves to apps/f.captain/). Use --move to also move the actual files.
-
-Options:
-  --move          Move the actual files to the new target location
-  -y, --yes      Skip confirmation prompt when moving files
-  -h, --help     Show this help message`);
-      return true;
-    }
-    case 'rechristen': {
-      console.log(`Usage:
-  fleet rechristen <vessel> <new-name>
-
-
-Description:
-  Rename a vessel in the fleet manifest. This only changes the vessel's name
-  in the manifest, not its target location or remote.
-
-Options:
-  -h, --help     Show this help message`);
-      return true;
-    }
-    case 'transfer': {
-      console.log(`Usage:
-  fleet transfer <vessel> <target-manifest> [new-target] [--move] [-y|--yes]
-
-
-Description:
-  Transfer a vessel from the current fleet to another fleet manifest. The vessel
-  is removed from the current manifest and added to the target manifest. Use
-  --move to also move the actual files to the new target location.
-
-Options:
-  --move          Move the actual files to the new target location
-  -y, --yes      Skip confirmation prompt when moving files
-  -h, --help     Show this help message`);
       return true;
     }
     case 'acquire': {
@@ -232,16 +184,26 @@ Options:
       console.log(`Usage:
   fleet vessel [vessel] flag <url> [--push]
   fleet vessel [vessel] backlog [<args...>]
+  fleet vessel [vessel] reanchor <new-target> [--move] [-y|--yes]
+  fleet vessel [vessel] rechristen <new-name>
+  fleet vessel [vessel] transfer <target-manifest> [new-target] [--move] [-y|--yes]
 
 Description:
-  Flag a vessel with its home-port remote URL, or run backlog inside a vessel
-  target directory. Provide a vessel name or run from within a vessel berth
-  to auto-detect it.
+  Manage vessel operations. Provide a vessel name or run from within a vessel
+  berth to auto-detect it.
+
+Subcommands:
+  flag         Set the vessel's remote URL
+  backlog      Run backlog commands inside the vessel target
+  reanchor     Move the vessel's target location within the fleet
+  rechristen   Rename the vessel in the manifest
+  transfer     Transfer the vessel to another fleet manifest
 
 Examples:
   fleet vessel ocean-app flag git@github.com:org/ocean-app.git --push
   fleet vessel ocean-app backlog tasks list --plain
-  fleet vessel backlog tasks list --plain -s To Do
+  fleet vessel ocean-app reanchor apps/ --move
+  fleet vessel ocean-app rechristen ocean-service
 
 Options:
   -h, --help    Show this help message`);
@@ -582,88 +544,6 @@ async function main() {
       }
       break;
     }
-    case 'reanchor': {
-      const reanchorPositional = commandArgs.filter((arg) => !arg.startsWith('-'));
-      const moveFiles = commandArgs.includes('--move');
-      const assumeYes = commandArgs.includes('-y') || commandArgs.includes('--yes');
-
-      if (reanchorPositional.length < 2) {
-        console.error('Usage: fleet reanchor <vessel> <new-target> [--move] [-y|--yes]');
-        process.exitCode = 1;
-        return;
-      }
-
-      const vesselName = reanchorPositional[0];
-      const newTarget = reanchorPositional[1];
-
-      try {
-        await reanchorVessel({
-          manifestPath: fleet.manifestPath,
-          vesselName,
-          newTarget,
-          moveFiles,
-          assumeYes,
-        });
-      } catch (error) {
-        console.error(error.message ?? error);
-        process.exitCode = 1;
-      }
-      break;
-    }
-    case 'rechristen': {
-      const rechristenPositional = commandArgs.filter((arg) => !arg.startsWith('-'));
-
-      if (rechristenPositional.length < 2) {
-        console.error('Usage: fleet rechristen <vessel> <new-name>');
-        process.exitCode = 1;
-        return;
-      }
-
-      const vesselName = rechristenPositional[0];
-      const newName = rechristenPositional[1];
-
-      try {
-        await rechristenVessel({
-          manifestPath: fleet.manifestPath,
-          vesselName,
-          newName,
-        });
-      } catch (error) {
-        console.error(error.message ?? error);
-        process.exitCode = 1;
-      }
-      break;
-    }
-    case 'transfer': {
-      const transferPositional = commandArgs.filter((arg) => !arg.startsWith('-'));
-      const moveFiles = commandArgs.includes('--move');
-      const assumeYes = commandArgs.includes('-y') || commandArgs.includes('--yes');
-
-      if (transferPositional.length < 2) {
-        console.error('Usage: fleet transfer <vessel> <target-manifest> [new-target] [--move] [-y|--yes]');
-        process.exitCode = 1;
-        return;
-      }
-
-      const vesselName = transferPositional[0];
-      const targetManifestPath = path.resolve(transferPositional[1]);
-      const newTarget = transferPositional[2] || null;
-
-      try {
-        await transferVessel({
-          sourceManifestPath: fleet.manifestPath,
-          vesselName,
-          targetManifestPath,
-          newTarget,
-          moveFiles,
-          assumeYes,
-        });
-      } catch (error) {
-        console.error(error.message ?? error);
-        process.exitCode = 1;
-      }
-      break;
-    }
     case 'checkout': {
       let musterAfterCheckout = false;
       for (const arg of commandArgs) {
@@ -898,17 +778,26 @@ async function main() {
     case 'vessel': {
       const flagIndex = commandArgs.indexOf('flag');
       const backlogIndex = commandArgs.indexOf('backlog');
+      const reanchorIndex = commandArgs.indexOf('reanchor');
+      const rechristenIndex = commandArgs.indexOf('rechristen');
+      const transferIndex = commandArgs.indexOf('transfer');
 
       const hasFlag = flagIndex !== -1;
       const hasBacklog = backlogIndex !== -1;
-      if (!hasFlag && !hasBacklog) {
+      const hasReanchor = reanchorIndex !== -1;
+      const hasRechristen = rechristenIndex !== -1;
+      const hasTransfer = transferIndex !== -1;
+
+      const subcommandCount = [hasFlag, hasBacklog, hasReanchor, hasRechristen, hasTransfer].filter(Boolean).length;
+
+      if (subcommandCount === 0) {
         printCommandUsage('vessel');
         process.exitCode = 1;
         return;
       }
 
-      if (hasFlag && hasBacklog) {
-        console.error('Use either "flag" or "backlog" in a single vessel command.');
+      if (subcommandCount > 1) {
+        console.error('Use only one subcommand (flag, backlog, reanchor, rechristen, or transfer) in a single vessel command.');
         process.exitCode = 1;
         return;
       }
@@ -955,14 +844,142 @@ async function main() {
         break;
       }
 
-      const preArgs = commandArgs.slice(0, backlogIndex);
+      if (hasReanchor) {
+        const preArgs = commandArgs.slice(0, reanchorIndex);
+        if (preArgs.length > 1) {
+          console.error('Provide at most one vessel argument before the reanchor keyword.');
+          process.exitCode = 1;
+          return;
+        }
+
+        const vesselArg = preArgs[0] ?? null;
+        const postArgs = commandArgs.slice(reanchorIndex + 1);
+        const positional = postArgs.filter((arg) => !arg.startsWith('-'));
+        const moveFiles = postArgs.includes('--move');
+        const assumeYes = postArgs.includes('-y') || postArgs.includes('--yes');
+
+        if (positional.length < 1) {
+          console.error('Usage: fleet vessel [vessel] reanchor <new-target> [--move] [-y|--yes]');
+          process.exitCode = 1;
+          return;
+        }
+
+        const newTarget = positional[0];
+
+        if (!vesselArg) {
+          console.error('Vessel name required. Provide it before reanchor or run from within a vessel directory.');
+          process.exitCode = 1;
+          return;
+        }
+
+        try {
+          await reanchorVessel({
+            manifestPath: fleet.manifestPath,
+            vesselName: vesselArg,
+            newTarget,
+            moveFiles,
+            assumeYes,
+          });
+        } catch (error) {
+          console.error(error.message ?? error);
+          process.exitCode = 1;
+        }
+        break;
+      }
+
+      if (hasRechristen) {
+        const preArgs = commandArgs.slice(0, rechristenIndex);
+        if (preArgs.length > 1) {
+          console.error('Provide at most one vessel argument before the rechristen keyword.');
+          process.exitCode = 1;
+          return;
+        }
+
+        const vesselArg = preArgs[0] ?? null;
+        const postArgs = commandArgs.slice(rechristenIndex + 1);
+        const positional = postArgs.filter((arg) => !arg.startsWith('-'));
+
+        if (positional.length < 1) {
+          console.error('Usage: fleet vessel [vessel] rechristen <new-name>');
+          process.exitCode = 1;
+          return;
+        }
+
+        const newName = positional[0];
+
+        if (!vesselArg) {
+          console.error('Vessel name required. Provide it before rechristen or run from within a vessel directory.');
+          process.exitCode = 1;
+          return;
+        }
+
+        try {
+          await rechristenVessel({
+            manifestPath: fleet.manifestPath,
+            vesselName: vesselArg,
+            newName,
+          });
+        } catch (error) {
+          console.error(error.message ?? error);
+          process.exitCode = 1;
+        }
+        break;
+      }
+
+      if (hasTransfer) {
+        const preArgs = commandArgs.slice(0, transferIndex);
+        if (preArgs.length > 1) {
+          console.error('Provide at most one vessel argument before the transfer keyword.');
+          process.exitCode = 1;
+          return;
+        }
+
+        const vesselArg = preArgs[0] ?? null;
+        const postArgs = commandArgs.slice(transferIndex + 1);
+        const positional = postArgs.filter((arg) => !arg.startsWith('-'));
+        const moveFiles = postArgs.includes('--move');
+        const assumeYes = postArgs.includes('-y') || postArgs.includes('--yes');
+
+        if (positional.length < 1) {
+          console.error('Usage: fleet vessel [vessel] transfer <target-manifest> [new-target] [--move] [-y|--yes]');
+          process.exitCode = 1;
+          return;
+        }
+
+        const targetManifestPath = path.resolve(positional[0]);
+        const newTarget = positional[1] || null;
+
+        if (!vesselArg) {
+          console.error('Vessel name required. Provide it before transfer or run from within a vessel directory.');
+          process.exitCode = 1;
+          return;
+        }
+
+        try {
+          await transferVessel({
+            sourceManifestPath: fleet.manifestPath,
+            vesselName: vesselArg,
+            targetManifestPath,
+            newTarget,
+            moveFiles,
+            assumeYes,
+          });
+        } catch (error) {
+          console.error(error.message ?? error);
+          process.exitCode = 1;
+        }
+        break;
+      }
+
+      const backlogIndex2 = commandArgs.indexOf('backlog');
+      const preArgs = commandArgs.slice(0, backlogIndex2);
       if (preArgs.length > 1) {
         console.error('Provide at most one vessel argument before the backlog keyword.');
         process.exitCode = 1;
         return;
       }
       const vesselArg = preArgs[0] ?? null;
-      const backlogArgs = commandArgs.slice(backlogIndex + 1);
+      const backlogArgs = commandArgs.slice(backlogIndex2 + 1);
 
       try {
         const { exitCode } = await runVesselBacklog({ vessels, vesselArg, backlogArgs, cwd: process.cwd() });
