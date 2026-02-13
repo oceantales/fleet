@@ -11,7 +11,7 @@ import { loadManifest, pathExists, isPathInside } from '../lib/manifest.js';
  * @param {string} options.manifestPath - Path to the fleet manifest
  * @param {string} options.vesselName - Name of the vessel to reanchor
  * @param {string} options.newTarget - New target path for the vessel
- * @param {string} [options.newName] - Optional new name for the vessel
+ * @param {string} [options.newName] - Optional new name for the vessel. When provided, renames the vessel in the manifest and updates the target path accordingly.
  * @returns {Promise<void>}
  * @throws {FleetConfigError} If vessel name is missing, target is missing, or path validation fails
  */

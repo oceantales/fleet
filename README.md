@@ -85,7 +85,7 @@ By default Fleet looks for `.fleet.yml` in the current directory. If not found, 
 ## Commands
 
 - `fleet init` — scaffolds a commented `.fleet.yml` manifest in the current directory.
-- `fleet acquire <remote|path> [description] [--name <name>]` — acquires a vessel from a remote hub or existing vessel berth; for paths it reads the repo’s origin and uses the repo path as the target.
+- `fleet acquire <remote|path> [description] [--name <name>] [--target <path>]` — acquires a vessel from a remote hub or existing vessel berth; for paths it reads the repo's origin and uses the repo path as the target. When `--target` is provided with a local path, the path is used as-is; for remote URLs, the vessel name is used as the target.
 - `fleet acquire --fleet <path> [--name <name>]` — adds another Fleet manifest to the current manifest’s `includes` list (accepts a directory containing `.fleet.yml` or a direct path to the file). Passing a `.fleet.yml` file without `--fleet` automatically triggers this mode.
 - `fleet abandon <vessel> [--adrift|--scuttle] [-y|--yes]` — remove a vessel from the manifest; default adrift keeps files, `--scuttle` deletes the directory (prompts unless `-y`).
 - `fleet vessel <vessel> reanchor <new-target> [--name <new-name>]` — move a vessel's target location within the current fleet. The vessel name is automatically appended to the target path (e.g., `reanchor apps/` moves to `apps/vessel-name/`). Files are moved automatically. Use `--name` to also rename the vessel.
