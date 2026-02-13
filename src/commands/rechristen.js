@@ -5,26 +5,26 @@ import { parseManifestFile, serializeManifest } from './add.js';
 import { loadManifest } from '../lib/manifest.js';
 
 /**
- * Renames a vessel in the fleet manifest.
+ * Rechristens a vessel in the fleet manifest.
  *
- * @param {Object} options - Options for renaming a vessel
+ * @param {Object} options - Options for rechristening a vessel
  * @param {string} options.manifestPath - Path to the fleet manifest
  * @param {string} options.vesselName - Current name of the vessel
  * @param {string} options.newName - New name for the vessel
  * @returns {Promise<void>}
  * @throws {FleetConfigError} If vessel name is missing, new name is missing, or vessel not found
  */
-export async function renameVessel({
+export async function rechristenVessel({
   manifestPath,
   vesselName,
   newName,
 }) {
   if (!vesselName) {
-    throw new FleetConfigError('Current vessel name is required: fleet rename <vessel> <new-name>');
+    throw new FleetConfigError('Current vessel name is required: fleet rechristen <vessel> <new-name>');
   }
 
   if (!newName) {
-    throw new FleetConfigError('New vessel name is required: fleet rename <vessel> <new-name>');
+    throw new FleetConfigError('New vessel name is required: fleet rechristen <vessel> <new-name>');
   }
 
   const raw = await loadManifest(manifestPath);
@@ -49,6 +49,6 @@ export async function renameVessel({
   const serialized = serializeManifest({ includes: parsed.includes, crew: parsed.crew, vessels: parsed.vessels });
   await writeFile(manifestPath, serialized, 'utf8');
 
-  console.log(`[rename] Renamed vessel "${vesselName}" to "${newName}"`);
-  console.log(`[rename] Updated manifest ${manifestPath}`);
+  console.log(`[rechristen] Renamed vessel "${vesselName}" to "${newName}"`);
+  console.log(`[rechristen] Updated manifest ${manifestPath}`);
 }

@@ -15,7 +15,7 @@ import { crewInit } from './commands/crew-init.js';
 import { listLogbooks, searchLogbooks } from './commands/logbooks.js';
 import { reanchorVessel } from './commands/reanchor.js';
 import { transferVessel } from './commands/transfer.js';
-import { renameVessel } from './commands/rename.js';
+import { rechristenVessel } from './commands/rechristen.js';
 
 const require = createRequire(import.meta.url);
 const pkg = require('../package.json');
@@ -49,7 +49,7 @@ function printUsage(topic) {
 
   console.log(`Fleet CLI\n\nUsage:\n  fleet <command> [options]\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  acquire         Acquire a vessel or include a sub-fleet (.fleet.yml)\n  abandon         Remove a vessel (adrift or scuttle)
   reanchor        Move a vessel's target location within a fleet
-  rename          Rename a vessel in the fleet manifest
+  rechristen     Rename a vessel in the fleet manifest
   transfer        Transfer a vessel to another fleet\n  checkout        Clone all missing vessels to their target paths\n  crew            Manage coding assistant crew (init, muster)\n  muster          Alias for \"crew muster\"\n  logbooks        List logbook berths or search across them\n  status          Show branch and git status per vessel (flags: -a|--all, --show-rebase, --backlog, --crew)\n  update          Rebase clean vessels onto their origin branch\n  push            Push clean branches that are ahead of origin\n  vessel          Run backlog commands within a vessel target\n  version         Print the installed Fleet version\n\nUse \"fleet help <command>\" for detailed examples and flags.`);
 }
 
@@ -97,9 +97,9 @@ Options:
   -h, --help     Show this help message`);
       return true;
     }
-    case 'rename': {
+    case 'rechristen': {
       console.log(`Usage:
-  fleet rename <vessel> <new-name>
+  fleet rechristen <vessel> <new-name>
 
 
 Description:
@@ -610,20 +610,20 @@ async function main() {
       }
       break;
     }
-    case 'rename': {
-      const renamePositional = commandArgs.filter((arg) => !arg.startsWith('-'));
+    case 'rechristen': {
+      const rechristenPositional = commandArgs.filter((arg) => !arg.startsWith('-'));
 
-      if (renamePositional.length < 2) {
-        console.error('Usage: fleet rename <vessel> <new-name>');
+      if (rechristenPositional.length < 2) {
+        console.error('Usage: fleet rechristen <vessel> <new-name>');
         process.exitCode = 1;
         return;
       }
 
-      const vesselName = renamePositional[0];
-      const newName = renamePositional[1];
+      const vesselName = rechristenPositional[0];
+      const newName = rechristenPositional[1];
 
       try {
-        await renameVessel({
+        await rechristenVessel({
           manifestPath: fleet.manifestPath,
           vesselName,
           newName,
