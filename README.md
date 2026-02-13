@@ -92,8 +92,13 @@ By default Fleet looks for `.fleet.yml` in the current directory. If not found, 
 - `fleet vessel <vessel> rechristen <new-name>` — rename a vessel in the fleet manifest without changing its target location.
 - `fleet vessel <vessel> transfer <target-manifest> [new-target]` — transfer a vessel from the current fleet to another fleet manifest. Files are moved automatically.
 - `fleet checkout` — clones all vessels that are not yet present at their configured targets.
-- `fleet status [vessel|sub-fleet|path]` — prints bold, color-coded lines for each vessel that needs attention (missing, dirty, out-of-sync). Optionally supply a vessel name, include name, or manifest path (directory or `.fleet.yml`) to scope the report to that fleet (descendants included). Pass `-a|--all` to show every vessel, `--show-rebase` to highlight branches not rebased onto `origin/main`, and `--backlog`/`--no-backlog` (or `FLEET_STATUS_BACKLOG=true|false`) to control whether backlog task lists are rendered beneath each vessel.
-- `fleet status` without `--deep` groups sub-fleets under the current directory into single lines (clean ones hidden unless `--all`). With `--deep`, sub-fleets expand into tree sections; `--all` still controls whether clean fleets/vessels appear. Regardless of the toggle, Fleet appends the count of backlog tasks (`To Do`, `In Progress`, `Done`) to every vessel line when tasks exist.
+- `fleet status [vessel|sub-fleet|path]` — prints bold, color-coded lines for each vessel that needs attention (missing, dirty, out-of-sync). Optionally supply a vessel name, include name, or manifest path (directory or `.fleet.yml`) to scope the report to that fleet (descendants included).
+  - `-a, --all` — show every vessel, even if clean and in sync.
+  - `-c, --colors` — force color output (default: auto).
+  - `--deep` — expand sub-fleets into grouped vessel listings.
+  - `--show-rebase` — include rebase guidance vs origin/main.
+  - `--crew` — append crew muster state and logbook counts.
+  - `--backlog` / `--no-backlog` — control whether backlog task lists are rendered (or set `FLEET_STATUS_BACKLOG=true|false`).
   - Hint: keep a steady watch with `watch -c -n 5 fleet status --deep -c`.
 - `fleet vessel [vessel] backlog [<args...>]` — runs the upstream `backlog` CLI inside a vessel’s target directory without manually `cd`‑ing. Provide a vessel name explicitly or run the command from a vessel directory to auto-detect it; everything after `backlog` is passed straight through to the `backlog` binary.
 - `fleet update` — fetches and rebases clean vessels onto their remote branch, skipping dirty or missing repositories with warnings.
@@ -110,7 +115,7 @@ Core commands:
 - `fleet crew muster` (alias: `fleet muster`) — distribute crew assets into vessel workspaces by creating relative symlinks.
 - `fleet logbooks` — list configured logbook berths per vessel.
 - `fleet logbooks search <pattern>` — search across configured logbook directories.
-- `fleet vessel flag <url> [--push]` — assign a vessel's remote origin and update the manifest entry.
+- `fleet vessel <vessel> flag <url> [--push]` — assign a vessel's remote origin and update the manifest entry.
 - `fleet status --crew` — show crew distribution state, assistant count, and logbook existence per vessel.
 
 Manifest schema (fleet-level `crew:`):
