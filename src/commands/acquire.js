@@ -37,7 +37,7 @@ async function readOriginRemote(repoPath) {
   return remote;
 }
 
-async function captureExistingRepo({ manifestPath, existingVessels, repoPath, name, description }) {
+async function captureExistingRepo({ manifestPath, existingVessels, repoPath, target, name, description }) {
   const absolutePath = path.resolve(repoPath);
   const isDir = await pathIsDirectory(absolutePath);
   if (!isDir) {
@@ -75,13 +75,20 @@ async function captureExistingRepo({ manifestPath, existingVessels, repoPath, na
     );
   }
 
+  let effectiveTarget;
+  if (target && !path.isAbsolute(target)) {
+    effectiveTarget = path.join(target, candidateName);
+  } else {
+    effectiveTarget = candidateName;
+  }
+
   await appendVesselToManifest({
     manifestPath,
     existingVessels,
     vessel: {
       name: candidateName,
       remote,
-      target: repoRoot,
+      target: effectiveTarget,
       description,
     },
     operationLabel: 'acquire',
@@ -109,6 +116,7 @@ export async function acquireVessel({ manifestPath, existingVessels, target, nam
       manifestPath,
       existingVessels,
       repoPath: resolvedPath,
+      target,
       name,
       description,
     });

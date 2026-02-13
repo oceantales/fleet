@@ -11,6 +11,7 @@ import { loadManifest, pathExists, isPathInside } from '../lib/manifest.js';
  * @param {string} options.manifestPath - Path to the fleet manifest
  * @param {string} options.vesselName - Name of the vessel to reanchor
  * @param {string} options.newTarget - New target path for the vessel
+ * @param {string} [options.newName] - Optional new name for the vessel
  * @returns {Promise<void>}
  * @throws {FleetConfigError} If vessel name is missing, target is missing, or path validation fails
  */
@@ -18,13 +19,14 @@ export async function reanchorVessel({
   manifestPath,
   vesselName,
   newTarget,
+  newName,
 }) {
   if (!vesselName) {
-    throw new FleetConfigError('Vessel name is required: fleet vessel <vessel> reanchor <new-target>');
+    throw new FleetConfigError('Vessel name is required: fleet vessel <vessel> reanchor <new-target> [--name <new-name>]');
   }
 
   if (!newTarget) {
-    throw new FleetConfigError('New target path is required: fleet vessel <vessel> reanchor <new-target>');
+    throw new FleetConfigError('New target path is required: fleet vessel <vessel> reanchor <new-target> [--name <new-name>]');
   }
 
   if (path.isAbsolute(newTarget)) {
@@ -41,14 +43,26 @@ export async function reanchorVessel({
   }
 
   const vessel = parsed.vessels[vesselIndex];
+  const effectiveName = newName || vesselName;
+
+  if (newName && newName !== vesselName) {
+    const existingWithNewName = parsed.vessels.find((v) => v.name === newName);
+    if (existingWithNewName) {
+      throw new FleetConfigError(`Vessel "${newName}" already exists in manifest. Choose a different name.`);
+    }
+  }
+
   const oldTarget = vessel.target;
   const manifestDir = path.dirname(manifestPath);
   const resolvedOldTarget = oldTarget ? path.resolve(manifestDir, oldTarget) : null;
 
-  const effectiveTarget = path.join(newTarget, vesselName);
+  const effectiveTarget = path.join(newTarget, effectiveName);
   const resolvedNewTarget = path.resolve(manifestDir, effectiveTarget);
 
-  if (oldTarget && oldTarget === effectiveTarget) {
+  const isSameLocation = oldTarget && oldTarget === effectiveTarget;
+  const isRenaming = newName && newName !== vesselName;
+
+  if (isSameLocation && !isRenaming) {
     console.warn('[reanchor] Warning: vessel is already at this target location.');
   }
 
@@ -58,7 +72,7 @@ export async function reanchorVessel({
 
   if (!oldTarget) {
     console.warn('[reanchor] Warning: vessel has no target path to move.');
-  } else {
+  } else if (!isSameLocation) {
     const oldExists = await pathExists(resolvedOldTarget);
     const newExists = await pathExists(resolvedNewTarget);
 
@@ -78,12 +92,16 @@ export async function reanchorVessel({
 
   parsed.vessels[vesselIndex] = {
     ...vessel,
+    name: effectiveName,
     target: effectiveTarget,
   };
 
   const serialized = serializeManifest({ includes: parsed.includes, crew: parsed.crew, vessels: parsed.vessels });
   await writeFile(manifestPath, serialized, 'utf8');
 
-  console.log(`[reanchor] Updated target for "${vesselName}" to ${effectiveTarget}`);
+  if (isRenaming) {
+    console.log(`[reanchor] Renamed vessel "${vesselName}" to "${effectiveName}"`);
+  }
+  console.log(`[reanchor] Updated target for "${effectiveName}" to ${effectiveTarget}`);
   console.log(`[reanchor] Updated manifest ${manifestPath}`);
 }

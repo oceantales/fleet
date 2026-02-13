@@ -62,7 +62,8 @@ export async function transferVessel({
   }
 
   const targetDir = path.dirname(targetManifestPath);
-  const finalTarget = newTarget || vessel.target;
+  const effectiveName = vessel.name;
+  const finalTarget = newTarget ? path.join(newTarget, effectiveName) : vessel.target;
   const resolvedNewTarget = finalTarget ? path.resolve(targetDir, finalTarget) : null;
   const sourceDir = path.dirname(sourceManifestPath);
   const resolvedOldTarget = vessel.target ? path.resolve(sourceDir, vessel.target) : null;

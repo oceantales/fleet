@@ -370,8 +370,7 @@ export async function addVesselEntry({
     throw new FleetConfigError('Unable to derive repository name from remote. Please specify a name explicitly.');
   }
 
-  const manifestDir = path.dirname(manifestPath);
-  const defaultTarget = path.join(manifestDir, candidateName);
+  const defaultTarget = candidateName;
 
   await appendVesselToManifest({
     manifestPath,
