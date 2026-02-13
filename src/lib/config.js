@@ -129,7 +129,17 @@ export class FleetConfigLoader {
     this.includeGraph.set(resolved, childManifests);
 
     const vessels = this.extractVessels(parsed, resolved);
+    const manifestVesselNames = new Set();
     for (const vessel of vessels) {
+      const vesselName = typeof vessel === 'object' && vessel !== null ? vessel.name : null;
+      if (vesselName && manifestVesselNames.has(vesselName)) {
+        throw new FleetConfigError(
+          `Duplicate vessel name "${vesselName}" found in ${resolved}.`,
+        );
+      }
+      if (vesselName) {
+        manifestVesselNames.add(vesselName);
+      }
       await this.addVessel(vessel, resolved, manifestCrew);
     }
   }
@@ -170,17 +180,16 @@ export class FleetConfigLoader {
       );
     }
 
-    if (this.vesselMap.has(name)) {
-      const existing = this.vesselMap.get(name);
-      throw new FleetConfigError(
-        `Duplicate vessel name "${name}" found in ${sourcePath} (already defined in ${existing.source}).`,
-      );
-    }
-
     const vesselCrew = await this.parseVesselCrew(vessel?.crew, sourcePath, name, fleetCrew);
     const resolvedTarget = this.resolveTargetPath(target, path.dirname(sourcePath));
 
     const effectiveFleetCrew = fleetCrew ?? this.rootCrew;
+
+    if (this.vesselMap.has(name)) {
+      throw new FleetConfigError(
+        `Duplicate vessel name "${name}" found across included manifests.`,
+      );
+    }
 
     this.vesselMap.set(name, {
       name,
