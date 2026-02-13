@@ -4,18 +4,18 @@
 **Base:** `origin/main`
 **Date:** 2026-02-13
 **Reviewer:** Claude Code
-**Commits:** 6 (`91dd10e` through `486782d`)
+**Commits:** 7
 
 ---
 
 ## Summary
 
-This branch adds three new CLI commands to Fleet for restructuring vessels within and across fleet manifests:
-- `reanchor` - Move a vessel's target location within the current fleet
-- `rechristen` - Rename a vessel in the manifest
+This branch adds three CLI commands to Fleet for restructuring vessels within and across fleet manifests:
+- `reanchor` - Move a vessel's target location within the current fleet (now with `--name` flag for renaming)
 - `transfer` - Transfer a vessel from one fleet manifest to another
+- (rechristen was removed in final commit - merged into reanchor with --name)
 
-The implementation includes security hardening (path traversal validation), shared utilities in `src/lib/manifest.js`, and comprehensive test coverage.
+The implementation includes security hardening (path traversal validation), shared utilities, and comprehensive test coverage.
 
 ### Commits
 
@@ -25,166 +25,122 @@ The implementation includes security hardening (path traversal validation), shar
 4. `4e065c1` – refactor: rename 'rename' command to 'rechristen'
 5. `b04273e` – refactor: move reanchor/rechristen/transfer under vessel namespace
 6. `486782d` – refactor: remove --move flag, auto-detect file moves
+7. `55f6a39` – refactor: remove rechristen, add --name to reanchor, update acquire/transfer for consistent paths
 
 ### Files Changed
 
 | File | Change Type | Description |
 |------|-------------|-------------|
 | `README.md` | Feature | Document new reanchor and transfer commands |
-| `src/cli.js` | Feature | Add CLI routes for reanchor, rechristen, transfer subcommands |
-| `src/commands/reanchor.js` | Feature | New command to move vessel target within fleet |
-| `src/commands/rechristen.js` | Feature | New command to rename vessel in manifest |
-| `src/commands/transfer.js` | Feature | New command to transfer vessel between manifests |
+| `src/cli.js` | Feature | Add CLI routes for reanchor, transfer subcommands |
+| `src/commands/reanchor.js` | Feature | Move vessel target, now with optional --name rename |
+| `src/commands/rechristen.js` | Removed | Deleted - functionality merged into reanchor |
+| `src/commands/transfer.js` | Feature | Transfer vessel between manifests |
+| `src/commands/acquire.js` | Feature | Use target with vessel name appended |
+| `src/commands/add.js` | Feature | Default target is now just candidateName |
 | `src/lib/manifest.js` | Feature | Shared utilities for manifest loading |
 | `test/reanchor.test.js` | Feature | Tests for reanchor command |
 | `test/transfer.test.js` | Feature | Tests for transfer command |
 
 ---
 
-## What the Code Does
+## What the Code Does (Latest Changes)
 
-### `reanchor` Command
+### Removed: rechristen command
 
-The `reanchor` command moves a vessel's target location within the current fleet manifest:
-1. Validates required parameters (vessel name, new target)
-2. Rejects absolute paths for security
-3. Parses the manifest and locates the vessel
-4. Validates target path stays within fleet directory (path traversal prevention)
-5. Handles file movement:
-   - If old target exists but new doesn't: moves files
-   - If both exist: throws error (manual resolution required)
-   - If neither exists: creates new directory
-6. Updates manifest with new target path
-7. Writes updated manifest to disk
+The `rechristen` command was removed in commit `55f6a39`. Its functionality was merged into `reanchor` with a `--name` flag.
 
-### `rechristen` Command
+### Updated: reanchor command with --name
 
-The `rechristen` command renames a vessel in the manifest:
-1. Validates required parameters
-2. Parses manifest and locates vessel
-3. Checks new name doesn't already exist
-4. Updates vessel name in place
-5. Writes updated manifest
+The `reanchor` command now accepts an optional `--name` flag:
+```
+fleet vessel <vessel> reanchor <new-target> [--name <new-name>]
+```
 
-### `transfer` Command
+When `--name` is provided:
+1. Validates the new name doesn't already exist in the manifest (`reanchor.js:47-50`)
+2. Updates both the vessel name and target path
+3. Outputs messages for both rename and reanchor operations
 
-The `transfer` command moves a vessel between fleet manifests:
-1. Validates required parameters
-2. Loads source manifest and removes vessel
-3. Loads or creates target manifest
-4. Validates target path stays within target directory
-5. Handles file movement similar to reanchor
-6. Adds vessel to target manifest
-7. Writes both manifests
+### Updated: acquire behavior
 
-### CLI Integration
+When acquiring an existing repository with a relative target path, the vessel name is now appended to the target:
+```javascript
+// acquire.js:78-83
+if (target && !path.isAbsolute(target)) {
+  effectiveTarget = path.join(target, candidateName);
+} else {
+  effectiveTarget = candidateName;
+}
+```
 
-Commands are integrated as subcommands under `fleet vessel`:
-- `fleet vessel <name> reanchor <new-target>`
-- `fleet vessel <name> rechristen <new-name>`
-- `fleet vessel <name> transfer <target-manifest> [new-target]`
+### Updated: add default target
+
+The default target for new vessels changed from `<manifestDir>/<name>` to just `<name>` (relative to manifest directory).
+
+### Updated: transfer behavior
+
+Transfer now consistently appends the vessel name to the target path:
+```javascript
+// transfer.js:64-65
+const effectiveName = vessel.name;
+const finalTarget = newTarget ? path.join(newTarget, effectiveName) : vessel.target;
+```
 
 ---
 
 ## Strengths
 
-### 1. Security: Path Traversal Prevention
+### 1. Consolidated Command Structure
 
-Both `reanchor.js:12-16` and `transfer.js:11-15` implement `isPathInside()` validation to prevent path traversal attacks:
+Having both rename and move in one command (`reanchor --name`) reduces CLI surface area and improves UX. Users can do both operations in one command.
 
-```javascript
-function isPathInside(childPath, parentPath) {
-  const resolvedChild = path.resolve(childPath);
-  const resolvedParent = path.resolve(parentPath);
-  return resolvedChild.startsWith(resolvedParent + path.sep) || resolvedChild === resolvedParent;
-}
-```
+### 2. Consistent Path Handling
 
-This ensures the resolved target path stays within the fleet directory, preventing escape attempts.
+The changes ensure consistent behavior across `acquire`, `add`, `reanchor`, and `transfer` - all now append vessel name to target paths when appropriate.
 
-### 2. Absolute Path Rejection
+### 3. Path Traversal Prevention Maintained
 
-`reanchor.js:41-42` rejects absolute paths:
+The security validation from earlier commits remains in place.
 
-```javascript
-if (path.isAbsolute(newTarget)) {
-  throw new FleetConfigError('Target path must be relative, not absolute.');
-}
-```
+### 4. Clear Error Messages
 
-### 3. Defensive File Handling
-
-Both commands handle edge cases for file movement:
-- Source not found, target doesn't exist → create target directory
-- Source not found, target exists → continue (manually moved)
-- Both exist → error (requires manual resolution)
-- Source exists, target doesn't → move files
-
-### 4. Shared Utilities Extracted
-
-`src/lib/manifest.js` provides reusable `loadManifest()` and `manifestExists()` functions, reducing duplication.
-
-### 5. Good Test Coverage
-
-Both new commands have dedicated test files with comprehensive coverage:
-- Happy paths
-- Error cases (missing vessel, missing parameters, duplicate names)
-- Edge cases (null targets, path validation)
+Error messages updated to show new usage: `fleet vessel [vessel] reanchor <new-target> [--name <new-name>]`
 
 ---
 
 ## Weaknesses & Concerns
 
-### 1. **No confirmation for destructive file operations** `[ITERATE]`
+### 1. **Test coverage gap for --name flag** `[ITERATE]`
 
-**Location:** `src/commands/reanchor.js`, `src/commands/transfer.js`
+**Location:** `test/reanchor.test.js`
 
-The refactor removed the `--move` flag and auto-detects file moves, but there's no user confirmation before moving files. If a user mistypes the target path, files could be moved unexpectedly.
+The tests were written for the previous implementation. There's no explicit test for the new `--name` flag functionality that combines reanchor and rename.
 
-**Recommendation:** Add a confirmation prompt before file operations, or require explicit flag.
+**Recommendation:** Add tests for:
+- `reanchor` with `--name` flag
+- Error case: rename to existing vessel name
+- Edge case: `--name` with same name (should work, just moves)
 
-### 2. **Potential race condition with target manifest creation** `[ITERATE]`
+### 2. **Default target behavior change** `[ITERATE]`
 
-**Location:** `src/commands/transfer.js:55-61`
+**Location:** `src/commands/add.js:373`
 
-When transferring to a non-existent manifest, the code creates it. If two transfer operations run simultaneously to the same non-existent manifest path, there's potential for race conditions.
+The default target changed from `<manifestDir>/<name>` to just `<name>`. This is a behavioral change that could affect existing workflows.
 
-**Recommendation:** Consider using a file lock or atomic write operation.
+**Recommendation:** Verify this change is intentional. If a user adds a vessel without specifying target, it will now be relative to the manifest directory, not a subdirectory.
 
-### 3. **No dry-run mode** `[AUDIT]`
+### 3. **acquire with existing repo target logic** `[ITERATE]`
 
-**Location:** Both command files
+**Location:** `src/commands/acquire.js:78-83`
 
-Users cannot preview what would happen before executing. A `--dry-run` flag would help users verify their command is correct.
-
-**Recommendation:** Add `--dry-run` flag that shows what would happen without making changes.
-
----
-
-## Potential Improvements
-
-### 1. Add verbose logging
-
-A `--verbose` flag could show more detailed information about what's happening, useful for debugging.
-
-### 2. Consider atomic manifest updates
-
-For transfer, if source manifest write succeeds but target fails, the vessel is lost. Consider using a backup or transaction pattern.
-
-### 3. Add OpenSpec documentation
-
-No proposal/spec exists for this feature. Consider documenting the motivation and design.
+The logic for determining effectiveTarget when acquiring an existing repo has changed. When target is provided and relative, it appends the candidateName. This seems correct but could use additional test coverage.
 
 ---
 
 ## Questions
 
-- Is the auto-detect file movement behavior (without explicit flag) the intended final design?
-- Should there be a confirmation prompt before moving files?
-- Is the race condition for target manifest creation a concern that needs addressing?
-
----
-
-## Verdict
-
-Ready to merge. The implementation is well-structured with good security practices (path traversal prevention, absolute path rejection), comprehensive tests, and follows existing codebase patterns. The concerns identified are minor edge cases that don't block merging.
+- Is the behavioral change in `add.js` default target (from `manifestDir/name` to just `name`) intentional and tested?
+- Should there be a confirmation prompt before moving/renaming files?
+- Is the race condition for target manifest creation in transfer.js a concern?
+- Should `--name` work when the new name is the same as the old name (no-op rename)?

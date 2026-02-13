@@ -14,6 +14,7 @@ All notable changes to this project will be documented in this file.
 
 ### Removed
 - Deprecated `fleet freight:*` commands and their supporting FREIGHT.md tooling in favor of invoking the upstream backlog CLI directly.
+- `fleet vessel <vessel> rechristen <new-name>` has been removed. Use `fleet vessel <vessel> reanchor . --name <new-name>` instead.
 
 ## [1.0.0] - 2025-11-13
 ### Added

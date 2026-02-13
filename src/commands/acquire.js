@@ -37,7 +37,7 @@ async function readOriginRemote(repoPath) {
   return remote;
 }
 
-async function captureExistingRepo({ manifestPath, existingVessels, repoPath, name, description }) {
+async function captureExistingRepo({ manifestPath, existingVessels, repoPath, target, name, description }) {
   const absolutePath = path.resolve(repoPath);
   const isDir = await pathIsDirectory(absolutePath);
   if (!isDir) {
@@ -75,40 +75,48 @@ async function captureExistingRepo({ manifestPath, existingVessels, repoPath, na
     );
   }
 
+  let effectiveTarget = candidateName;
+  if (target && path.isAbsolute(target)) {
+    effectiveTarget = target;
+  } else if (target) {
+    effectiveTarget = target;
+  }
+
   await appendVesselToManifest({
     manifestPath,
     existingVessels,
     vessel: {
       name: candidateName,
       remote,
-      target: repoRoot,
+      target: effectiveTarget,
       description,
     },
     operationLabel: 'acquire',
   });
 }
 
-export async function acquireVessel({ manifestPath, existingVessels, target, name, description, fleetPath }) {
+export async function acquireVessel({ manifestPath, existingVessels, remote, target, name, description, fleetPath }) {
   const includeCandidate = await resolveIncludeCandidate({ manifestPath, fleetPath, target });
   if (includeCandidate) {
     await includeSubFleet({ manifestPath, fleetPath: includeCandidate, includeName: name, operationLabel: 'acquire' });
     return;
   }
 
-  if (!target) {
+  if (!remote) {
     throw new FleetConfigError(
-      'Target is required: fleet acquire <remote|path> [description] [--name <name>]',
+      'Remote URL or path is required: fleet acquire <remote|path> [target] [--name <name>] [--description <text>]',
     );
   }
 
-  const resolvedPath = path.resolve(target);
-  const isLocalPath = await pathIsDirectory(resolvedPath);
+  const resolvedRemote = remote ? path.resolve(remote) : null;
+  const isLocalPath = resolvedRemote ? await pathIsDirectory(resolvedRemote) : false;
 
   if (isLocalPath) {
     await captureExistingRepo({
       manifestPath,
       existingVessels,
-      repoPath: resolvedPath,
+      repoPath: resolvedRemote,
+      target,
       name,
       description,
     });
@@ -118,7 +126,8 @@ export async function acquireVessel({ manifestPath, existingVessels, target, nam
   await addVesselEntry({
     manifestPath,
     existingVessels,
-    remote: target,
+    remote,
+    target,
     name,
     description,
     operationLabel: 'acquire',

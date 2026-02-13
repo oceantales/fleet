@@ -11,14 +11,14 @@
 
 ## Summary
 
-**Total findings:** 2
-- Critical: 0
-- Important: 1 (unverified assumption)
-- Minor: 1 (documentation suggestions)
+**Total findings:** 3
+- Critical: 1 (no ticket reference - scope unclear)
+- Important: 2 (undocumented assumptions)
 
 **Key concerns:**
-1. Unverified assumption about null target handling when moveFiles is true
-2. No ticket found - cannot verify ticket alignment
+1. No ticket reference found - cannot verify ticket alignment
+2. Undocumented assumption about target path resolution in acquire.js
+3. Implicit behavioral change in add.js default target
 
 ---
 
@@ -31,89 +31,133 @@
 - Pattern: `[A-Z]+-\d+`
 - Result: No match
 
-**Note:** This appears to be a feature implementation (new CLI commands) that should have a ticket for proper tracking and requirements verification.
+**Note:** This appears to be a refactoring that should have a ticket for proper tracking and requirements verification.
 
 ---
 
 ## Assumption Verification Findings
 
-### Finding 1: Unverified assumption about null target with --move flag
+### Finding 1: Undocumented target path assumption in acquire.js
 
 **Principle:** Verify Assumptions
 
-**Location:** `src/commands/reanchor.js:46-58`
+**Location:** `src/commands/acquire.js:75-82`
 
-**Assumption:** When `moveFiles` is true but the vessel has no target (null), the code silently proceeds without moving any files and updates only the manifest.
+**Assumption:** When acquiring an existing repo with a relative target, the target should be joined with the derived vessel name.
 
 **Code:**
 ```javascript
-const oldTarget = vessel.target;
-const resolvedOldTarget = oldTarget ? path.resolve(manifestDir, oldTarget) : null;
-
-if (moveFiles && resolvedOldTarget && resolvedOldTarget !== resolvedNewTarget) {
-  // Only moves if resolvedOldTarget is truthy (not null)
-  // If vessel.target is null, this block is skipped silently
+let effectiveTarget;
+if (target && !path.isAbsolute(target)) {
+  effectiveTarget = path.join(target, candidateName);
+} else {
+  effectiveTarget = candidateName;
 }
 ```
 
 **Verification status:**
 - ✗ Not mentioned in ticket (no ticket exists)
 - ✗ Not documented in code comments
-- ✗ No warning when --move is used with null target
 - ✗ No reference to business rules
+- ✗ Not discussed in comments
 
 **Impact:**
-- **Risk:** User may expect files to be moved but nothing happens silently
-- **Scope:** Users using reanchor with vessels that have no explicit target
-
-**Evidence:** When `vessel.target` is `null`, `resolvedOldTarget` becomes `null`, so the `if` condition fails and the file move is silently skipped.
+- **Risk:** Changes behavior from previous version where target was `repoRoot`. Users may expect different behavior.
+- **Scope:** Users acquiring existing repos with custom targets
 
 **Discussion Points:**
-1. Is this the intended behavior for vessels without targets?
-2. Should users be warned when --move has no effect?
-3. Should this be configurable?
+1. Was this behavior change discussed with users?
+2. Is this consistent with other commands (reanchor, transfer)?
+3. Should there be a migration path for existing vessels?
 
 **Suggested Resolution:**
 ```javascript
-// Option 1: Add warning for clarity
-if (moveFiles && !resolvedOldTarget) {
-  console.warn(`[reanchor] Vessel "${vesselName}" has no target, skipping file move.`);
-} else if (moveFiles && resolvedOldTarget && resolvedOldTarget !== resolvedNewTarget) {
-  // existing move logic
-}
-
-// Option 2: Throw error to prevent confusion
-if (moveFiles && !resolvedOldTarget) {
-  throw new FleetConfigError(`Cannot use --move: Vessel "${vesselName}" has no target.`);
+// Assumption: Relative target paths are joined with vessel name
+// for consistency with reanchor and transfer commands
+let effectiveTarget;
+if (target && !path.isAbsolute(target)) {
+  effectiveTarget = path.join(target, candidateName);
+} else {
+  effectiveTarget = candidateName;
 }
 ```
-
-**Learning:** When feature flags (like --move) have no effect, users should be notified rather than silently continuing.
 
 **Category:** Important
 
 ---
 
-### Finding 2: Same null target assumption in transfer command
+### Finding 2: Implicit behavioral change in add.js
 
 **Principle:** Verify Assumptions
 
-**Location:** `src/commands/transfer.js:65-75`
+**Location:** `src/commands/add.js:373`
 
-**Assumption:** Same as above - when vessel has null target and --move is used, silent skip occurs.
+**Assumption:** Default target should be just the candidate name (relative), not an explicit path relative to manifest directory.
 
 **Code:**
 ```javascript
-const resolvedOldTarget = vessel.target ? path.resolve(sourceDir, vessel.target) : null;
+// Old behavior:
+const defaultTarget = path.join(manifestDir, candidateName);
 
-if (moveFiles && resolvedOldTarget && resolvedNewTarget && resolvedOldTarget !== resolvedNewTarget) {
-  // Silently skipped when resolvedOldTarget is null
-}
+// New behavior:
+const defaultTarget = candidateName;
 ```
 
-**Suggested Resolution:** Same as Finding 1 - add warning or error when --move has no effect.
+**Verification status:**
+- ✗ Not mentioned in ticket
+- ✗ Not documented in code comments
+- ✗ No reference to business rules
+
+**Impact:**
+- **Risk:** Changes how relative paths are resolved. Previously stored as resolved absolute path, now stored as relative path.
+- **Scope:** All new vessels added without explicit target
+
+**Discussion Points:**
+1. Why is relative path preferred now?
+2. Does this affect existing vessels?
+3. Are there edge cases where this breaks?
+
+**Suggested Resolution:**
+```javascript
+// Use relative path for portability
+// The manifest directory is the base for resolution
+const defaultTarget = candidateName;
+```
 
 **Category:** Important
+
+---
+
+## Ticket Alignment Findings
+
+### Finding 3: No ticket reference
+
+**Principle:** Ticket-Code Alignment
+
+**Location:** Branch-wide
+
+**Ticket requirement:** N/A - no ticket found
+
+**Actual implementation:** Multiple changes:
+1. Rechristen merged into reanchor with --name flag
+2. acquire.js target path changes
+3. add.js default target changes
+4. transfer.js target path changes
+
+**Questions:**
+1. Is this work tracked in a ticket?
+2. Should the branch name include a ticket ID?
+3. Are requirements documented elsewhere?
+
+**Impact:**
+- Cannot verify ticket-code alignment
+- No acceptance criteria to validate
+- Makes PR harder to review
+
+**Suggested Resolution:**
+Either create a ticket documenting requirements or document them in PR description.
+
+**Category:** Critical
 
 ---
 
@@ -121,33 +165,30 @@ if (moveFiles && resolvedOldTarget && resolvedNewTarget && resolvedOldTarget !==
 
 ### Well-Handled Error Cases
 
-**Location:** `src/commands/reanchor.js:50-58`, `src/commands/transfer.js:73-85`
+**Location:** `src/commands/reanchor.js:43-49`
 
 **Code:**
 ```javascript
-} catch (error) {
-  if (error.code === 'ENOENT') {
-    console.warn(`[reanchor] Source target ${resolvedOldTarget} not found, skipping file move.`);
-  } else if (error.code === 'ENOTEMPTY' || error.code === 'EEXIST') {
-    throw new FleetConfigError(`Target directory ${resolvedNewTarget} already exists...`);
-  } else {
-    throw new FleetConfigError(`Failed to move files: ${error.message}`);
+const effectiveName = newName || vesselName;
+
+if (newName && newName !== vesselName) {
+  const existingWithNewName = parsed.vessels.find((v) => v.name === newName);
+  if (existingWithNewName) {
+    throw new FleetConfigError(`Vessel "${newName}" already exists in manifest. Choose a different name.`);
   }
 }
 ```
 
 **Why this is good:**
-- Multiple error cases are handled explicitly
-- User gets clear error messages
-- Distinguishes between different failure modes
+- Explicit validation for duplicate names
+- Clear error message
+- Handles edge case gracefully
 
 ---
 
-### Good Validation
+### Good Input Validation
 
-**Location:** `src/commands/reanchor.js:23-38`, `src/commands/transfer.js:26-45`
-
-**Observation:** Both commands validate required parameters (vesselName, target paths) and provide helpful error messages when vessels are not found.
+**Observation:** Both reanchor and transfer validate required parameters and provide helpful error messages.
 
 **Evidence:**
 - ✓ Input validation with clear error messages
@@ -160,7 +201,7 @@ if (moveFiles && resolvedOldTarget && resolvedNewTarget && resolvedOldTarget !==
 
 | Principle | Status | Notes |
 |-----------|--------|-------|
-| Verify Assumptions | ⚠ | Null target + --move silent skip needs addressing |
+| Verify Assumptions | ⚠ | Two undocumented assumptions found |
 | Ticket-Code Alignment | ✗ | No ticket found - cannot verify |
 
 **Legend:**
@@ -173,28 +214,29 @@ if (moveFiles && resolvedOldTarget && resolvedNewTarget && resolvedOldTarget !==
 ## Recommendations
 
 ### Critical (Must Address)
-None
+1. Create or reference a ticket documenting requirements for this refactor
 
 ### Important (Should Address)
-1. Add warning/error when --move flag has no effect due to null target
-2. Create ticket to document this feature for future reference
+1. Document assumptions in acquire.js about target path resolution
+2. Document assumptions in add.js about default target path behavior
 
 ### Minor (Nice to Have)
-1. Document expected behavior when vessel has no target
-2. Consider adding integration tests for edge cases
+1. Consider CHANGELOG entry for removed rechristen command
+2. Document breaking changes if any
 
 ### Follow-up Actions
-- [ ] Add warning when --move is used with null target vessel
-- [ ] Document this feature in a ticket (if applicable)
-- [ ] Consider adding test coverage for null target edge case
+- [ ] Create ticket documenting requirements
+- [ ] Add inline comments documenting target path assumptions
+- [ ] Consider CHANGELOG entry
 
-**Overall assessment:** Code is generally well-implemented with good error handling. Main issue is unverified assumption about null target behavior with --move flag. Cannot verify ticket alignment as no ticket was found.
+**Overall assessment:** Cannot fully verify principles without ticket reference. Code shows good error handling and validation, but assumptions are not documented. Changes appear consistent with consolidating rechristen into reanchor for cleaner CLI.
 
 ---
 
 ## Notes
 
-- No Jira ticket found for this branch. Feature adds two new CLI commands: `reanchor` and `transfer`
-- Both commands handle the common case of moving vessels well
-- The silent skip when --move has no effect could confuse users
-- Error handling is comprehensive and user-friendly
+This branch refactors the Fleet CLI to:
+1. Merge `rechristen` into `reanchor` with `--name` flag
+2. Update target path resolution in acquire/add/transfer for consistency
+
+Without a ticket reference, I cannot verify requirements alignment or if this was discussed with stakeholders.

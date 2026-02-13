@@ -134,3 +134,53 @@ test('reanchor with --move warns when vessel has no target', async () => {
   const rawManifest = await readFile(manifestPath, 'utf8');
   assert.match(rawManifest, /target: new-path\/app/);
 });
+
+test('reanchor with --name renames vessel', async () => {
+  const tempDir = await createTempDir();
+  const manifestPath = path.join(tempDir, '.fleet.yml');
+  await writeFile(manifestPath, `vessels:
+  - name: app
+    remote: git@example.com:app.git
+    target: old-path
+`);
+
+  await reanchorVessel({ manifestPath, vesselName: 'app', newTarget: 'new-path', newName: 'renamed-app' });
+
+  const rawManifest = await readFile(manifestPath, 'utf8');
+  assert.match(rawManifest, /name: renamed-app/);
+  assert.match(rawManifest, /target: new-path\/renamed-app/);
+});
+
+test('reanchor throws when renaming to existing vessel name', async () => {
+  const tempDir = await createTempDir();
+  const manifestPath = path.join(tempDir, '.fleet.yml');
+  await writeFile(manifestPath, `vessels:
+  - name: app
+    remote: git@example.com:app.git
+    target: app-path
+  - name: other
+    remote: git@example.com:other.git
+    target: other-path
+`);
+
+  await assert.rejects(
+    () => reanchorVessel({ manifestPath, vesselName: 'app', newTarget: 'new-path', newName: 'other' }),
+    /already exists/i
+  );
+});
+
+test('reanchor with --name same as current name is a no-op', async () => {
+  const tempDir = await createTempDir();
+  const manifestPath = path.join(tempDir, '.fleet.yml');
+  await writeFile(manifestPath, `vessels:
+  - name: app
+    remote: git@example.com:app.git
+    target: old-path
+`);
+
+  await reanchorVessel({ manifestPath, vesselName: 'app', newTarget: 'new-path', newName: 'app' });
+
+  const rawManifest = await readFile(manifestPath, 'utf8');
+  assert.match(rawManifest, /name: app/);
+  assert.match(rawManifest, /target: new-path\/app/);
+});

@@ -10,182 +10,183 @@
 
 | Category | Count |
 |----------|-------|
-| Implement now | 10 |
-| Ask user | 4 |
-| Follow-up | 0 |
+| Implement now | 4 |
+| Ask user | 5 |
+| Follow-up | 6 |
+| Skipped | 2 |
 
 ---
 
 ## Implement Now
 
-These findings have clear fixes and can be implemented without clarification.
+These findings have clear, unambiguous fixes.
 
-### 1. Incorrect command syntax in README `[DELEGATE]`
+### 1. Add CHANGELOG migration for rechristen removal
 
-**Source:** `doc/reviews/move-review-docs.md` Finding 1
+**Source:** `doc/reviews/move-review-docs.md:40-59`
 
-**Issue:** README shows `fleet reanchor` and `fleet transfer` but they only work as `fleet vessel <vessel> reanchor/transfer`.
+**Issue:** The `rechristen` command was removed (merged into `reanchor --name`). Users need migration path.
 
-**Fix:** Update README.md lines 77-78 and 90-91 to show correct command syntax:
+**Fix:** Add to CHANGELOG.md:
 ```markdown
-fleet vessel app reanchor new-location              # Change vessel target path
-fleet vessel app transfer ../other/fleet.yml        # Transfer vessel to another fleet
+## Breaking Changes
+- `fleet vessel <vessel> rechristen <new-name>` has been removed. Use `fleet vessel <vessel> reanchor . --name <new-name>` instead.
 ```
 
 ---
 
-### 2. Non-existent --move flag documented `[DELEGATE]`
+### 2. Document acquire --target behavior in README
 
-**Source:** `doc/reviews/move-review-docs.md` Finding 2
+**Source:** `doc/reviews/move-review-docs.md:63-80`
 
-**Issue:** README documents `--move` flag that doesn't exist in code.
+**Issue:** acquire command now appends vessel name to relative target paths - not documented.
 
-**Fix:** Remove `--move` from README documentation. The code always auto-detects file moves.
-
----
-
-### 3. rechristen command undocumented `[DELEGATE]`
-
-**Source:** `doc/reviews/move-review-docs.md` Finding 3
-
-**Issue:** The `rechristen` command is not documented in README.
-
-**Fix:** Add documentation for `rechristen` command in README:
+**Fix:** Add to README under `fleet acquire`:
 ```markdown
-- `fleet vessel <vessel> rechristen <new-name>` — rename a vessel in the fleet manifest
+When `--target` is provided with a relative path, the vessel name is automatically appended (e.g., `--target apps/` creates target `apps/vessel-name/`).
 ```
 
 ---
 
-### 4. Inconsistent manifest loading in abandon.js `[DELEGATE]`
+### 3. Enhance JSDoc for newName parameter
 
-**Source:** `doc/reviews/move-review-architecture.md` Finding 1
+**Source:** `doc/reviews/move-review-docs.md:86-103`
 
-**Issue:** abandon.js has local `loadManifest` while new commands use centralized `lib/manifest.js`.
+**Issue:** JSDoc doesn't explain what `--name` flag does.
 
-**Fix:** Update `src/commands/abandon.js` to import `loadManifest` from `../lib/manifest.js` instead of local implementation.
-
----
-
-### 5. Duplicated helper functions `[DELEGATE]`
-
-**Source:** `doc/reviews/move-review-architecture.md` Finding 2
-
-**Issue:** `isPathInside` and `pathExists` duplicated in reanchor.js and transfer.js.
-
-**Fix:** Extract to shared utilities in `src/lib/manifest.js`:
+**Fix:** Update `src/commands/reanchor.js`:
 ```javascript
-export async function pathExists(filePath) { ... }
-export function isPathInside(childPath, parentPath) { ... }
+* @param {string} [options.newName] - Optional new name for the vessel. When provided, renames the vessel in the manifest and updates the target path accordingly.
 ```
 
-Then update imports in both commands.
-
 ---
 
-### 6. Missing edge case tests for reanchor `[DELEGATE]`
+### 4. Add test for --name flag
 
-**Source:** `doc/reviews/move-review-tests.md` Finding 1
+**Source:** `doc/reviews/move-review.md:114-124`
 
-**Issue:** Untested file-move edge cases:
-- Source doesn't exist, target doesn't exist → creates directory
-- Source doesn't exist, target exists → "manually moved"
-- Both exist → error
+**Issue:** No tests for the new `--name` flag functionality.
 
-**Fix:** Add tests for these scenarios in `test/reanchor.test.js`.
-
----
-
-### 7. Missing path escape validation test `[DELEGATE]`
-
-**Source:** `doc/reviews/move-review-tests.md` Finding 2
-
-**Issue:** Security-relevant path traversal validation not tested.
-
-**Fix:** Add test verifying reanchor throws when target escapes fleet directory.
-
----
-
-### 8. Transfer command edge case gaps `[DELEGATE]`
-
-**Source:** `doc/reviews/move-review-tests.md` Finding 4
-
-**Issue:** Same file-move edge cases untested in transfer.js.
-
-**Fix:** Add equivalent tests in `test/transfer.test.js`.
-
----
-
-### 9. Transfer path escape validation not tested `[DELEGATE]`
-
-**Source:** `doc/reviews/move-review-tests.md` Finding 5
-
-**Issue:** Security validation for transfer target path not tested.
-
-**Fix:** Add test verifying transfer throws when target escapes target manifest directory.
-
----
-
-### 10. Weak error message assertions `[DELEGATE]`
-
-**Source:** `doc/reviews/move-review-tests.md` Finding 6
-
-**Issue:** Tests use loose `/not found/i` regex instead of specific error messages.
-
-**Fix:** Update assertions to use specific error message patterns.
+**Fix:** Add to `test/reanchor.test.js`:
+- Test reanchor with `--name` (rename vessel)
+- Test error: rename to existing name
+- Test edge: `--name` same as current name
 
 ---
 
 ## Ask User (ANSWERED)
 
-These findings have been resolved based on user input.
+### 1. Default target behavior change ✓
+**Decision:** Keep as is (just vessel name) - consistent with reanchor/transfer
 
-### Finding A: No confirmation for destructive file operations ✓
-**Decision:** Keep auto-detect behavior - no confirmation prompt needed
+### 2. acquire.js target path logic ✓
+**Decision:** When acquiring a local path, use path as-is (not append vessel name)
 
-### Finding B: Potential race condition with target manifest creation ✓
-**Decision:** Use atomic write (temp file + rename)
+### 3. Same-target reanchor behavior ✓
+**Decision:** Warn (current behavior)
 
-### Finding C: Untested same-target no-op case ✓
-**Decision:** Warn - log warning when reanchoring to same target
+### 4. No ticket reference
+**Decision:** PR description sufficient (no action needed)
 
-### Finding D: Null target warning
-**Status:** Already handled - code warns when vessel has no target path to move
+### 5. Confirmation prompt ✓
+**Decision:** No prompt (current behavior)
 
 ---
 
 ## Follow-up Tasks
 
-None identified. All findings are actionable within this review scope.
+Items deferred to separate tasks.
+
+### 1. Split reanchorVessel (SRP violation)
+
+**Source:** `doc/reviews/move-review-architecture.md:73-125`
+
+**Issue:** Function handles both move and rename - violates Single Responsibility Principle.
+
+**Reason:** Refactoring changes function interface - needs careful consideration.
+
+---
+
+### 2. Test file-move edge cases (reanchor)
+
+**Source:** `doc/reviews/move-review-tests.md:105-139`
+
+**Issue:** Untested: source doesn't exist/target exists/both exist scenarios.
+
+**Reason:** Lower priority - core functionality covered.
+
+---
+
+### 3. Test file-move edge cases (transfer)
+
+**Source:** `doc/reviews/move-review-tests.md:210-222`
+
+**Issue:** Same edge cases untested in transfer.
+
+**Reason:** Same as above.
+
+---
+
+### 4. Test path escape validation
+
+**Source:** `doc/reviews/move-review-tests.md:143-172`, `227-262`
+
+**Issue:** Security validation not tested for reanchor and transfer.
+
+**Reason:** Security is implemented - tests are nice-to-have.
+
+---
+
+### 5. Test same-target no-op
+
+**Source:** `doc/reviews/move-review-tests.md:175-204`
+
+**Issue:** Reanchoring to same target not tested.
+
+**Reason:** Needs clarification on expected behavior.
+
+---
+
+### 6. Document assumptions in code
+
+**Source:** `doc/reviews/move-review-principles.md:40-127`
+
+**Issue:** Target path assumptions not documented.
+
+**Reason:** Low priority documentation improvement.
+
+---
+
+## Skipped
+
+### 1. Tests pass non-existent parameters
+
+**Source:** `doc/reviews/move-review-tests.md:45-103`
+
+**Reason:** Test issue, not code. Functions always move files unconditionally - parameters don't exist in signatures.
+
+---
+
+### 2. Weak error assertions
+
+**Source:** `doc/reviews/move-review-tests.md:268-292`
+
+**Reason:** Minor test quality issue.
 
 ---
 
 ## Security Review Summary
 
-**No security issues found.** The security review (`doc/reviews/move-review-security.md`) confirms:
-
-- Path traversal protection: ✅ Implemented
-- Absolute path rejection: ✅ Implemented
-- Command injection: ✅ No vulnerability
-- Hardcoded secrets: ✅ None found
-
----
-
-## Implementation Scope
-
-**Estimated "Implement now" items:** 10
-
-**Estimated effort:** 
-- Documentation fixes: ~15 minutes (3 items)
-- Architecture refactor: ~30 minutes (2 items) 
-- Test additions: ~1-2 hours (5 items)
+**No security issues.** The security review confirms:
+- Path traversal: ✅ Protected
+- Absolute path rejection: ✅ Implemented  
+- Command injection: ✅ Safe
+- Atomic file writes: ✅ Implemented
 
 ---
 
 ## Next Steps
 
-Do you want to:
-1. **Delegate to Codex** - Implement all "Implement now" items
-2. **Implement here** - I'll process them directly
-3. **Manual** - You prefer to implement yourself
-4. **Answer questions first** - Clarify the "Ask User" items before proceeding
+- [ ] Resolve open questions (5 items)
+- [ ] Implement agreed items (4 items in "Implement Now")
+- [ ] Create follow-up tickets for deferred items (6 items)

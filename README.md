@@ -85,12 +85,11 @@ By default Fleet looks for `.fleet.yml` in the current directory. If not found, 
 ## Commands
 
 - `fleet init` — scaffolds a commented `.fleet.yml` manifest in the current directory.
-- `fleet acquire <remote|path> [description] [--name <name>]` — acquires a vessel from a remote hub or existing vessel berth; for paths it reads the repo’s origin and uses the repo path as the target.
+- `fleet acquire <remote|path> [target] [--name <name>] [--description <text>]` — acquires a vessel from a remote hub or existing vessel berth. The target path is relative to the manifest directory and the vessel name is automatically appended (e.g., `acquire remote.git apps/` creates target `apps/vessel-name`).
 - `fleet acquire --fleet <path> [--name <name>]` — adds another Fleet manifest to the current manifest’s `includes` list (accepts a directory containing `.fleet.yml` or a direct path to the file). Passing a `.fleet.yml` file without `--fleet` automatically triggers this mode.
 - `fleet abandon <vessel> [--adrift|--scuttle] [-y|--yes]` — remove a vessel from the manifest; default adrift keeps files, `--scuttle` deletes the directory (prompts unless `-y`).
-- `fleet vessel <vessel> reanchor <new-target>` — move a vessel's target location within the current fleet. The vessel name is automatically appended to the target path (e.g., `reanchor apps/` moves to `apps/vessel-name/`). Files are moved automatically.
-- `fleet vessel <vessel> rechristen <new-name>` — rename a vessel in the fleet manifest without changing its target location.
-- `fleet vessel <vessel> transfer <target-manifest> [new-target]` — transfer a vessel from the current fleet to another fleet manifest. Files are moved automatically.
+- `fleet vessel <vessel> reanchor <new-target> [--name <new-name>]` — move a vessel's target location within the current fleet. The vessel name is automatically appended to the target path (e.g., `reanchor apps/` moves to `apps/vessel-name/`). Files are moved automatically. Use `--name` to also rename the vessel.
+- `fleet vessel <vessel> transfer <target-manifest> [new-target]` — transfer a vessel from the current fleet to another fleet manifest. The new target path is appended with the vessel name (e.g., transfer to `other/` with vessel `f.notes` becomes `other/f.notes`). Files are moved automatically.
 - `fleet checkout` — clones all vessels that are not yet present at their configured targets.
 - `fleet status [vessel|sub-fleet|path]` — prints bold, color-coded lines for each vessel that needs attention (missing, dirty, out-of-sync). Optionally supply a vessel name, include name, or manifest path (directory or `.fleet.yml`) to scope the report to that fleet (descendants included).
   - `-a, --all` — show every vessel, even if clean and in sync.

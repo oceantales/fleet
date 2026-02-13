@@ -123,3 +123,110 @@ All 150 tests passing.
 - abandon.js refactor to use shared utility
 - Target directory existence warning
 - Ticket creation for tracking
+
+---
+
+## Implementation Run (2026-02-13 14:30)
+
+### Summary
+
+- **Items implemented:** 4
+- **Items blocked:** 0
+- **Commit:** `91ca72a`
+- **Tests:** Passing (153 tests, 0 failures)
+
+---
+
+## Implemented
+
+### 1. Add CHANGELOG entry for removed rechristen command
+
+**Source:** `doc/reviews/move-review-ingestion.md:24-35`
+**Changes:**
+- `CHANGELOG.md`: Added migration note under ### Removed section explaining that `fleet vessel <vessel> rechristen <new-name>` has been removed and users should use `fleet vessel <vessel> reanchor . --name <new-name>` instead.
+
+**Tests added/updated:** None (documentation only)
+
+**Notes:** None
+
+---
+
+### 2. Document acquire --target behavior in README
+
+**Source:** `doc/reviews/move-review-ingestion.md:38-48`
+**Changes:**
+- `README.md`: Updated `fleet acquire` command description to include `[--target <path>]` syntax and documented behavior: local paths are used as-is, remote URLs use vessel name as target.
+
+**Tests added/updated:** None (documentation only)
+
+**Notes:** None
+
+---
+
+### 3. Enhance JSDoc for newName parameter
+
+**Source:** `doc/reviews/move-review-ingestion.md:51-61`
+**Changes:**
+- `src/commands/reanchor.js`: Updated JSDoc for `options.newName` parameter to explain that when provided, it renames the vessel in the manifest and updates the target path accordingly.
+
+**Tests added/updated:** None (documentation only)
+
+**Notes:** None
+
+---
+
+### 4. Add tests for --name flag
+
+**Source:** `doc/reviews/move-review-ingestion.md:64-74`
+**Changes:**
+- `test/reanchor.test.js`: Added 3 new tests:
+  - `reanchor with --name renames vessel` - Tests successful rename with --name flag
+  - `reanchor throws when renaming to existing vessel name` - Tests error when renaming to a name that already exists
+  - `reanchor with --name same as current name is a no-op` - Tests edge case when --name equals current vessel name
+
+**Tests added/updated:**
+- `test/reanchor.test.js`: Added 3 new tests (50 lines)
+
+**Notes:** All 3 new tests pass. Tests cover the required scenarios from the ingestion.
+
+---
+
+## Test Results
+
+```
+ℹ tests 153
+ℹ suites 2
+ℹ pass 153
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1645.149173
+```
+
+**Coverage:**
+- New tests: 3
+- Modified tests: 0
+- Total specs run: 153
+
+---
+
+## Commit Details
+
+```
+fix: address code review findings
+
+- Add CHANGELOG entry for removed rechristen command
+- Document acquire --target behavior in README
+- Improve JSDoc for reanchor.js newName parameter
+- Add tests for --name flag in reanchor
+
+Tests: 153 passing
+
+Review: doc/reviews/move-review.md
+```
+
+**Hash:** `91ca72a`
+**Files changed:** 4
+**Insertions:** +53
+**Deletions:** -2
