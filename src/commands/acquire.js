@@ -127,6 +127,7 @@ export async function acquireVessel({ manifestPath, existingVessels, remote, tar
     manifestPath,
     existingVessels,
     remote,
+    target,
     name,
     description,
     operationLabel: 'acquire',

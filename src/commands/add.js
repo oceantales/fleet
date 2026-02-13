@@ -357,6 +357,7 @@ export async function addVesselEntry({
   manifestPath,
   existingVessels,
   remote,
+  target,
   name,
   description,
   operationLabel = 'add',
@@ -370,7 +371,10 @@ export async function addVesselEntry({
     throw new FleetConfigError('Unable to derive repository name from remote. Please specify a name explicitly.');
   }
 
-  const defaultTarget = candidateName;
+  let effectiveTarget = candidateName;
+  if (target) {
+    effectiveTarget = path.join(target, candidateName);
+  }
 
   await appendVesselToManifest({
     manifestPath,
@@ -378,7 +382,7 @@ export async function addVesselEntry({
     vessel: {
       name: candidateName,
       remote,
-      target: defaultTarget,
+      target: effectiveTarget,
       description,
     },
     operationLabel,
