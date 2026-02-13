@@ -4,17 +4,7 @@ import readline from 'node:readline';
 import { FleetConfigError } from '../lib/config.js';
 import { parseSimpleYaml, SimpleYamlError } from '../lib/simple-yaml.js';
 import { serializeManifest } from './add.js';
-
-async function loadManifest(manifestPath) {
-  try {
-    return await readFile(manifestPath, 'utf8');
-  } catch (error) {
-    if (error.code === 'ENOENT') {
-      throw new FleetConfigError(`Manifest not found at ${manifestPath}.`);
-    }
-    throw error;
-  }
-}
+import { loadManifest } from '../lib/manifest.js';
 
 function parseManifest(raw, manifestPath) {
   if (!raw.trim()) {

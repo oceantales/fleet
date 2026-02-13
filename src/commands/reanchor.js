@@ -1,23 +1,8 @@
-import { readFile, writeFile, rename, mkdir, access, constants } from 'node:fs/promises';
+import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { FleetConfigError } from '../lib/config.js';
 import { parseManifestFile, serializeManifest } from './add.js';
-import { loadManifest } from '../lib/manifest.js';
-
-function isPathInside(childPath, parentPath) {
-  const resolvedChild = path.resolve(childPath);
-  const resolvedParent = path.resolve(parentPath);
-  return resolvedChild.startsWith(resolvedParent + path.sep) || resolvedChild === resolvedParent;
-}
-
-async function pathExists(filePath) {
-  try {
-    await access(filePath, constants.F_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
+import { loadManifest, pathExists, isPathInside } from '../lib/manifest.js';
 
 /**
  * Reanchors a vessel to a new target location within a fleet manifest.
@@ -62,6 +47,10 @@ export async function reanchorVessel({
 
   const effectiveTarget = path.join(newTarget, vesselName);
   const resolvedNewTarget = path.resolve(manifestDir, effectiveTarget);
+
+  if (oldTarget && oldTarget === effectiveTarget) {
+    console.warn('[reanchor] Warning: vessel is already at this target location.');
+  }
 
   if (!isPathInside(resolvedNewTarget, manifestDir)) {
     throw new FleetConfigError(`Target path "${effectiveTarget}" would escape the fleet directory. Use a path inside the manifest directory.`);

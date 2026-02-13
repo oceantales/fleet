@@ -11,195 +11,365 @@
 ## Test Execution Summary
 
 **Status:** ✓ Passing
-**Duration:** 1.52 seconds
+**Duration:** 1.56 seconds
+**Coverage:**
+- Line coverage: not reported (no coverage tool configured)
+- Branch coverage: not reported
+- Files: partial coverage for new functionality
 
 **Test count:**
-- Total: 134 tests
-- Added: +0 tests
-- Modified: 0 tests
-- Passing: 134
+- Total: 150 tests
+- Passing: 150
 - Failing: 0
 - Pending: 0
+- Move-related tests: 18 (9 reanchor + 9 transfer)
 
 ---
 
 ## Summary
 
-**Total findings:** 1
-- Critical: 1 (no tests for new commands)
-- Important: 0
-- Minor: 0
+**Total findings:** 5
+- Critical: 0
+- Important: 4 (coverage gaps)
+- Minor: 1 (maintainability)
 
 **Key concerns:**
-1. **No tests for new `reanchor` command** - completely untested new functionality
-2. **No tests for new `transfer` command** - completely untested new functionality
-3. No CLI-level tests for the new commands
+1. **Missing edge cases in file move logic** - Several branches of the conditional file-move logic are untested
+2. **Missing path escape validation test** - Security-relevant validation not covered
+3. **Same-target no-op not tested** - Reanchoring to the same path should be handled
+4. **Incomplete error assertions** - Some tests verify error throws but not specific messages
 
 ---
 
 ## Missing Tests
 
-### Finding 1: No tests for new `reanchor` command
+### Finding 1: Untested file-move edge cases in reanchor
 
-**Location:** `src/commands/reanchor.js` (no corresponding test file)
+**Location:** `src/commands/reanchor.js:76-87`
 
-**Functionality:** The new `reanchor` command moves a vessel's target location within a fleet manifest. It can optionally move the actual files from the old target to the new target.
+**Current coverage:** Test 7 covers successful file move. Tests 1-6 cover manifest updates.
 
-**Why this matters:** This is new production code with zero test coverage. Any bugs in this code will only be discovered in production.
+**Untested scenarios:**
+1. Source directory doesn't exist, target doesn't exist → creates directory (line 76-78)
+2. Source doesn't exist, target exists → "manually moved" (line 79-80)
+3. Both source and target exist → error (line 81-82)
 
-**Missing test scenarios:**
-1. Happy path: reanchor a vessel's target path in manifest (without moving files)
-2. Happy path: reanchor with --move flag to move actual files
-3. Edge case: reanchor to same target (should be no-op or error)
-4. Error path: vessel not found in manifest
-5. Error path: missing required parameters
-6. Error path: target directory already exists (when --move is used)
-7. Error path: source target directory not found (when --move is used)
+**Why this matters:** These are the fallback paths when files may have been manually moved. Missing coverage means edge case bugs won't be caught.
 
-**Suggested test file:** `test/reanchor.test.js`
-
-**Suggested tests:**
+**Example test for scenario 2:**
 ```javascript
-import test from 'node:test';
-import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, readFile, mkdir } from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
-import { reanchorVessel } from '../src/commands/reanchor.js';
-import { loadFleetConfig } from '../src/lib/config.js';
-
-test('reanchor updates vessel target in manifest', async () => {
-  const tempDir = await mkdtemp(path.join(os.tmpdir(), 'fleet-reanchor-'));
+test('reanchor with --move handles manually moved files', async () => {
+  const tempDir = await createTempDir();
   const manifestPath = path.join(tempDir, '.fleet.yml');
-  await writeFile(
-    manifestPath,
-    'vessels:\n  - name: api\n    remote: git@example.com:api.git\n    target: ./old-path\n',
-    'utf8',
-  );
+  const newPath = path.join(tempDir, 'new-app');
+  await mkdir(newPath, { recursive: true });
+  await writeFile(manifestPath, `vessels:
+  - name: app
+    remote: git@example.com:app.git
+    target: old-app
+`);
 
-  await reanchorVessel({
-    manifestPath,
-    vesselName: 'api',
-    newTarget: './new-path',
-    moveFiles: false,
-  });
+  await reanchorVessel({ manifestPath, vesselName: 'app', newTarget: 'new-app', moveFiles: true, assumeYes: true });
 
-  const config = await loadFleetConfig({ cwd: tempDir });
-  const vessel = config.vessels.find(v => v.name === 'api');
-  assert.equal(vessel.target, './new-path');
-});
-
-test('reanchor with --move moves files', async () => {
-  // Test file movement
-});
-
-test('reanchor errors on missing vessel', async () => {
-  const tempDir = await mkdtemp(path.join(os.tmpdir(), 'fleet-reanchor-'));
-  const manifestPath = path.join(tempDir, '.fleet.yml');
-  await writeFile(manifestPath, 'vessels: []\n');
-
-  await assert.rejects(
-    () => reanchorVessel({ manifestPath, vesselName: 'none', newTarget: './x' }),
-    /not found/i
-  );
+  const rawManifest = await readFile(manifestPath, 'utf8');
+  assert.match(rawManifest, /target: new-app\/app/);
+  // Should log "[reanchor] Files already at target..." but oldPath doesn't exist
 });
 ```
 
-**Category:** Critical
+**Category:** Important
 
 ---
 
-### Finding 2: No tests for new `transfer` command
+### Finding 2: Missing path escape validation test
 
-**Location:** `src/commands/transfer.js` (no corresponding test file)
+**Location:** `src/commands/reanchor.js:66-68`
 
-**Functionality:** The new `transfer` command transfers a vessel from the current fleet to another fleet manifest. It removes the vessel from the source manifest and adds it to the target manifest.
+**Current coverage:** Not tested
 
-**Why this matters:** This is new production code with zero test coverage. Complex multi-manifest operations are prone to edge cases and bugs.
+**Untested scenario:** Attempting to reanchor to a path outside the fleet directory should error.
 
-**Missing test scenarios:**
-1. Happy path: transfer vessel to existing target manifest
-2. Happy path: transfer with new target override
-3. Happy path: transfer with --move flag to move files
-4. Edge case: transfer to non-existent target manifest (creates new manifest)
-5. Error path: vessel not found in source manifest
-6. Error path: vessel already exists in target manifest
-7. Error path: missing required parameters
-8. Error path: target directory already exists (when --move is used)
-
-**Suggested test file:** `test/transfer.test.js`
-
-**Suggested tests:**
+**Example test:**
 ```javascript
-import test from 'node:test';
-import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, readFile, mkdir } from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
-import { transferVessel } from '../src/commands/transfer.js';
-import { loadFleetConfig } from '../src/lib/config.js';
+test('reanchor throws when target escapes fleet directory', async () => {
+  const tempDir = await createTempDir();
+  const manifestPath = path.join(tempDir, '.fleet.yml');
+  await writeFile(manifestPath, `vessels:
+  - name: app
+    remote: git@example.com:app.git
+    target: app
+`);
 
-test('transfer removes vessel from source and adds to target', async () => {
-  const tempDir = await mkdtemp(path.join(os.tmpdir(), 'fleet-transfer-'));
-  const sourceManifest = path.join(tempDir, '.fleet.yml');
-  const targetManifest = path.join(tempDir, 'other', '.fleet.yml');
-  await mkdir(path.join(tempDir, 'other'), { recursive: true });
-  await writeFile(sourceManifest, 'vessels:\n  - name: api\n    remote: git@example.com:api.git\n    target: ./api\n');
-  await writeFile(targetManifest, 'vessels: []\n');
-
-  await transferVessel({
-    sourceManifestPath: sourceManifest,
-    vesselName: 'api',
-    targetManifestPath: targetManifest,
-    newTarget: null,
-    moveFiles: false,
-  });
-
-  const sourceConfig = await loadFleetConfig({ cwd: tempDir });
-  assert.equal(sourceConfig.vessels.length, 0);
-
-  const targetConfig = await loadFleetConfig({ cwd: path.join(tempDir, 'other') });
-  assert.equal(targetConfig.vessels.length, 1);
-  assert.equal(targetConfig.vessels[0].name, 'api');
-});
-
-test('transfer errors when vessel exists in target', async () => {
-  // Test duplicate vessel handling
+  await assert.rejects(
+    () => reanchorVessel({ manifestPath, vesselName: 'app', newTarget: '../escape' }),
+    /escape/i
+  );
 });
 ```
 
-**Category:** Critical
+**Why this matters:** This is a security-relevant validation that prevents directory traversal. Without tests, regression could allow vessels to escape the fleet boundary.
+
+**Category:** Important
+
+---
+
+### Finding 3: Untested same-target no-op case
+
+**Location:** `src/commands/reanchor.js:83-87`
+
+**Untested scenario:** Reanchoring a vessel to its current target path.
+
+**Example test:**
+```javascript
+test('reanchor to same target is no-op', async () => {
+  const tempDir = await createTempDir();
+  const manifestPath = path.join(tempDir, '.fleet.yml');
+  const oldPath = path.join(tempDir, 'app');
+  await mkdir(oldPath, { recursive: true });
+  await writeFile(manifestPath, `vessels:
+  - name: app
+    remote: git@example.com:app.git
+    target: app
+`);
+
+  await reanchorVessel({ manifestPath, vesselName: 'app', newTarget: '' });
+
+  // Should keep existing target (app/app or error)
+  const rawManifest = await readFile(manifestPath, 'utf8');
+  assert.match(rawManifest, /target: app/);
+});
+```
+
+**Note:** The implementation currently calculates effectiveTarget as `path.join(newTarget, vesselName)`, so passing empty string would result in just the vessel name. This scenario needs clarification on expected behavior.
+
+**Category:** Important
+
+---
+
+## Coverage Gaps
+
+### Finding 4: Transfer command has same file-move edge case gaps
+
+**Location:** `src/commands/transfer.js:86-100`
+
+**Current coverage:** Test 5 covers successful file move. Test 7 covers null target warning.
+
+**Untested scenarios:**
+1. Source doesn't exist, target doesn't exist → creates directory (line 89-91)
+2. Source doesn't exist, target exists → already moved (line 92-93)
+3. Both exist → error (line 94-95)
+
+**Similar pattern to reanchor** - same edge cases need coverage.
+
+**Category:** Important
+
+---
+
+### Finding 5: Transfer path escape validation not tested
+
+**Location:** `src/commands/transfer.js:82-83`
+
+**Current coverage:** Not tested
+
+**Untested scenario:** Transferring to a target path that escapes the target manifest directory.
+
+**Example test:**
+```javascript
+test('transfer throws when target escapes target manifest directory', async () => {
+  const tempDir = await createTempDir();
+  const sourceManifestPath = path.join(tempDir, 'source', '.fleet.yml');
+  const targetManifestPath = path.join(tempDir, 'target', '.fleet.yml');
+  await mkdir(path.dirname(sourceManifestPath), { recursive: true });
+  await mkdir(path.dirname(targetManifestPath), { recursive: true });
+  await writeFile(sourceManifestPath, `vessels:
+  - name: app
+    remote: git@example.com:app.git
+    target: app
+`);
+  await writeFile(targetManifestPath, `vessels: []`);
+
+  await assert.rejects(
+    () => transferVessel({
+      sourceManifestPath,
+      vesselName: 'app',
+      targetManifestPath,
+      newTarget: '../escape',
+    }),
+    /escape/i
+  );
+});
+```
+
+**Category:** Important
+
+---
+
+## Test Quality Issues
+
+### Finding 6: Weak error message assertions
+
+**Location:** `test/reanchor.test.js:44`, `test/transfer.test.js:65`
+
+**Issue:** Tests use `/not found/i` regex but don't verify specific error messages.
+
+**Current:**
+```javascript
+await assert.rejects(
+  () => reanchorVessel({ manifestPath, vesselName: 'nonexistent', newTarget: './x' }),
+  /not found/i
+);
+```
+
+**Better approach:**
+```javascript
+await assert.rejects(
+  () => reanchorVessel({ manifestPath, vesselName: 'nonexistent', newTarget: './x' }),
+  /Vessel "nonexistent" not found/i
+);
+```
+
+**Why this matters:** Loose regex can pass for wrong reasons. Specific assertions catch regressions in error messages.
+
+**Category:** Minor
+
+---
+
+## Positive Test Practices
+
+### Strength 1: Good test structure and naming
+
+**Location:** Both test files
+
+**What's done well:**
+- Descriptive test names that read like specifications
+- Proper Arrange-Act-Assert structure
+- Good use of helper functions (`createTempDir`, `exists`)
+- Tests are independent (each creates its own temp directory)
+
+**Example:**
+```javascript
+test('reanchor with moveFiles and assumeYes moves files', async () => {
+  const tempDir = await createTempDir();  // Arrange
+  const manifestPath = path.join(tempDir, '.fleet.yml');
+  // ... setup ...
+
+  await reanchorVessel({ manifestPath, vesselName: 'app', newTarget: 'new-app', moveFiles: true, assumeYes: true });  // Act
+
+  // Assert
+  const rawManifest = await readFile(manifestPath, 'utf8');
+  assert.match(rawManifest, /target: new-app\/app/);
+  assert.equal(await exists(oldPath), false);
+  assert.equal(await exists(newPath), true);
+});
+```
+
+**Learning:** Good tests read like documentation. The test name alone should describe what behavior is being verified.
+
+---
+
+### Strength 2: Comprehensive error path coverage
+
+**Location:** Both test files
+
+Tests cover:
+- Missing vessel name
+- Missing newTarget
+- Missing target manifest path
+- Vessel not found
+- Duplicate vessel in target
+
+**What's done well:** Error paths are tested alongside happy paths, not added as an afterthought.
+
+---
+
+### Strength 3: Integration-level testing
+
+**Location:** Both test files
+
+**What's done well:** Tests verify actual file system operations and manifest serialization, not mocked behavior. This gives high confidence the system works end-to-end.
+
+**Example:** Tests create real temp directories, write real files, verify with `loadFleetConfig`, check actual filesystem state.
+
+---
+
+## Coverage Analysis
+
+### Overall Coverage
+- **Line coverage:** Not measured (no coverage tool)
+- **Functional coverage:** Good for happy paths, gaps in edge cases
+- **Critical paths:** Manifest updates fully covered, file operations partially covered
+
+### Critical Paths
+| Path | Coverage |
+|------|----------|
+| Manifest target update | ✓ Covered |
+| File move (successful) | ✓ Covered |
+| Null target handling | ✓ Covered |
+| Error: vessel not found | ✓ Covered |
+| Error: missing parameters | ✓ Covered |
+| Error: both paths exist | ✗ Not covered |
+| Error: path escape | ✗ Not covered |
+| Edge: source missing, target exists | ✗ Not covered |
+
+### Uncovered Code
+- `reanchor.js:76-87` - File move conditional branches (3 scenarios)
+- `reanchor.js:66-68` - Path escape validation
+- `transfer.js:86-100` - File move conditional branches (3 scenarios)
+- `transfer.js:82-83` - Path escape validation
 
 ---
 
 ## Recommendations
 
 ### Critical (Must Fix)
-1. **Add tests for `reanchor` command** - New functionality needs test coverage before merging. Create `test/reanchor.test.js` following the patterns in `test/abandon.test.js` and `test/add.test.js`.
-
-2. **Add tests for `transfer` command** - New functionality needs test coverage before merging. Create `test/transfer.test.js` following similar patterns.
+- None - tests exist and pass
 
 ### Important (Should Fix)
-- None identified
+1. Add tests for file-move edge cases (both source/target exist, source missing but target exists)
+2. Add path escape validation tests for security
+3. Add tests for same-target scenarios
+4. Consider more specific error message assertions
 
 ### Minor (Nice to Have)
-- Consider adding CLI-level tests in `test/cli.test.js` for the new `reanchor` and `transfer` commands (similar to existing help text tests)
+1. Consider parameterized tests for similar scenarios (e.g., multiple error validation cases)
 
 ### Not Needed
-- The existing tests are well-structured and follow good patterns - no changes needed there
+- Unit tests - integration tests provide good coverage
+- E2E CLI tests - current level is appropriate
+- Coverage for trivial code - none in this feature
 
-**Overall assessment:** Tests are missing for new functionality - must add tests before merging
+**Overall assessment:** Tests provide good coverage for core functionality. Missing edge cases are important but not critical. The test quality is high - well-structured, readable, and behavior-focused.
 
-**Estimated effort to address:** 1-2 hours to write comprehensive tests for both commands
+**Estimated effort to address:** 1-2 hours to add 5-6 edge case tests
+
+---
+
+## Test Execution Log
+
+```
+> @oceantales/fleet@0.1.0 test
+> node --test
+
+ℹ tests 150
+ℹ suites 2
+ℹ pass 150
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1557.422723
+```
 
 ---
 
 ## Notes
 
-The existing test suite is well-structured:
-- Uses Node.js built-in test runner
-- Creates temp directories for isolation
-- Tests error paths alongside happy paths
-- Follows consistent patterns across test files
+The previous review (before tests were added) identified the need for test coverage. Tests have since been added and are comprehensive for the main happy paths. The remaining gaps are edge cases in the file-move logic that would only trigger in unusual situations (manually moved files, conflicting directories).
 
-The new commands should follow the same testing patterns. Both `reanchor` and `transfer` have similar complexity to existing commands like `abandon` and `add`, so the test coverage should be comparable.
+Key positive observations:
+- Tests follow existing patterns (temp directories, real filesystem operations)
+- Good separation between unit-of-work being tested
+- Error paths are covered
+- Test names are clear and descriptive
+
+The tests provide good confidence that the core functionality works. The missing edge cases are lower priority but would improve robustness.

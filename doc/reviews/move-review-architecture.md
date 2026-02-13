@@ -12,50 +12,40 @@
 
 **Total findings:** 3
 - Critical: 0
-- Important: 2 (code duplication, inconsistent manifest loading)
-- Minor: 1 (missing safety confirmation)
+- Important: 2
+- Minor: 1
 
 **Key concerns:**
-1. Duplicated `loadManifest` and `manifestExists` functions between reanchor.js and transfer.js
-2. Inconsistent manifest parsing approach compared to abandon.js
+1. Inconsistent manifest loading between new commands and abandon.js
+2. Duplicated helper functions (isPathInside, pathExists) across reanchor.js and transfer.js
 3. No user confirmation for destructive file move operations
 
 **Positive observations:**
-- Consistent import pattern using shared utilities from add.js
-- Proper error handling with FleetConfigError
-- Good separation of concerns between CLI and command logic
-- Clean parameter validation at entry points
+- New commands now use centralized `lib/manifest.js` for manifest loading
+- Proper use of shared utilities (parseManifestFile, serializeManifest) from add.js
+- Consistent error handling with FleetConfigError
+- Good JSDoc documentation
+- Clean CLI integration Compliance
+
+### Finding
 
 ---
 
-## Pattern Compliance
+## Pattern 1: Inconsistent manifest loading
 
-### Finding 1: Duplicated manifest loading utilities
+**Location:** `src/commands/abandon.js` vs `src/lib/manifest.js`
 
-**Location:** `src/commands/reanchor.js:6-17` and `src/commands/transfer.js:7-27`
+**Issue:** The new commands (reanchor.js, rechristen.js, transfer.js) import `loadManifest` from the new centralized `lib/manifest.js`, but `abandon.js` still has its own local implementation.
 
-**Issue:** Both reanchor.js and transfer.js define their own `loadManifest` and `manifestExists` helper functions. This duplicates code that could be shared.
-
-**Existing pattern in codebase:**
-The codebase already has shared utilities in `add.js`:
-- `parseManifestFile(rawContent, manifestPath)` - parses and validates manifest
-- `serializeManifest({ includes, crew, vessels })` - serializes manifest back to YAML
-
-**Actual implementation:**
+**Existing pattern in new commands:**
 ```javascript
-// reanchor.js - duplicated function
-async function loadManifest(manifestPath) {
-  try {
-    return await readFile(manifestPath, 'utf8');
-  } catch (error) {
-    if (error.code === 'ENOENT') {
-      throw new FleetConfigError(`Manifest not found at ${manifestPath}.`);
-    }
-    throw error;
-  }
-}
+// src/commands/reanchor.js
+import { loadManifest } from '../lib/manifest.js';
+```
 
-// transfer.js - identical duplicated function
+**abandon.js still uses local implementation:**
+```javascript
+// src/commands/abandon.js (lines 8-17)
 async function loadManifest(manifestPath) {
   try {
     return await readFile(manifestPath, 'utf8');
@@ -69,91 +59,85 @@ async function loadManifest(manifestPath) {
 ```
 
 **Impact:**
-- Code duplication violates DRY principle
-- Inconsistent error messages if one is updated without the other
-- More maintenance burden
+- Inconsistent patterns across the codebase
+- Duplicate maintenance burden
+- New lib/manifest.js was created but not adopted everywhere
 
 **Suggested refactoring:**
-Extract to a shared module:
+Migrate `abandon.js` to use the centralized utility:
 ```javascript
-// src/lib/manifest.js (new file)
-import { readFile } from 'node:fs/promises';
-import { FleetConfigError } from './config.js';
-
-export async function loadManifest(manifestPath) {
-  try {
-    return await readFile(manifestPath, 'utf8');
-  } catch (error) {
-    if (error.code === 'ENOENT') {
-      throw new FleetConfigError(`Manifest not found at ${manifestPath}.`);
-    }
-    throw error;
-  }
-}
+// In abandon.js, replace local loadManifest with:
+import { loadManifest } from '../lib/manifest.js';
 ```
 
-**Benefits:** Single source of truth, easier maintenance, consistent error handling
+**Benefits:** Consistent pattern, single source of truth, easier maintenance
 
-**Learning:** When multiple commands need the same utility, extract to a shared module rather than duplicating
+**Learning:** When creating shared utilities, update existing code to use them for consistency
 
 **Category:** Important
 
 ---
 
-### Finding 2: Inconsistent manifest parsing approach
+### Finding 2: Duplicated helper functions
 
-**Location:** `src/commands/transfer.js:30-37` vs `src/commands/abandon.js:19-38`
+**Location:** `src/commands/reanchor.js` (lines 5-8, 10-17), `src/commands/transfer.js` (lines 8-15, 17-24)
 
-**Issue:** transfer.js defines its own inline manifest parsing while abandon.js also defines its own (different) `parseManifest` function. Neither uses the shared `parseManifestFile` from add.js consistently.
+**Issue:** Both `reanchor.js` and `transfer.js` define identical `isPathInside` and `pathExists` helper functions.
 
-**Existing pattern in codebase:**
+**Evidence:**
 ```javascript
-// add.js - shared utility
-export function parseManifestFile(rawContent, manifestPath) {
-  if (!rawContent.trim()) {
-    return { includes: [], crew: undefined, vessels: [] };
-  }
+// reanchor.js (lines 5-17)
+function isPathInside(childPath, parentPath) {
+  const resolvedChild = path.resolve(childPath);
+  const resolvedParent = path.resolve(parentPath);
+  return resolvedChild.startsWith(resolvedParent + path.sep) || resolvedChild === resolvedParent;
+}
+
+async function pathExists(filePath) {
   try {
-    const parsed = parseSimpleYaml(rawContent);
-    return {
-      includes: Array.isArray(parsed.includes) ? parsed.includes : [],
-      crew: parsed.crew,
-      vessels: Array.isArray(parsed.vessels) ? parsed.vessels : [],
-    };
-  } catch (error) {
-    if (error instanceof SimpleYamlError) {
-      throw new FleetConfigError(`Failed to parse ${manifestPath}: ${error.message}`);
-    }
-    throw error;
+    await access(filePath, constants.F_OK);
+    return true;
+  } catch {
+    return false;
   }
 }
+
+// transfer.js has identical copies
 ```
 
-**Actual implementation:**
-```javascript
-// transfer.js - inlines parsing instead of using add.js
-const parsedTarget = parseManifestFile(targetRaw, targetManifestPath);
-
-// abandon.js - defines its own parseManifest
-function parseManifest(raw, manifestPath) {
-  if (!raw.trim()) {
-    return { includes: [], vessels: [] };
-  }
-  // ... duplicate implementation
-}
-```
-
-**Impact:**
-- Inconsistent behavior between commands
-- Duplicated validation logic
-- Harder to make universal changes to manifest parsing
+**Problems:**
+1. Code duplication violates DRY principle
+2. Changes to path validation logic must be made in multiple places
+3. Slightly increases bundle size
 
 **Suggested refactoring:**
-Use `parseManifestFile` consistently in all commands. The function already handles empty manifests and parsing errors.
+Extract to shared utility in `lib/manifest.js`:
+```javascript
+// src/lib/manifest.js
+export async function pathExists(filePath) {
+  try {
+    await access(filePath, constants.F_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
-**Benefits:** Consistent behavior, shared error handling, easier testing
+export function isPathInside(childPath, parentPath) {
+  const resolvedChild = path.resolve(childPath);
+  const resolvedParent = path.resolve(parentPath);
+  return resolvedChild.startsWith(resolvedParent + path.sep) || resolvedChild === resolvedParent;
+}
+```
 
-**Learning:** Prefer shared utilities over local implementations for common operations
+Then import in both commands:
+```javascript
+import { loadManifest, pathExists, isPathInside } from '../lib/manifest.js';
+```
+
+**Benefits:** Centralized logic, easier maintenance, consistent behavior
+
+**Learning:** Extract repeated utility functions to shared modules early
 
 **Category:** Important
 
@@ -161,38 +145,36 @@ Use `parseManifestFile` consistently in all commands. The function already handl
 
 ## Design Quality
 
-### Finding 3: Missing safety confirmation for destructive file moves
+### Finding 3: No confirmation for destructive file moves
 
-**Location:** `src/commands/reanchor.js:49-57` and `src/commands/transfer.js:65-73`
+**Location:** `src/commands/reanchor.js:49-57`, `src/commands/transfer.js:65-73`
 
-**Issue:** The `--move` flag moves actual filesystem directories without user confirmation, unlike `abandon --scuttle` which prompts for confirmation before deleting.
+**Issue:** The commands automatically move filesystem directories without user confirmation, unlike `abandon --scuttle` which prompts before deletion.
 
-**Evidence:**
+**Evidence (current code):**
 ```javascript
-// reanchor.js - moves files without confirmation
-if (moveFiles && resolvedOldTarget && resolvedOldTarget !== resolvedNewTarget) {
-  try {
-    await rename(resolvedOldTarget, resolvedNewTarget);
-    console.log(`[reanchor] Moved files from ${resolvedOldTarget} to ${resolvedNewTarget}`);
-  } catch (error) {
-    // ...
-  }
+// reanchor.js - auto-moves without confirmation
+if (oldExists && newExists) {
+  throw new FleetConfigError(`Both source ${resolvedOldTarget} and target ${resolvedNewTarget} exist...`);
+} else {
+  await mkdir(path.dirname(resolvedNewTarget), { recursive: true });
+  await rename(resolvedOldTarget, resolvedNewTarget);
+  console.log(`[reanchor] Moved files from ${resolvedOldTarget} to ${resolvedNewTarget}`);
 }
 ```
 
 **Problems:**
-1. Accidental data loss if user typos target path
+1. Accidental data movement if user typos target path
 2. No undo mechanism
-3. Unlike abandon.js, no confirmation prompt
+3. Unlike abandon.js, no confirmation prompt for destructive operations
 
 **Suggested refactoring:**
 Add confirmation like abandon.js:
 ```javascript
-async function confirmMove(oldTarget, newTarget) {
+// Similar to abandon.js pattern
+async function confirm(question) {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  const answer = await new Promise((resolve) => 
-    rl.question(`Move files from ${oldTarget} to ${newTarget}? [y/N] `, resolve)
-  );
+  const answer = await new Promise((resolve) => rl.question(question, resolve));
   rl.close();
   return /^y(es)?$/i.test(answer.trim());
 }
@@ -208,36 +190,37 @@ async function confirmMove(oldTarget, newTarget) {
 
 ## Positive Patterns
 
-### Strength 1: Good use of shared utilities from add.js
+### Strength 1: Good use of shared utilities
 
-**Location:** `src/commands/reanchor.js:4`, `src/commands/transfer.js:4`
+**Location:** `src/commands/reanchor.js`, `src/commands/rechristen.js`, `src/commands/transfer.js`
 
-**What's done well:** Both commands import and use `parseManifestFile` and `serializeManifest` from add.js, following the established pattern.
+**What's done well:** Commands import and use `parseManifestFile` and `serializeManifest` from add.js, and `loadManifest` from lib/manifest.js.
 
 **Code:**
 ```javascript
 import { parseManifestFile, serializeManifest } from './add.js';
+import { loadManifest } from '../lib/manifest.js';
 ```
 
 **Why this is good:**
 - Consistent YAML handling across commands
 - Shared serialization logic ensures uniform manifest format
-- Easier to maintain single serialization function
+- Centralized manifest loading
 
 **Learning:** Import shared utilities rather than reimplementing common functionality
 
 ---
 
-### Strength 2: Proper error handling with FleetConfigError
+### Strength 2: Proper error handling
 
-**Location:** Throughout reanchor.js and transfer.js
+**Location:** Throughout new command files
 
-**What's done well:** All validation errors throw `FleetConfigError` with descriptive messages, following the pattern from other commands.
+**What's done well:** All validation errors throw `FleetConfigError` with descriptive messages.
 
 **Code:**
 ```javascript
 if (!vesselName) {
-  throw new FleetConfigError('Vessel name is required: fleet reanchor <vessel> <new-target> [--move]');
+  throw new FleetConfigError('Vessel name is required: fleet vessel <vessel> reanchor <new-target>');
 }
 ```
 
@@ -250,34 +233,45 @@ if (!vesselName) {
 
 ---
 
-### Strength 3: Clean CLI integration
+### Strength 3: Good JSDoc documentation
 
-**Location:** `src/cli.js:563-616`
+**Location:** All new command files
 
-**What's done well:** Command routing and parameter parsing follows existing patterns in the codebase.
+**What's done well:** Each exported function has comprehensive JSDoc comments with @param, @returns, and @throws.
 
-**Why this is good:**
-- Consistent with other commands
-- Easy to understand and maintain
-- Proper argument validation before calling command functions
+**Code:**
+```javascript
+/**
+ * Reanchors a vessel to a new target location within a fleet manifest.
+ *
+ * @param {Object} options - Options for reanchoring a vessel
+ * @param {string} options.manifestPath - Path to the fleet manifest
+ * @param {string} options.vesselName - Name of the vessel to reanchor
+ * @param {string} options.newTarget - New target path for the vessel
+ * @returns {Promise<void>}
+ * @throws {FleetConfigError} If vessel name is missing, target is missing, or path validation fails
+ */
+```
+
+**Why this is good:** Enables IDE autocompletion and documents API for future developers
 
 ---
 
 ## Recommendations
 
 ### Immediate Actions (This PR)
-1. **Consider adding user confirmation** for `--move` operations to prevent accidental data loss
+1. **Consider adding user confirmation** for file move operations to prevent accidental data movement
 
 ### Follow-up Tasks
-1. Extract shared manifest utilities (`loadManifest`, `manifestExists`) to a new `src/lib/manifest.js` module
-2. Update abandon.js to use `parseManifestFile` from add.js instead of its own implementation
-3. Consider adding validation that the moved vessel's target directory is a git repository (similar to vessel.js:143-157)
+1. **Extract duplicate helper functions**: Move `isPathInside` and `pathExists` to `lib/manifest.js` and update imports
+2. **Migrate abandon.js**: Update to use centralized `loadManifest` from `lib/manifest.js`
+3. **Add pathExists to lib/manifest.js**: Export the function for reuse
 
 ### Technical Debt to Track
-- Duplicated manifest loading code across commands
-- Inconsistent manifest parsing between abandon.js and other commands
+- Duplicated `isPathInside` and `pathExists` in reanchor.js and transfer.js
+- Inconsistent manifest loading between abandon.js and new commands
 
-**Overall assessment:** Ready with minor improvements
+**Overall assessment:** Ready with minor improvements suggested
 
 ---
 
@@ -285,16 +279,16 @@ if (!vesselName) {
 
 **For the team:**
 1. **DRY principle**: Extract duplicated utilities to shared modules rather than copying
-2. **Consistency**: Use existing shared functions (parseManifestFile) instead of local implementations
-3. **Safety**: Add user confirmation for destructive filesystem operations
+2. **Consistency**: When creating new shared utilities (lib/manifest.js), migrate existing code to use them
+3. **Safety**: Destructive operations (moving/deleting files) should confirm with the user
 
 **Resources:**
-- Existing utilities in `src/commands/add.js`
-- Error handling pattern in `src/commands/abandon.js`
+- Shared utilities in `src/commands/add.js`
+- New centralized utilities in `src/lib/manifest.js`
 - Confirmation pattern in `src/commands/abandon.js:40-45`
 
 ---
 
 ## Notes
 
-The architecture is generally sound. The commands follow the established patterns in the codebase with proper separation between CLI argument parsing and business logic. The main improvement opportunity is reducing code duplication by extracting shared manifest utilities.
+The architecture is generally sound. The commands follow established patterns with proper separation between CLI and business logic. The main improvements are reducing code duplication by extracting helper functions to lib/manifest.js and ensuring consistency with abandon.js. The code quality is good with proper error handling and documentation.

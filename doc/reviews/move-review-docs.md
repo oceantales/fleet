@@ -4,136 +4,124 @@
 **Base:** `origin/main`
 **Date:** 2026-02-13
 **Reviewer:** review-docs agent
-**Model:** gpt-5.3-codex
+**Model:** gpt-5.2-codex
 
 ---
 
 ## Summary
 
 **Total findings:** 5
-- Critical: 1 (missing user-facing documentation)
-- Important: 3 (missing reference docs, CLI help gaps)
-- Minor: 1 (code documentation quality)
+- Critical: 2 (incorrect docs that mislead users)
+- Important: 2 (missing documentation)
+- Minor: 1 (clarity improvement)
 
 **Key concerns:**
-1. `README.md` was not updated to document the new `reanchor` and `transfer` commands.
-2. No OpenSpec change exists for these new commands, which is inconsistent with project practice.
-3. Code lacks JSDoc for exported functions.
+1. README shows commands as `fleet reanchor` and `fleet transfer` but they only work as `fleet vessel <vessel> reanchor/transfer`
+2. README mentions `--move` flag that doesn't exist in the code
+3. `rechristen` command is completely undocumented in README
 
 ---
 
-## Missing Documentation
+## Existing Documentation Issues
 
-### Finding 1: README does not document the new reanchor and transfer commands
+### Finding 1: Incorrect command syntax in README
 
-**Context:** The branch adds two new CLI commands (`reanchor` and `transfer`) but does not update user-facing documentation.
+**Location:** `README.md:77-78` and `README.md:90-91`
 
-**Location:** `src/cli.js:16-17`, `src/commands/reanchor.js`, `src/commands/transfer.js`
+**Issue:** The README shows `fleet reanchor` and `fleet transfer` as standalone commands, but the implementation only supports them as subcommands of `fleet vessel`.
 
-**Missing documentation:**
-1. `fleet reanchor <vessel> <new-target> [--move]` — Move a vessel's target location within a fleet
-2. `fleet transfer <vessel> <target-manifest> [new-target] [--move]` — Transfer a vessel to another fleet manifest
+**Impact:** Users will run these commands as documented and receive errors.
 
-**Suggested location:** `README.md` command reference section
-
-**Suggested content:**
+**Evidence:**
 ```markdown
-- `fleet reanchor <vessel> <new-target> [--move]` — Move a vessel's target location within the current fleet manifest. Use `--move` to also relocate the actual files.
-- `fleet transfer <vessel> <target-manifest> [new-target] [--move]` — Transfer a vessel from the current fleet to another fleet manifest. Use `--move` to also relocate the actual files.
+fleet reanchor app new-location              # Change vessel target path
+fleet transfer app ../other/fleet.yml        # Transfer vessel to another fleet
+```
+
+**Suggested fix:**
+```markdown
+fleet vessel app reanchor new-location              # Change vessel target path
+fleet vessel app transfer ../other/fleet.yml        # Transfer vessel to another fleet
 ```
 
 **Category:** Critical
 
 ---
 
-### Finding 2: No OpenSpec change for reanchor/transfer commands
+### Finding 2: Non-existent --move flag documented
 
-**Context:** Project practice (evident from other branches) is to document new features via OpenSpec proposals/specs/tasks under `openspec/changes/`.
+**Location:** `README.md:90-91`
 
-**Location:** No existing OpenSpec for this branch
+**Issue:** The README documents a `--move` flag that does not exist in the CLI implementation.
+
+**Impact:** Users trying to use `--move` will get an error or ignore the flag, not understanding it doesn't work.
+
+**Evidence:**
+```markdown
+- `fleet reanchor <vessel> <new-target> [--move] [-y|--yes]` — move a vessel's target location within the current fleet. Use `--move` to also move the actual files from the old target to the new target (prompts unless `-y`).
+- `fleet transfer <vessel> <target-manifest> [new-target] [--move] [-y|--yes]` — transfer a vessel from the current fleet to another fleet manifest. Use `--move` to also move the actual files to the new target location (prompts unless `-y`).
+```
+
+**Suggested fix:** Remove the `--move` flag from documentation, or verify if it should be implemented. Current code always moves files when both source and target exist (see `reanchor.js:81-86` and `transfer.js:81-100`).
+
+**Category:** Critical
+
+---
+
+## Missing Documentation
+
+### Finding 3: rechristen command undocumented
+
+**Location:** `README.md`
+
+**Context:** The `rechristen` command was added in this branch but is not documented anywhere in README.md.
 
 **Missing documentation:**
-1. A proposal explaining the motivation for reanchor and transfer commands
-2. A spec documenting command behavior, flags, and error cases
-3. A tasks file tracking implementation completion
+1. Quick start example showing usage
+2. Detailed command description with flags
 
-**Suggested location:** `openspec/changes/add-reanchor-transfer/` with:
-- `proposal.md` — Rationale for the commands
-- `specs/fleet/spec.md` — Detailed command specification
-- `tasks.md` — Implementation checklist
+**Suggested location:** `README.md` - add between `abandon` and `checkout` sections (after line 88)
 
-**Suggested content (proposal.md excerpt):**
+**Suggested content:**
 ```markdown
-## Motivation
+- `fleet vessel <vessel> rechristen <new-name>` — rename a vessel in the fleet manifest without changing its target location.
+```
 
-Users need to restructure their fleet as projects evolve:
-- Rename or relocate a vessel's target path (reanchor)
-- Move a vessel between fleet manifests (transfer)
-
-## Commands
-
-### reanchor
-Changes a vessel's target path within the same manifest.
-
-### transfer
-Removes a vessel from one manifest and adds it to another.
+And in quick start section:
+```markdown
+fleet vessel app rechristen new-app-name   # Rename a vessel in manifest
 ```
 
 **Category:** Important
 
 ---
 
-### Finding 3: No dedicated guide for fleet restructuring operations
+### Finding 4: CLI help text incomplete for transfer
 
-**Context:** These commands perform structural changes to fleet manifests. Users may need guidance on when to use each command and best practices.
+**Location:** `src/cli.js:196-201`
 
-**Location:** `src/commands/reanchor.js`, `src/commands/transfer.js`
-
-**Missing documentation:**
-1. When to use `reanchor` vs `transfer`
-2. Implications of `--move` flag (filesystem changes)
-3. Safety considerations (backup, manifest format preservation)
-
-**Suggested location:** `doc/guides/fleet-restructuring.md` (new file)
-
-**Category:** Important
-
----
-
-## CLI Help Text Issues
-
-### Finding 4: Help text formatting inconsistency
-
-**Location:** `src/cli.js:79-101`
-
-**Issue:** The help text for `reanchor` and `transfer` lacks blank lines between sections, making it less readable than other command help texts in the file.
+**Issue:** The CLI help text lists subcommands but doesn't show the optional `[new-target]` argument for transfer.
 
 **Current text:**
-```javascript
-case 'reanchor': {
-  console.log(`Usage:
-  fleet reanchor <vessel> <new-target> [--move]
-Description:
-  Move a vessel's target location within the current fleet...
-Options:
-  --move          Move the actual files to the new target location
-  -h, --help      Show this help message`);
+```markdown
+fleet vessel [vessel] transfer <target-manifest> [new-target]
 ```
 
 **Suggested improvement:**
-```javascript
-case 'reanchor': {
-  console.log(`Usage:
-  fleet reanchor <vessel> <new-target> [--move]
+```markdown
+fleet vessel [vessel] transfer <target-manifest> [new-target]
+```
 
-Description:
-  Move a vessel's target location within the current fleet. This updates the
-  target path in the manifest. Use --move to also move the actual files from
-  the old target to the new target location.
+This is actually correct in the code - but the description below should clarify that `new-target` is optional:
 
-Options:
-  --move          Move the actual files to the new target location
-  -h, --help     Show this help message`);
+**Suggested improvement for description:**
+```markdown
+Subcommands:
+  flag         Set the vessel's remote URL
+  backlog      Run backlog commands inside the vessel target
+  reanchor     Move the vessel's target location within the fleet
+  rechristen   Rename the vessel in the manifest
+  transfer     Transfer the vessel to another fleet manifest (optional new-target)
 ```
 
 **Category:** Minor
@@ -142,68 +130,58 @@ Options:
 
 ## Code Documentation Quality
 
-### Finding 5: Exported functions lack JSDoc
+### Finding 5: Well-documented new commands
 
-**Location:** 
-- `src/commands/reanchor.js:24` — `reanchorVessel()`
-- `src/commands/transfer.js:28` — `transferVessel()`
+**Location:** `src/commands/reanchor.js`, `src/commands/rechristen.js`, `src/commands/transfer.js`
 
-**Issue:** Both functions are exported and used by cli.js but lack JSDoc describing parameters, return values, and side effects.
+**Positive:** All three new command files have excellent JSDoc comments:
+- Function purpose clearly stated
+- All parameters documented with types
+- Return values documented
+- Exceptions documented with @throws
 
-**Code:**
-```javascript
-export async function reanchorVessel({
-  manifestPath,
-  vesselName,
-  newTarget,
-  moveFiles = false,
-}) {
-```
-
-**Suggested improvement:**
+**Example from reanchor.js:22-31:**
 ```javascript
 /**
- * Moves a vessel's target location within a fleet manifest.
+ * Reanchors a vessel to a new target location within a fleet manifest.
  *
- * @param {string} manifestPath - Path to the fleet manifest (.fleet.yml)
- * @param {string} vesselName - Name of the vessel to reanchor
- * @param {string} newTarget - New target path relative to manifest directory
- * @param {boolean} [moveFiles=false] - Whether to also move actual files on disk
+ * @param {Object} options - Options for reanchoring a vessel
+ * @param {string} options.manifestPath - Path to the fleet manifest
+ * @param {string} options.vesselName - Name of the vessel to reanchor
+ * @param {string} options.newTarget - New target path for the vessel
  * @returns {Promise<void>}
- * @throws {FleetConfigError} If vessel not found or target already exists
+ * @throws {FleetConfigError} If vessel name is missing, target is missing, or path validation fails
  */
-export async function reanchorVessel({...}) {
 ```
 
-**Category:** Minor
+**Category:** N/A - Positive observation
 
 ---
 
 ## Positive Observations
 
-- CLI command handling in `cli.js` follows existing patterns consistently
-- Both commands include proper error handling with informative messages
-- Error messages reference correct usage syntax
-- The `--move` flag provides clear safety semantics (only moves files when specified)
-- Input validation covers required parameters and provides helpful errors
+- Code files have comprehensive JSDoc documentation (reanchor.js, rechristen.js, transfer.js)
+- CLI help text (`printCommandUsage`) has been updated with all new subcommands
+- Error messages are clear and actionable (e.g., "Provide at most one vessel argument before the reanchor keyword")
+- New `src/lib/manifest.js` provides reusable helper functions with clear names
+- Manifest serialization/deserialization is centralized through `./add.js`
 
 ---
 
 ## Recommendations
 
 **Priority order:**
-1. Update `README.md` to document `reanchor` and `transfer` commands
-2. Create OpenSpec change (proposal/spec/tasks) to document the new feature set
-3. Add JSDoc to exported command functions
-4. Improve help text formatting for consistency
-5. Consider creating a restructuring guide for advanced use cases
+1. Fix critical incorrect command syntax in README (`fleet vessel` prefix required)
+2. Remove or clarify non-existent `--move` flag in documentation
+3. Add missing `rechristen` command documentation to README
+4. Add a guide explaining when to use each command (reanchor vs rechristen vs transfer)
 
-**Estimated effort:** Quick to Moderate
+**Estimated effort:** Quick (primarily README fixes)
 
 ---
 
 ## Notes
 
-- The implementation is functional and follows existing codebase patterns
-- No existing documentation was found to be incorrect (no breaking changes to documented behavior)
-- The branch adds 263 lines of code with good structure
+- The new commands can only be used as subcommands of `fleet vessel`, not as standalone commands
+- The file-moving logic in reanchor.js and transfer.js automatically handles file movement when both source and target exist - this behavior is not clearly communicated to users
+- The `rechristen` command only renames the vessel in the manifest without moving files - this distinction should be documented

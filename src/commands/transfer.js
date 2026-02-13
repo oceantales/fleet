@@ -1,22 +1,13 @@
-import { readFile, writeFile, rename, mkdir, access, constants } from 'node:fs/promises';
+import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { FleetConfigError } from '../lib/config.js';
 import { parseManifestFile, serializeManifest } from './add.js';
-import { loadManifest, manifestExists } from '../lib/manifest.js';
+import { loadManifest, manifestExists, pathExists, isPathInside } from '../lib/manifest.js';
 
-function isPathInside(childPath, parentPath) {
-  const resolvedChild = path.resolve(childPath);
-  const resolvedParent = path.resolve(parentPath);
-  return resolvedChild.startsWith(resolvedParent + path.sep) || resolvedChild === resolvedParent;
-}
-
-async function pathExists(filePath) {
-  try {
-    await access(filePath, constants.F_OK);
-    return true;
-  } catch {
-    return false;
-  }
+async function atomicWrite(filePath, content) {
+  const tempPath = `${filePath}.tmp.${Date.now()}`;
+  await writeFile(tempPath, content, 'utf8');
+  await rename(tempPath, filePath);
 }
 
 /**
@@ -113,7 +104,7 @@ export async function transferVessel({
   parsedTarget.vessels.push(newVessel);
 
   const serializedTarget = serializeManifest({ includes: parsedTarget.includes, crew: parsedTarget.crew, vessels: parsedTarget.vessels });
-  await writeFile(targetManifestPath, serializedTarget, 'utf8');
+  await atomicWrite(targetManifestPath, serializedTarget);
 
   console.log(`[transfer] Added "${vesselName}" to manifest ${targetManifestPath}`);
   console.log(`[transfer] Vessel target set to ${finalTarget}`);

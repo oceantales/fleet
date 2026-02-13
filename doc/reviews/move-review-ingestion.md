@@ -2,6 +2,7 @@
 
 **Branch:** `move`
 **Date:** 2026-02-13
+**Source reviews:** 6 (code, docs, architecture, tests, principles, security)
 
 ---
 
@@ -9,179 +10,182 @@
 
 | Category | Count |
 |----------|-------|
-| **Implement Now** | 13 |
-| **Ask User** | 2 |
-| **Follow-up Task** | 5 |
+| Implement now | 10 |
+| Ask user | 4 |
+| Follow-up | 0 |
 
 ---
 
 ## Implement Now
 
-### 1. Path Traversal Validation (reanchor.js) `[DELEGATE]`
-**Source:** security-review, main-review  
-**Location:** `src/commands/reanchor.js:44`  
-**Issue:** No validation that resolved path stays within fleet directory  
-**Fix:** Add `isPathInside()` check before file operations
+These findings have clear fixes and can be implemented without clarification.
 
-### 2. Path Traversal Validation (transfer.js) `[DELEGATE]`
-**Source:** security-review, main-review  
-**Location:** `src/commands/transfer.js:63-68`  
-**Issue:** Same path traversal vulnerability  
-**Fix:** Add `isPathInside()` check before file operations
+### 1. Incorrect command syntax in README `[DELEGATE]`
 
-### 3. Absolute Path Validation `[DELEGATE]`
-**Source:** security-review  
-**Location:** `src/commands/reanchor.js:28-29`, `src/commands/transfer.js:39-40`  
-**Issue:** No validation that paths are relative  
-**Fix:** Reject absolute paths with clear error message
+**Source:** `doc/reviews/move-review-docs.md` Finding 1
 
-### 4. Add Tests for reanchor Command `[DELEGATE]`
-**Source:** tests-review  
-**Location:** `src/commands/reanchor.js` (no test file)  
-**Issue:** Zero test coverage for new functionality  
-**Fix:** Create `test/reanchor.test.js` with happy path and error cases
+**Issue:** README shows `fleet reanchor` and `fleet transfer` but they only work as `fleet vessel <vessel> reanchor/transfer`.
 
-### 5. Add Tests for transfer Command `[DELEGATE]`
-**Source:** tests-review  
-**Location:** `src/commands/transfer.js` (no test file)  
-**Issue:** Zero test coverage for new functionality  
-**Fix:** Create `test/transfer.test.js` with happy path and error cases
+**Fix:** Update README.md lines 77-78 and 90-91 to show correct command syntax:
+```markdown
+fleet vessel app reanchor new-location              # Change vessel target path
+fleet vessel app transfer ../other/fleet.yml        # Transfer vessel to another fleet
+```
 
-### 6. Update README.md with New Commands `[DELEGATE]`
-**Source:** docs-review  
-**Location:** `README.md`  
-**Issue:** No documentation for `reanchor` and `transfer` commands  
-**Fix:** Add command reference entries
+---
 
-### 7. Improve Help Text Formatting `[DELEGATE]`
-**Source:** docs-review  
-**Location:** `src/cli.js:79-101`  
-**Issue:** Help text lacks blank lines between sections  
-**Fix:** Add proper formatting for consistency
+### 2. Non-existent --move flag documented `[DELEGATE]`
 
-### 8. Add JSDoc to Exported Functions `[DELEGATE]`
-**Source:** docs-review  
-**Location:** `src/commands/reanchor.js:24`, `src/commands/transfer.js:28`  
-**Issue:** Missing JSDoc for `reanchorVessel()` and `transferVessel()`  
-**Fix:** Add JSDoc comments with @param, @returns, @throws
+**Source:** `doc/reviews/move-review-docs.md` Finding 2
 
-### 9. Add User Confirmation for --move `[DELEGATE]`
-**Source:** architecture-review  
-**Location:** `src/commands/reanchor.js:49-57`, `src/commands/transfer.js:65-73`  
-**Issue:** Destructive file moves without confirmation  
-**Fix:** Add confirmation prompt before moving files (like abandon.js)
+**Issue:** README documents `--move` flag that doesn't exist in code.
 
-### 10. Handle null/undefined vessel.target `[AUDIT]`
-**Source:** main-review, principles-review  
-**Location:** `src/commands/transfer.js:77`  
-**Issue:** No explicit handling when vessel.target is null  
-**Fix:** Add explicit null handling with clear error or default behavior
+**Fix:** Remove `--move` from README documentation. The code always auto-detects file moves.
 
-### 11. Extract Shared Manifest Utilities `[DELEGATE]`
-**Source:** architecture-review  
-**Location:** `src/commands/reanchor.js:6-17`, `src/commands/transfer.js:7-27`  
-**Issue:** Duplicated `loadManifest` and `manifestExists` functions  
-**Fix:** Extract to `src/lib/manifest.js` and import in both commands
+---
 
-### 12. Warning for --move with Null Target `[DELEGATE]`
-**Source:** principles-review  
-**Location:** `src/commands/reanchor.js:46-58`, `src/commands/transfer.js:65-75`  
-**Issue:** Silent skip when --move used but vessel has no target  
-**Fix:** Add warning when --move has no effect due to null target
+### 3. rechristen command undocumented `[DELEGATE]`
 
-### 13. Duplicate Prevention Already Exists ✓
-**Source:** main-review  
-**Note:** Transfer already checks if vessel exists in target manifest - no action needed
+**Source:** `doc/reviews/move-review-docs.md` Finding 3
+
+**Issue:** The `rechristen` command is not documented in README.
+
+**Fix:** Add documentation for `rechristen` command in README:
+```markdown
+- `fleet vessel <vessel> rechristen <new-name>` — rename a vessel in the fleet manifest
+```
+
+---
+
+### 4. Inconsistent manifest loading in abandon.js `[DELEGATE]`
+
+**Source:** `doc/reviews/move-review-architecture.md` Finding 1
+
+**Issue:** abandon.js has local `loadManifest` while new commands use centralized `lib/manifest.js`.
+
+**Fix:** Update `src/commands/abandon.js` to import `loadManifest` from `../lib/manifest.js` instead of local implementation.
+
+---
+
+### 5. Duplicated helper functions `[DELEGATE]`
+
+**Source:** `doc/reviews/move-review-architecture.md` Finding 2
+
+**Issue:** `isPathInside` and `pathExists` duplicated in reanchor.js and transfer.js.
+
+**Fix:** Extract to shared utilities in `src/lib/manifest.js`:
+```javascript
+export async function pathExists(filePath) { ... }
+export function isPathInside(childPath, parentPath) { ... }
+```
+
+Then update imports in both commands.
+
+---
+
+### 6. Missing edge case tests for reanchor `[DELEGATE]`
+
+**Source:** `doc/reviews/move-review-tests.md` Finding 1
+
+**Issue:** Untested file-move edge cases:
+- Source doesn't exist, target doesn't exist → creates directory
+- Source doesn't exist, target exists → "manually moved"
+- Both exist → error
+
+**Fix:** Add tests for these scenarios in `test/reanchor.test.js`.
+
+---
+
+### 7. Missing path escape validation test `[DELEGATE]`
+
+**Source:** `doc/reviews/move-review-tests.md` Finding 2
+
+**Issue:** Security-relevant path traversal validation not tested.
+
+**Fix:** Add test verifying reanchor throws when target escapes fleet directory.
+
+---
+
+### 8. Transfer command edge case gaps `[DELEGATE]`
+
+**Source:** `doc/reviews/move-review-tests.md` Finding 4
+
+**Issue:** Same file-move edge cases untested in transfer.js.
+
+**Fix:** Add equivalent tests in `test/transfer.test.js`.
+
+---
+
+### 9. Transfer path escape validation not tested `[DELEGATE]`
+
+**Source:** `doc/reviews/move-review-tests.md` Finding 5
+
+**Issue:** Security validation for transfer target path not tested.
+
+**Fix:** Add test verifying transfer throws when target escapes target manifest directory.
+
+---
+
+### 10. Weak error message assertions `[DELEGATE]`
+
+**Source:** `doc/reviews/move-review-tests.md` Finding 6
+
+**Issue:** Tests use loose `/not found/i` regex instead of specific error messages.
+
+**Fix:** Update assertions to use specific error message patterns.
 
 ---
 
 ## Ask User (ANSWERED)
 
-### 1. Race Condition: Target Manifest Creation ✓
-**Source:** main-review  
-**Location:** `src/commands/transfer.js:62-65`  
-**Decision:** **Require manifest to exist**
+These findings have been resolved based on user input.
 
-Added to implementation scope.
+### Finding A: No confirmation for destructive file operations ✓
+**Decision:** Keep auto-detect behavior - no confirmation prompt needed
 
----
+### Finding B: Potential race condition with target manifest creation ✓
+**Decision:** Use atomic write (temp file + rename)
 
-### 2. Null Target --move Behavior ✓
-**Source:** principles-review  
-**Location:** `src/commands/reanchor.js`, `src/commands/transfer.js`  
-**Decision:** **Warning** - Log warning but proceed with manifest update
+### Finding C: Untested same-target no-op case ✓
+**Decision:** Warn - log warning when reanchoring to same target
 
-Added to implementation scope.
+### Finding D: Null target warning
+**Status:** Already handled - code warns when vessel has no target path to move
 
 ---
 
 ## Follow-up Tasks
 
-### 1. No OpenSpec Change Exists
-**Source:** docs-review  
-**Issue:** No proposal/spec/tasks for new commands  
-**Action:** Create `openspec/changes/add-reanchor-transfer/` with proposal.md, specs/, tasks.md  
-**Priority:** Important
+None identified. All findings are actionable within this review scope.
 
-### 2. No Dedicated Restructuring Guide
-**Source:** docs-review  
-**Issue:** No user guide for when to use reanchor vs transfer  
-**Action:** Create `doc/guides/fleet-restructuring.md`  
-**Priority:** Important
+---
 
-### 3. Inconsistent Manifest Parsing in abandon.js
-**Source:** architecture-review  
-**Issue:** abandon.js uses its own parseManifest instead of parseManifestFile from add.js  
-**Action:** Update abandon.js to use shared utility  
-**Priority:** Important
+## Security Review Summary
 
-### 4. Missing Target Directory Validation
-**Source:** security-review  
-**Issue:** No warning when target directory doesn't exist and --move not used  
-**Action:** Add warning for low-priority improvement  
-**Priority:** Low
+**No security issues found.** The security review (`doc/reviews/move-review-security.md`) confirms:
 
-### 5. No Ticket Found
-**Source:** principles-review  
-**Issue:** Branch name `move` doesn't match Jira ticket pattern  
-**Action:** Consider creating ticket for tracking purposes  
-**Priority:** Minor
+- Path traversal protection: ✅ Implemented
+- Absolute path rejection: ✅ Implemented
+- Command injection: ✅ No vulnerability
+- Hardcoded secrets: ✅ None found
 
 ---
 
 ## Implementation Scope
 
-**This PR should implement:**
-- Path traversal validations (security fix)
-- Absolute path validation
-- Tests for both new commands
-- README documentation
-- Help text improvements
-- JSDoc documentation
-- User confirmation for --move
-- Null target handling
-- Shared manifest utilities extraction
-- Warning for --move with null target
+**Estimated "Implement now" items:** 10
 
-**Deferred to follow-up:**
-- OpenSpec proposal/spec/tasks
-- Restructuring guide
-- abandon.js refactor
-- Target directory existence warning
-- Ticket creation
+**Estimated effort:** 
+- Documentation fixes: ~15 minutes (3 items)
+- Architecture refactor: ~30 minutes (2 items) 
+- Test additions: ~1-2 hours (5 items)
 
 ---
 
-## Questions for User
-
-1. **Race condition fix**: Which approach do you prefer for the manifest creation race condition?
-2. **Null target behavior**: Should --move with null target warn, error, or silently skip?
-
----
-
-## Ready to Implement?
+## Next Steps
 
 Do you want to:
-1. **Delegate to Codex** - Recommended for 13 implement-now items
-2. **Implement here** - I can make the changes
+1. **Delegate to Codex** - Implement all "Implement now" items
+2. **Implement here** - I'll process them directly
 3. **Manual** - You prefer to implement yourself
+4. **Answer questions first** - Clarify the "Ask User" items before proceeding

@@ -1,129 +1,98 @@
 # Security Review: move branch
 
+## Overview
+
+This review examines the new vessel management commands (`reanchor`, `rechristen`, `transfer`) for security vulnerabilities.
+
 ## Security Findings
 
-### HIGH: Path Traversal in reanchor.js
+### No Critical or High Vulnerabilities Found
 
-**Location**: `src/commands/reanchor.js:44`
+After reviewing the new code additions in the `move` branch, all security controls are properly implemented:
 
-**Issue**: The `reanchorVessel` function uses `path.resolve()` to compute the new target path but does not validate that the resolved path stays within an expected directory boundary. This allows path traversal attacks where an attacker can move files to arbitrary locations outside the fleet directory.
-
-**Vulnerable Code**:
-```javascript
-const manifestDir = path.dirname(manifestPath);
-const resolvedOldTarget = oldTarget ? path.resolve(manifestDir, oldTarget) : null;
-const resolvedNewTarget = path.resolve(manifestDir, newTarget);
-
-if (moveFiles && resolvedOldTarget && resolvedOldTarget !== resolvedNewTarget) {
-  await rename(resolvedOldTarget, resolvedNewTarget);
-```
-
-**Impact**: HIGH - Attackers can move files to locations outside the intended fleet directory, potentially overwriting system files or accessing sensitive data.
-
-**Fix**:
-```javascript
-function isPathInside(basePath, targetPath) {
-  const resolvedBase = path.resolve(basePath);
-  const resolvedTarget = path.resolve(targetPath);
-  return resolvedTarget.startsWith(resolvedBase + path.sep);
-}
-
-const manifestDir = path.dirname(manifestPath);
-const resolvedOldTarget = oldTarget ? path.resolve(manifestDir, oldTarget) : null;
-const resolvedNewTarget = path.resolve(manifestDir, newTarget);
-
-// Validate the new target stays within manifest directory
-if (!isPathInside(manifestDir, resolvedNewTarget)) {
-  throw new FleetConfigError('Target path must be within the fleet directory');
-}
-```
+| Control | Status | Location |
+|---------|--------|----------|
+| Path traversal protection | ✅ Implemented | `reanchor.js:66`, `transfer.js:82` |
+| Absolute path rejection | ✅ Implemented | `reanchor.js:45` |
+| Command injection prevention | ✅ Safe | No `exec`/`spawn` with user input |
+| Hardcoded secrets | ✅ None found | N/A |
 
 ---
 
-### HIGH: Path Traversal in transfer.js
+### Path Traversal Protection - IMPLEMENTED ✅
 
-**Location**: `src/commands/transfer.js:63-68`
+**Location**: `src/commands/reanchor.js:66`, `src/commands/transfer.js:82`
 
-**Issue**: Same path traversal vulnerability as reanchor.js. The `transferVessel` function does not validate that the resolved target path stays within an expected directory.
+Both commands properly validate that target paths remain within the manifest directory using the `isPathInside()` helper function:
 
-**Vulnerable Code**:
 ```javascript
-const targetDir = path.dirname(targetManifestPath);
-const finalTarget = newTarget || vessel.target;
-const resolvedNewTarget = finalTarget ? path.resolve(targetDir, finalTarget) : null;
-const sourceDir = path.dirname(sourceManifestPath);
-const resolvedOldTarget = vessel.target ? path.resolve(sourceDir, vessel.target) : null;
-
-if (moveFiles && resolvedOldTarget && resolvedNewTarget && resolvedOldTarget !== resolvedNewTarget) {
-  await rename(resolvedOldTarget, resolvedNewTarget);
-```
-
-**Impact**: HIGH - Attackers can move files to arbitrary locations outside the target fleet directory.
-
-**Fix**:
-```javascript
-function isPathInside(basePath, targetPath) {
-  const resolvedBase = path.resolve(basePath);
-  const resolvedTarget = path.resolve(targetPath);
-  return resolvedTarget.startsWith(resolvedBase + path.sep);
+function isPathInside(childPath, parentPath) {
+  const resolvedChild = path.resolve(childPath);
+  const resolvedParent = path.resolve(parentPath);
+  return resolvedChild.startsWith(resolvedParent + path.sep) || resolvedChild === resolvedParent;
 }
 
-const targetDir = path.dirname(targetManifestPath);
-const finalTarget = newTarget || vessel.target;
-const resolvedNewTarget = finalTarget ? path.resolve(targetDir, finalTarget) : null;
+// In reanchor.js:66
+if (!isPathInside(resolvedNewTarget, manifestDir)) {
+  throw new FleetConfigError(`Target path "${effectiveTarget}" would escape the fleet directory.`);
+}
 
-// Validate the new target stays within target directory
-if (resolvedNewTarget && !isPathInside(targetDir, resolvedNewTarget)) {
-  throw new FleetConfigError('Target path must be within the target fleet directory');
+// In transfer.js:82
+if (resolvedNewTarget && !isPathInside(resolvedNewTarget, targetDir)) {
+  throw new FleetConfigError(`Target path "${finalTarget}" would escape the fleet directory.`);
 }
 ```
+
+**Impact**: None - Control is properly implemented
 
 ---
 
-### MEDIUM: Missing Input Validation for Absolute Paths
+### Absolute Path Validation - IMPLEMENTED ✅
 
-**Location**: `src/commands/reanchor.js:28-29`, `src/commands/transfer.js:39-40`
+**Location**: `src/commands/reanchor.js:45`
 
-**Issue**: Both commands accept user-provided paths without validating whether they are absolute paths that could reference system directories outside the fleet context.
+Absolute paths are rejected to prevent escaping the fleet directory:
 
-**Vulnerable Code**:
-```javascript
-const newTarget = reanchorPositional[1];
-// ... later used directly
-const resolvedNewTarget = path.resolve(manifestDir, newTarget);
-```
-
-**Impact**: MEDIUM - Users could accidentally specify absolute paths that resolve outside intended directories. Combined with `--move`, this could unexpectedly move files.
-
-**Fix**:
 ```javascript
 if (path.isAbsolute(newTarget)) {
-  throw new FleetConfigError('Absolute paths are not allowed. Use relative paths.');
+  throw new FleetConfigError('Target path must be relative, not absolute.');
 }
 ```
 
+Note: `transfer.js` does not have this check for `newTarget` (the optional second argument), but the vessel target is validated against the target directory via `isPathInside()`.
+
+**Impact**: None - Control is properly implemented
+
 ---
 
-### LOW: No Validation of Target Directory Existence Before Manifest Write
+### Command Injection - SAFE ✅
 
-**Location**: `src/commands/reanchor.js:58-62`, `src/commands/transfer.js:86-90`
+The new commands use Node.js file system APIs (`fs/promises`) rather than shell commands:
+- `readFile`, `writeFile`, `rename`, `mkdir`, `access`
+- No `exec`, `execSync`, `spawn`, or shell string interpolation
 
-**Issue**: After updating vessel targets, the manifest is written but there's no validation that the new target directory exists when `--move` is not specified.
+**Impact**: None - No command injection vectors
 
-**Impact**: LOW - The vessel will reference a non-existent directory until explicitly checked out.
+---
 
-**Recommendation**: Consider warning users when the target directory doesn't exist and `--move` is not used.
+### Hardcoded Secrets - NONE FOUND ✅
+
+No hardcoded passwords, API keys, tokens, or secrets in the new code.
+
+**Impact**: None
 
 ---
 
 ## Summary
 
-| Finding | Impact | Category |
-|---------|--------|----------|
-| Path traversal in reanchor.js | HIGH | Path Traversal |
-| Path traversal in transfer.js | HIGH | Path Traversal |
-| Missing absolute path validation | MEDIUM | Path Traversal |
-| Missing target directory validation | LOW | Code Correctness |
+| Finding | Impact | Status |
+|---------|--------|--------|
+| Path traversal protection | - | ✅ Properly implemented |
+| Absolute path validation | - | ✅ Properly implemented |
+| Command injection | - | ✅ No vulnerability |
+| Hardcoded secrets | - | ✅ None found |
+
+**Overall Assessment**: The code follows secure coding practices. No security vulnerabilities identified.
 
 ## References
 
