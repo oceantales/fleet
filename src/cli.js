@@ -2,6 +2,8 @@ import process from 'process';
 import { createRequire } from 'module';
 import path from 'path';
 import { access } from 'fs/promises';
+import os from 'os';
+import dotenv from 'dotenv';
 import { loadFleetConfig, FleetConfigError } from './lib/config.js';
 import { checkoutVessels } from './commands/checkout.js';
 import { reportStatus, resolveManifestPath } from './commands/status.js';
@@ -19,6 +21,26 @@ import { transferVessel } from './commands/transfer.js';
 const require = createRequire(import.meta.url);
 const pkg = require('../package.json');
 const HELP_FLAGS = new Set(['-h', '--help']);
+
+async function loadEnvFile(filePath) {
+  try {
+    const { readFile } = await import('fs/promises');
+    const content = await readFile(filePath, 'utf-8');
+    const vars = dotenv.parse(content);
+    for (const [key, value] of Object.entries(vars)) {
+      if (!(key in process.env)) {
+        process.env[key] = value;
+      }
+    }
+  } catch {
+    // Ignore missing files
+  }
+}
+
+async function loadEnvFiles(cwd) {
+  await loadEnvFile(path.join(os.homedir(), '.config', 'fleet', '.env'));
+  await loadEnvFile(path.join(cwd, '.env'));
+}
 
 async function fileExists(filePath) {
   try {
@@ -290,6 +312,8 @@ Options:
 }
 
 async function main() {
+  await loadEnvFiles(process.cwd());
+
   const argv = process.argv.slice(2);
   const commandRaw = argv[0];
 

@@ -36,6 +36,7 @@
     "node": ">=18"
   },
   "dependencies": {
-    "backlog.md": "^1.25.1"
+    "backlog.md": "^1.25.1",
+    "dotenv": "^17.3.1"
   }
 }
