@@ -86,7 +86,8 @@ By default Fleet looks for `.fleet.yml` in the current directory. If not found, 
 
 - `fleet init` — scaffolds a commented `.fleet.yml` manifest in the current directory.
 - `fleet acquire <remote|path> [target] [--name <name>] [--description <text>]` — acquires a vessel from a remote hub or existing vessel berth. The target path is relative to the manifest directory and the vessel name is automatically appended (e.g., `acquire remote.git apps/` creates target `apps/vessel-name`).
-- `fleet acquire --fleet <path> [--name <name>]` — adds another Fleet manifest to the current manifest’s `includes` list (accepts a directory containing `.fleet.yml` or a direct path to the file). Passing a `.fleet.yml` file without `--fleet` automatically triggers this mode.
+- `fleet acquire --launch <name> [target] [--provider gitlab|github] [--private|--public] [--default-branch <branch>]` — creates a new vessel from scratch. Initializes a local git repository and optionally creates a remote repository on GitHub or GitLab.
+- `fleet acquire --fleet <path> [--name <name>]` — adds another Fleet manifest to the current manifest's `includes` list (accepts a directory containing `.fleet.yml` or a direct path to the file). Passing a `.fleet.yml` file without `--fleet` automatically triggers this mode.
 - `fleet abandon <vessel> [--adrift|--scuttle] [-y|--yes]` — remove a vessel from the manifest; default adrift keeps files, `--scuttle` deletes the directory (prompts unless `-y`).
 - `fleet vessel <vessel> reanchor <new-target> [--name <new-name>]` — move a vessel's target location within the current fleet. The vessel name is automatically appended to the target path (e.g., `reanchor apps/` moves to `apps/vessel-name/`). Files are moved automatically. Use `--name` to also rename the vessel.
 - `fleet vessel <vessel> transfer <target-manifest> [new-target]` — transfer a vessel from the current fleet to another fleet manifest. The new target path is appended with the vessel name (e.g., transfer to `other/` with vessel `f.notes` becomes `other/f.notes`). Files are moved automatically.
@@ -190,6 +191,16 @@ Keep dependencies minimal so that global installs stay fast. The CLI relies on t
 - **Git not found** – Ensure Git is installed and the `git` executable is on your `PATH` (run `git --version` to confirm).
 - **Network timeouts during clone** – Retry once your VPN or internet connection is stable; Fleet surfaces Git's own error output.
 - **Permission denied** – Confirm your SSH keys or access tokens allow cloning the remote defined in the manifest.
+
+## Environment Variables
+
+Fleet supports the following environment variables:
+
+- `FLEET_DEFAULT_PROVIDER` — Default provider for `--launch` (set to `gitlab` or `github`).
+- `FLEET_DEFAULT_VISIBILITY` — Default visibility for remote repos (set to `public` or `private`).
+- `FLEET_DEFAULT_BRANCH` — Default git branch name (default: `main`).
+
+See `.env.sample` for a template (copy to `.env` and run `chmod 600 .env`).
 
 ## Contributing
 

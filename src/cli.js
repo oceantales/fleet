@@ -2,6 +2,8 @@ import process from 'process';
 import { createRequire } from 'module';
 import path from 'path';
 import { access } from 'fs/promises';
+import os from 'os';
+import dotenv from 'dotenv';
 import { loadFleetConfig, FleetConfigError } from './lib/config.js';
 import { checkoutVessels } from './commands/checkout.js';
 import { reportStatus, resolveManifestPath } from './commands/status.js';
@@ -19,6 +21,26 @@ import { transferVessel } from './commands/transfer.js';
 const require = createRequire(import.meta.url);
 const pkg = require('../package.json');
 const HELP_FLAGS = new Set(['-h', '--help']);
+
+async function loadEnvFile(filePath) {
+  try {
+    const { readFile } = await import('fs/promises');
+    const content = await readFile(filePath, 'utf-8');
+    const vars = dotenv.parse(content);
+    for (const [key, value] of Object.entries(vars)) {
+      if (!(key in process.env)) {
+        process.env[key] = value;
+      }
+    }
+  } catch {
+    // Ignore missing files
+  }
+}
+
+async function loadEnvFiles(cwd) {
+  await loadEnvFile(path.join(os.homedir(), '.config', 'fleet', '.env'));
+  await loadEnvFile(path.join(cwd, '.env'));
+}
 
 async function fileExists(filePath) {
   try {
@@ -83,6 +105,8 @@ Options:
 
   fleet acquire [--fleet] <path> [--name <name>]
 
+  fleet acquire --launch <name> [target] [--provider gitlab|github] [--org <org>] [--local-only] [--private|--public]
+
 Description:
   Acquire a vessel from a remote hub or existing vessel berth. The target path
   is relative to the manifest directory and the vessel name is automatically
@@ -93,8 +117,17 @@ Description:
   When including a sub-fleet, Fleet adds it to the nearest manifest's includes
   list instead of creating a vessel entry.
 
+  Use --launch to create a new vessel: creates a local git repository.
+  Use --provider or FLEET_DEFAULT_PROVIDER to also create a remote repository.
+
 Options:
   --fleet [path]  Include the specified sub-fleet (.fleet.yml) instead of adding a vessel; when path is omitted, use the positional <path>
+  --launch        Create a new vessel (local git repository)
+  --provider      Git provider: gitlab or github (uses glab/gh CLI). Overrides FLEET_DEFAULT_PROVIDER env var.
+  --org           Organization or group namespace for the remote repository. Defaults to authenticated user.
+  --local-only    Create local repo only, ignore FLEET_DEFAULT_PROVIDER env var
+  --private       Make the repository private (default)
+  --public        Make the repository public
   --name <name>   Optional label to store with the vessel or included sub-fleet
   --description   Optional description for the vessel
   --checkout      Clone newly acquired vessels after manifest update
@@ -281,6 +314,8 @@ Options:
 }
 
 async function main() {
+  await loadEnvFiles(process.cwd());
+
   const argv = process.argv.slice(2);
   const commandRaw = argv[0];
 
@@ -392,6 +427,11 @@ async function main() {
       let providedDescription = null;
       let checkoutAfterAcquire = false;
       let musterAfterCheckout = false;
+      let launchMode = false;
+      let launchProvider = null;
+      let launchPrivate = null;
+      let launchLocalOnly = false;
+      let launchOrg = null;
       const positional = [];
 
       for (let i = 0; i < commandArgs.length; i += 1) {
@@ -469,6 +509,67 @@ async function main() {
           }
           continue;
         }
+        if (arg === '--launch') {
+          launchMode = true;
+          continue;
+        }
+        if (arg === '--provider' || arg === '-p') {
+          const next = commandArgs[i + 1];
+          if (!next || next.startsWith('-')) {
+            console.error('Missing provider after --provider');
+            process.exitCode = 1;
+            return;
+          }
+          launchProvider = next;
+          i += 1;
+          continue;
+        }
+        if (arg.startsWith('--provider=') || arg.startsWith('-p=')) {
+          launchProvider = arg.includes('=') ? arg.slice(arg.indexOf('=') + 1) : null;
+          if (!launchProvider) {
+            console.error('Missing provider after --provider');
+            process.exitCode = 1;
+            return;
+          }
+          continue;
+        }
+        if (arg === '--private') {
+          launchPrivate = true;
+          continue;
+        }
+        if (arg === '--public') {
+          launchPrivate = false;
+          continue;
+        }
+        if (arg === '--local-only') {
+          launchLocalOnly = true;
+          continue;
+        }
+        if (arg === '--org' || arg === '-o') {
+          const next = commandArgs[i + 1];
+          if (!next || next.startsWith('-')) {
+            console.error('Missing org after --org');
+            process.exitCode = 1;
+            return;
+          }
+          launchOrg = next;
+          i += 1;
+          continue;
+        }
+        if (arg.startsWith('--org=') || arg.startsWith('-o=')) {
+          launchOrg = arg.includes('=') ? arg.slice(arg.indexOf('=') + 1) : null;
+          if (!launchOrg) {
+            console.error('Missing org after --org');
+            process.exitCode = 1;
+            return;
+          }
+          continue;
+        }
+        if (arg.startsWith('-')) {
+          console.error(`Unknown option: ${arg}`);
+          process.exitCode = 1;
+          return;
+        }
         positional.push(arg);
       }
 
@@ -494,11 +595,31 @@ async function main() {
         return;
       }
 
-      const remote = positional[0];
-      const target = positional[1];
+      const remoteArg = positional[0];
+      let target = positional[1];
       const description = providedDescription;
 
-      if (!remote) {
+      let effectiveProvider = null;
+      if (!launchLocalOnly) {
+        effectiveProvider = launchProvider || process.env.FLEET_DEFAULT_PROVIDER || null;
+      }
+      let effectivePrivate = launchPrivate;
+      if (effectivePrivate === null && process.env.FLEET_DEFAULT_VISIBILITY) {
+        effectivePrivate = process.env.FLEET_DEFAULT_VISIBILITY === 'private';
+      }
+      const defaultBranch = process.env.FLEET_DEFAULT_BRANCH || 'main';
+
+      let launchName = null;
+      let launchTarget = null;
+      let effectiveRemote = remoteArg;
+      if (launchMode) {
+        launchName = remoteArg;
+        launchTarget = target;
+        target = null;
+        effectiveRemote = null;
+      }
+
+      if (!effectiveRemote && !launchMode) {
         console.error('Remote URL or path required: fleet acquire <remote|path> [target] [--name <name>] [--description <text>]');
         process.exitCode = 1;
         return;
@@ -510,11 +631,18 @@ async function main() {
         await acquireVessel({
           manifestPath: fleet.manifestPath,
           existingVessels: vessels,
-          remote,
+          remote: effectiveRemote,
           target,
-          name: providedName,
+          name: launchMode ? launchName : providedName,
           description,
           fleetPath,
+          launch: launchMode ? {
+            provider: effectiveProvider,
+            org: launchOrg,
+            private: effectivePrivate,
+            defaultBranch,
+            target: launchTarget,
+          } : null,
         });
 
         if (checkoutAfterAcquire) {
