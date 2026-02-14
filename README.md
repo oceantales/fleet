@@ -200,6 +200,8 @@ Fleet supports the following environment variables:
 - `FLEET_DEFAULT_VISIBILITY` — Default visibility for remote repos (set to `public` or `private`).
 - `FLEET_DEFAULT_BRANCH` — Default git branch name (default: `main`).
 
+See `.env.sample` for a template (copy to `.env` and run `chmod 600 .env`).
+
 ## Contributing
 
 See [CONTRIBUTING.md](./CONTRIBUTING.md) for setup instructions, coding standards, and how to report issues. Please also review the [Code of Conduct](./CODE_OF_CONDUCT.md).
