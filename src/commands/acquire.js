@@ -20,9 +20,45 @@ async function pathIsDirectory(maybePath) {
   }
 }
 
+/**
+ * Check if a command exists on the system PATH.
+ * @param {string} command - The command name to check
+ * @returns {boolean} True if command exists, false otherwise
+ */
 function commandExists(command) {
+  if (!/^[a-zA-Z0-9._-]+$/.test(command)) {
+    return false;
+  }
   try {
     execSync(`command -v ${command}`, { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Validates vessel name to prevent shell injection.
+ * @param {string} name - The vessel name to validate
+ * @throws {FleetConfigError} If name contains invalid characters
+ */
+function validateVesselName(name) {
+  if (!/^[a-zA-Z0-9._-]+$/.test(name)) {
+    throw new FleetConfigError(
+      `Invalid vessel name "${name}". Use only alphanumeric characters, dots, hyphens, and underscores.`,
+    );
+  }
+}
+
+/**
+ * Check if user is authenticated with the given provider CLI.
+ * @param {string} provider - 'gitlab' or 'github'
+ * @returns {boolean} True if authenticated, false otherwise
+ */
+function isAuthenticated(provider) {
+  const cmd = provider === 'gitlab' ? 'glab' : 'gh';
+  try {
+    execSync(`${cmd} auth status`, { stdio: 'ignore' });
     return true;
   } catch {
     return false;
@@ -48,6 +84,8 @@ async function readOriginRemote(repoPath) {
 }
 
 async function launchVessel({ name, target, provider, isPrivate, defaultBranch, manifestPath, existingVessels }) {
+  validateVesselName(name);
+
   const manifestDir = path.dirname(manifestPath);
   const vesselName = name;
   let effectiveTarget = vesselName;
@@ -58,7 +96,15 @@ async function launchVessel({ name, target, provider, isPrivate, defaultBranch, 
   }
 
   const targetExists = await pathIsDirectory(effectiveTarget);
-  if (!targetExists) {
+  if (targetExists) {
+    try {
+      await resolveRepoRoot(effectiveTarget);
+    } catch {
+      throw new FleetConfigError(
+        `Target path "${effectiveTarget}" exists but is not a git repository. Please use an empty directory or a git repository.`,
+      );
+    }
+  } else {
     await mkdir(effectiveTarget, { recursive: true });
     await runGit(['init', '-b', defaultBranch], { cwd: effectiveTarget });
 
@@ -76,12 +122,17 @@ async function launchVessel({ name, target, provider, isPrivate, defaultBranch, 
       if (!commandExists('glab')) {
         throw new FleetConfigError('glab CLI is not installed. Install it from https://gitlab.com/gitlab-org/cli');
       }
+      if (!isAuthenticated('gitlab')) {
+        throw new FleetConfigError(
+          'Not authenticated with GitLab. Run "glab auth login" first.',
+        );
+      }
       const visibility = isPrivate === false ? 'public' : 'private';
       try {
-        const output = execSync(`glab repo create ${vesselName} --${visibility} --description "Created via Fleet" --defaultBranch ${defaultBranch}`, {
-          cwd: effectiveTarget,
-          encoding: 'utf-8',
-        });
+        const output = execSync(
+          ['glab', 'repo', 'create', vesselName, `--${visibility}`, '--description', 'Created via Fleet', '--defaultBranch', defaultBranch],
+          { cwd: effectiveTarget, encoding: 'utf-8' },
+        );
         const urlMatch = output.match(/https?:\/\/[^\s]+/);
         if (urlMatch) {
           remoteUrl = urlMatch[0].replace('https://', 'git@gitlab.com:').replace('.git/', '.git');
@@ -93,12 +144,17 @@ async function launchVessel({ name, target, provider, isPrivate, defaultBranch, 
       if (!commandExists('gh')) {
         throw new FleetConfigError('gh CLI is not installed. Install it from https://cli.github.com');
       }
+      if (!isAuthenticated('github')) {
+        throw new FleetConfigError(
+          'Not authenticated with GitHub. Run "gh auth login" first.',
+        );
+      }
       const visibility = isPrivate === false ? 'public' : 'private';
       try {
-        const output = execSync(`gh repo create ${vesselName} --${visibility} --source=. --clone=false --description "Created via Fleet"`, {
-          cwd: effectiveTarget,
-          encoding: 'utf-8',
-        });
+        const output = execSync(
+          ['gh', 'repo', 'create', vesselName, `--${visibility}`, '--source=.', '--clone=false', '--description', 'Created via Fleet'],
+          { cwd: effectiveTarget, encoding: 'utf-8' },
+        );
         const urlMatch = output.match(/https?:\/\/[^\s]+/);
         if (urlMatch) {
           remoteUrl = urlMatch[0].replace('https://', 'git@github.com:').replace('.git/', '.git');
