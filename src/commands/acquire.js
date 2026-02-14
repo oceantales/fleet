@@ -2,6 +2,7 @@ import { access, stat, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { constants } from 'node:fs';
 import { execSync } from 'node:child_process';
+import { execa } from 'execa';
 import { FleetConfigError } from '../lib/config.js';
 import { runGit } from '../lib/git.js';
 import {
@@ -130,11 +131,12 @@ async function launchVessel({ name, target, provider, org, isPrivate, defaultBra
       const visibility = isPrivate === false ? 'public' : 'private';
       const repoPath = org ? `${org}/${vesselName}` : vesselName;
       try {
-        const output = execSync(
-          ['glab', 'repo', 'create', repoPath, `--${visibility}`, '--description', 'Created via Fleet', '--defaultBranch', defaultBranch],
-          { cwd: effectiveTarget, encoding: 'utf-8' },
+        const { stdout } = await execa(
+          'glab',
+          ['repo', 'create', repoPath, `--${visibility}`, '--description', 'Created via Fleet', '--defaultBranch', defaultBranch],
+          { cwd: effectiveTarget },
         );
-        const urlMatch = output.match(/https?:\/\/[^\s]+/);
+        const urlMatch = stdout.match(/https?:\/\/[^\s]+/);
         if (urlMatch) {
           remoteUrl = urlMatch[0].replace('https://', 'git@gitlab.com:').replace('.git/', '.git');
         }
@@ -153,11 +155,12 @@ async function launchVessel({ name, target, provider, org, isPrivate, defaultBra
       const visibility = isPrivate === false ? 'public' : 'private';
       const repoPath = org ? `${org}/${vesselName}` : vesselName;
       try {
-        const output = execSync(
-          ['gh', 'repo', 'create', repoPath, `--${visibility}`, '--source=.', '--clone=false', '--description', 'Created via Fleet'],
-          { cwd: effectiveTarget, encoding: 'utf-8' },
+        const { stdout } = await execa(
+          'gh',
+          ['repo', 'create', repoPath, `--${visibility}`, '--source=.', '--clone=false', '--description', 'Created via Fleet'],
+          { cwd: effectiveTarget },
         );
-        const urlMatch = output.match(/https?:\/\/[^\s]+/);
+        const urlMatch = stdout.match(/https?:\/\/[^\s]+/);
         if (urlMatch) {
           remoteUrl = urlMatch[0].replace('https://', 'git@github.com:').replace('.git/', '.git');
         }
