@@ -105,7 +105,7 @@ Options:
 
   fleet acquire [--fleet] <path> [--name <name>]
 
-  fleet acquire --launch <name> [target] [--provider gitlab|github] [--private|--public]
+  fleet acquire --launch <name> [target] [--provider gitlab|github] [--local-only] [--private|--public]
 
 Description:
   Acquire a vessel from a remote hub or existing vessel berth. The target path
@@ -117,13 +117,14 @@ Description:
   When including a sub-fleet, Fleet adds it to the nearest manifest's includes
   list instead of creating a vessel entry.
 
-  Use --launch to create a new vessel: this creates a local git repository and
-  optionally creates a remote repository on GitLab or GitHub.
+  Use --launch to create a new vessel: creates a local git repository.
+  Use --provider or FLEET_DEFAULT_PROVIDER to also create a remote repository.
 
 Options:
   --fleet [path]  Include the specified sub-fleet (.fleet.yml) instead of adding a vessel; when path is omitted, use the positional <path>
-  --launch        Create a new vessel (local repo, optionally remote)
-  --provider      Git provider: gitlab or github (uses glab/gh CLI)
+  --launch        Create a new vessel (local git repository)
+  --provider      Git provider: gitlab or github (uses glab/gh CLI). Overrides FLEET_DEFAULT_PROVIDER env var.
+  --local-only    Create local repo only, ignore FLEET_DEFAULT_PROVIDER env var
   --private       Make the repository private (default)
   --public        Make the repository public
   --name <name>   Optional label to store with the vessel or included sub-fleet
@@ -428,6 +429,7 @@ async function main() {
       let launchMode = false;
       let launchProvider = null;
       let launchPrivate = null;
+      let launchLocalOnly = false;
       const positional = [];
 
       for (let i = 0; i < commandArgs.length; i += 1) {
@@ -537,6 +539,10 @@ async function main() {
           launchPrivate = false;
           continue;
         }
+        if (arg === '--local-only') {
+          launchLocalOnly = true;
+          continue;
+        }
         positional.push(arg);
       }
 
@@ -566,7 +572,10 @@ async function main() {
       let target = positional[1];
       const description = providedDescription;
 
-      let effectiveProvider = launchProvider || process.env.FLEET_DEFAULT_PROVIDER || null;
+      let effectiveProvider = null;
+      if (!launchLocalOnly) {
+        effectiveProvider = launchProvider || process.env.FLEET_DEFAULT_PROVIDER || null;
+      }
       let effectivePrivate = launchPrivate;
       if (effectivePrivate === null && process.env.FLEET_DEFAULT_VISIBILITY) {
         effectivePrivate = process.env.FLEET_DEFAULT_VISIBILITY === 'private';
