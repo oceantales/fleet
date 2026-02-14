@@ -141,6 +141,16 @@ async function launchVessel({ name, target, provider, org, isPrivate, defaultBra
           remoteUrl = urlMatch[0].replace('https://', 'git@gitlab.com:').replace('.git/', '.git');
         }
       } catch (error) {
+        const errorMsg = error.message || '';
+        const remoteUrl = provider === 'gitlab'
+          ? `git@gitlab.com:${repoPath}.git`
+          : `git@github.com:${repoPath}.git`;
+        
+        if (errorMsg.toLowerCase().includes('already exists') || errorMsg.toLowerCase().includes('has already been taken')) {
+          throw new FleetConfigError(
+            `Repository "${repoPath}" already exists.\nTo acquire it, run:\n  fleet acquire ${remoteUrl} ${vesselName}/`,
+          );
+        }
         throw new FleetConfigError(`Failed to create GitLab repo: ${error.message}`);
       }
     } else if (provider === 'github') {
@@ -165,6 +175,14 @@ async function launchVessel({ name, target, provider, org, isPrivate, defaultBra
           remoteUrl = urlMatch[0].replace('https://', 'git@github.com:').replace('.git/', '.git');
         }
       } catch (error) {
+        const errorMsg = error.message || '';
+        const remoteUrl = `git@github.com:${repoPath}.git`;
+        
+        if (errorMsg.toLowerCase().includes('already exists')) {
+          throw new FleetConfigError(
+            `Repository "${repoPath}" already exists.\nTo acquire it, run:\n  fleet acquire ${remoteUrl} ${vesselName}/`,
+          );
+        }
         throw new FleetConfigError(`Failed to create GitHub repo: ${error.message}`);
       }
     } else {
