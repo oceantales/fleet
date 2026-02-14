@@ -565,6 +565,11 @@ async function main() {
           }
           continue;
         }
+        if (arg.startsWith('-')) {
+          console.error(`Unknown option: ${arg}`);
+          process.exitCode = 1;
+          return;
+        }
         positional.push(arg);
       }
 
