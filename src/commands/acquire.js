@@ -83,7 +83,7 @@ async function readOriginRemote(repoPath) {
   return remote;
 }
 
-async function launchVessel({ name, target, provider, isPrivate, defaultBranch, manifestPath, existingVessels }) {
+async function launchVessel({ name, target, provider, org, isPrivate, defaultBranch, manifestPath, existingVessels }) {
   validateVesselName(name);
 
   const manifestDir = path.dirname(manifestPath);
@@ -128,9 +128,10 @@ async function launchVessel({ name, target, provider, isPrivate, defaultBranch, 
         );
       }
       const visibility = isPrivate === false ? 'public' : 'private';
+      const repoPath = org ? `${org}/${vesselName}` : vesselName;
       try {
         const output = execSync(
-          ['glab', 'repo', 'create', vesselName, `--${visibility}`, '--description', 'Created via Fleet', '--defaultBranch', defaultBranch],
+          ['glab', 'repo', 'create', repoPath, `--${visibility}`, '--description', 'Created via Fleet', '--defaultBranch', defaultBranch],
           { cwd: effectiveTarget, encoding: 'utf-8' },
         );
         const urlMatch = output.match(/https?:\/\/[^\s]+/);
@@ -150,9 +151,10 @@ async function launchVessel({ name, target, provider, isPrivate, defaultBranch, 
         );
       }
       const visibility = isPrivate === false ? 'public' : 'private';
+      const repoPath = org ? `${org}/${vesselName}` : vesselName;
       try {
         const output = execSync(
-          ['gh', 'repo', 'create', vesselName, `--${visibility}`, '--source=.', '--clone=false', '--description', 'Created via Fleet'],
+          ['gh', 'repo', 'create', repoPath, `--${visibility}`, '--source=.', '--clone=false', '--description', 'Created via Fleet'],
           { cwd: effectiveTarget, encoding: 'utf-8' },
         );
         const urlMatch = output.match(/https?:\/\/[^\s]+/);
@@ -260,6 +262,7 @@ export async function acquireVessel({ manifestPath, existingVessels, remote, tar
       name,
       target: launch.target,
       provider: launch.provider,
+      org: launch.org,
       isPrivate: launch.private,
       defaultBranch: launch.defaultBranch,
       manifestPath,

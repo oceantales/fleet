@@ -105,7 +105,7 @@ Options:
 
   fleet acquire [--fleet] <path> [--name <name>]
 
-  fleet acquire --launch <name> [target] [--provider gitlab|github] [--local-only] [--private|--public]
+  fleet acquire --launch <name> [target] [--provider gitlab|github] [--org <org>] [--local-only] [--private|--public]
 
 Description:
   Acquire a vessel from a remote hub or existing vessel berth. The target path
@@ -124,6 +124,7 @@ Options:
   --fleet [path]  Include the specified sub-fleet (.fleet.yml) instead of adding a vessel; when path is omitted, use the positional <path>
   --launch        Create a new vessel (local git repository)
   --provider      Git provider: gitlab or github (uses glab/gh CLI). Overrides FLEET_DEFAULT_PROVIDER env var.
+  --org           Organization or group namespace for the remote repository. Defaults to authenticated user.
   --local-only    Create local repo only, ignore FLEET_DEFAULT_PROVIDER env var
   --private       Make the repository private (default)
   --public        Make the repository public
@@ -430,6 +431,7 @@ async function main() {
       let launchProvider = null;
       let launchPrivate = null;
       let launchLocalOnly = false;
+      let launchOrg = null;
       const positional = [];
 
       for (let i = 0; i < commandArgs.length; i += 1) {
@@ -543,6 +545,26 @@ async function main() {
           launchLocalOnly = true;
           continue;
         }
+        if (arg === '--org' || arg === '-o') {
+          const next = commandArgs[i + 1];
+          if (!next || next.startsWith('-')) {
+            console.error('Missing org after --org');
+            process.exitCode = 1;
+            return;
+          }
+          launchOrg = next;
+          i += 1;
+          continue;
+        }
+        if (arg.startsWith('--org=') || arg.startsWith('-o=')) {
+          launchOrg = arg.includes('=') ? arg.slice(arg.indexOf('=') + 1) : null;
+          if (!launchOrg) {
+            console.error('Missing org after --org');
+            process.exitCode = 1;
+            return;
+          }
+          continue;
+        }
         positional.push(arg);
       }
 
@@ -611,6 +633,7 @@ async function main() {
           fleetPath,
           launch: launchMode ? {
             provider: effectiveProvider,
+            org: launchOrg,
             private: effectivePrivate,
             defaultBranch,
             target: launchTarget,
