@@ -68,3 +68,29 @@ test('format respects scoped entries', () => {
   const lines = formatFleetStatusLines({ entries: scoped, showAll: true, showRebase: false, deep: false, styles, cwd });
   assert(lines.some((l) => l.includes('lib-app')));
 });
+
+test('scopeEntries keeps duplicate names isolated by source manifest', () => {
+  const duplicateEntries = [
+    {
+      vessel: { name: 'agents', source: '/work/.fleet.yml' },
+      summary: { isClean: true, sync: { isInSync: true }, branch: 'main' },
+    },
+    {
+      vessel: { name: 'agents', source: '/srv/platform/.fleet.yml', sourceName: 'platform' },
+      summary: { isClean: true, sync: { isInSync: true }, branch: 'main' },
+    },
+  ];
+  const duplicateGraph = new Map([
+    ['/work/.fleet.yml', ['/srv/platform/.fleet.yml']],
+    ['/srv/platform/.fleet.yml', []],
+  ]);
+
+  const scoped = scopeEntries(duplicateEntries, {
+    targetArg: '/srv/platform',
+    cwd,
+    manifestGraph: duplicateGraph,
+  });
+
+  assert.equal(scoped.length, 1);
+  assert.equal(scoped[0].vessel.source, '/srv/platform/.fleet.yml');
+});

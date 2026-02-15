@@ -419,8 +419,8 @@ export function scopeEntries(entries, { targetArg, homeManifestPath, rootManifes
     entries.map((e) => e.vessel),
     { targetArg, cwd, manifestGraph, rootManifestPath },
   );
-  const allowed = new Set(scoped.map((v) => v.name));
-  return entries.filter((e) => allowed.has(e.vessel.name));
+  const allowed = new Set(scoped.map((v) => `${path.resolve(v.source)}::${v.name}`));
+  return entries.filter((e) => allowed.has(`${path.resolve(e.vessel.source)}::${e.vessel.name}`));
 }
 
 function collectDescendantManifests(startPaths, manifestGraph) {
