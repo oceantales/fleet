@@ -105,7 +105,7 @@ test('merges included manifests depth-first', async () => {
   assert.equal(work.target, path.resolve(tempDir, 'work', 'repos/work-app'));
 });
 
-test('throws on duplicate vessel names across includes', async () => {
+test('allows duplicate vessel names across different manifests', async () => {
   const tempDir = await createTempDir();
   await mkdir(path.join(tempDir, 'shared'), { recursive: true });
 
@@ -118,6 +118,29 @@ test('throws on duplicate vessel names across includes', async () => {
   await writeFile(
     path.join(tempDir, '.fleet.yml'),
     'includes:\n  - shared/fleet.yml\nvessels:\n  - name: duplicate\n    remote: git@example.com:other.git\n    target: repos/other\n',
+    'utf8',
+  );
+
+  const config = await loadFleetConfig({ cwd: tempDir });
+  assert.equal(config.vessels.length, 2);
+
+  const rootDuplicate = config.vessels.find((vessel) => vessel.source === path.join(tempDir, '.fleet.yml'));
+  assert.equal(rootDuplicate?.name, 'duplicate');
+  assert.equal(rootDuplicate?.qualifier, null);
+
+  const includedDuplicate = config.vessels.find(
+    (vessel) => vessel.source === path.join(tempDir, 'shared', 'fleet.yml'),
+  );
+  assert.equal(includedDuplicate?.name, 'duplicate');
+  assert.equal(includedDuplicate?.qualifier, 'shared');
+  assert.equal(includedDuplicate?.sourceName, 'shared');
+});
+
+test('throws when duplicate vessel names exist within one manifest', async () => {
+  const tempDir = await createTempDir();
+  await writeFile(
+    path.join(tempDir, '.fleet.yml'),
+    'vessels:\n  - name: duplicate\n    remote: git@example.com:dup-a.git\n    target: repos/a\n  - name: duplicate\n    remote: git@example.com:dup-b.git\n    target: repos/b\n',
     'utf8',
   );
 

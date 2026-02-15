@@ -109,8 +109,9 @@ export class FleetConfigLoader {
       }
     }
 
-    if (manifestLabel && !this.manifestNames.has(resolved)) {
-      this.manifestNames.set(resolved, manifestLabel);
+    const qualifier = this.deriveManifestQualifier(resolved, manifestLabel);
+    if (qualifier && !this.manifestNames.has(resolved)) {
+      this.manifestNames.set(resolved, qualifier);
     }
 
     const manifestCrew = await this.parseFleetCrew(parsed?.crew, resolved);
@@ -185,23 +186,39 @@ export class FleetConfigLoader {
 
     const effectiveFleetCrew = fleetCrew ?? this.rootCrew;
 
-    if (this.vesselMap.has(name)) {
-      throw new FleetConfigError(
-        `Duplicate vessel name "${name}" found across included manifests.`,
-      );
-    }
+    const qualifier = this.deriveManifestQualifier(path.resolve(sourcePath));
+    const vesselKey = `${path.resolve(sourcePath)}::${name}`;
 
-    this.vesselMap.set(name, {
+    this.vesselMap.set(vesselKey, {
       name,
       remote,
       description: typeof description === 'string' ? description : undefined,
       branch: branch && typeof branch === 'string' ? branch : 'main',
       target: resolvedTarget,
       source: sourcePath,
-      sourceName: this.manifestNames.get(path.resolve(sourcePath)),
+      sourceName: qualifier ?? undefined,
+      qualifier,
       crew: vesselCrew,
       fleetCrew: effectiveFleetCrew ?? null,
     });
+  }
+
+  deriveManifestQualifier(manifestPath, manifestLabel) {
+    const resolved = path.resolve(manifestPath);
+    if (resolved === this.rootManifestPath) {
+      return null;
+    }
+
+    if (typeof manifestLabel === 'string' && manifestLabel.trim().length > 0) {
+      return manifestLabel.trim();
+    }
+
+    const knownLabel = this.manifestNames.get(resolved);
+    if (knownLabel) {
+      return knownLabel;
+    }
+
+    return path.basename(path.dirname(resolved));
   }
 
   validateAssistantsList(value, contextLabel) {
