@@ -1,4 +1,4 @@
-import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
+import { writeFile, rename, mkdir, stat, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { FleetConfigError } from '../lib/config.js';
 import { parseManifestFile, serializeManifest } from './add.js';
@@ -8,6 +8,23 @@ async function atomicWrite(filePath, content) {
   const tempPath = `${filePath}.tmp.${Date.now()}`;
   await writeFile(tempPath, content, 'utf8');
   await rename(tempPath, filePath);
+}
+
+async function statMaybe(filePath) {
+  try {
+    return await stat(filePath);
+  } catch {
+    return null;
+  }
+}
+
+async function resolveManifestPath(manifestPath) {
+  const resolvedPath = path.resolve(manifestPath);
+  const stats = await statMaybe(resolvedPath);
+  if (stats && stats.isDirectory()) {
+    return path.join(resolvedPath, '.fleet.yml');
+  }
+  return resolvedPath;
 }
 
 /**
@@ -35,6 +52,8 @@ export async function transferVessel({
     throw new FleetConfigError('Target manifest path is required: fleet vessel <vessel> transfer <target-manifest> [new-target]');
   }
 
+  const resolvedTargetManifestPath = await resolveManifestPath(targetManifestPath);
+
   const rawSource = await loadManifest(sourceManifestPath);
   const parsedSource = parseManifestFile(rawSource, sourceManifestPath);
   const vesselIndex = parsedSource.vessels.findIndex((v) => v.name === vesselName);
@@ -44,29 +63,49 @@ export async function transferVessel({
     throw new FleetConfigError(`Vessel "${vesselName}" not found in ${sourceManifestPath}. Known vessels: ${names || '(none)'}`);
   }
 
-  const [vessel] = parsedSource.vessels.splice(vesselIndex, 1);
-
-  const serializedSource = serializeManifest({ includes: parsedSource.includes, crew: parsedSource.crew, vessels: parsedSource.vessels });
-  await writeFile(sourceManifestPath, serializedSource, 'utf8');
-  console.log(`[transfer] Removed "${vesselName}" from manifest ${sourceManifestPath}`);
+  const vessel = parsedSource.vessels[vesselIndex];
+  const nextSourceVessels = parsedSource.vessels.filter((_, index) => index !== vesselIndex);
 
   let targetRaw = '';
   let parsedTarget = { includes: [], crew: undefined, vessels: [] };
-  const targetExists = await manifestExists(targetManifestPath);
+  const targetExists = await manifestExists(resolvedTargetManifestPath);
 
   if (targetExists) {
-    targetRaw = await loadManifest(targetManifestPath);
-    parsedTarget = parseManifestFile(targetRaw, targetManifestPath);
+    targetRaw = await loadManifest(resolvedTargetManifestPath);
+    parsedTarget = parseManifestFile(targetRaw, resolvedTargetManifestPath);
   } else {
-    console.log(`[transfer] Target manifest ${targetManifestPath} does not exist, creating it.`);
+    console.log(`[transfer] Target manifest ${resolvedTargetManifestPath} does not exist, creating it.`);
   }
 
-  const targetDir = path.dirname(targetManifestPath);
+  const targetDir = path.dirname(resolvedTargetManifestPath);
   const effectiveName = vessel.name;
   const finalTarget = newTarget ? path.join(newTarget, effectiveName) : vessel.target;
   const resolvedNewTarget = finalTarget ? path.resolve(targetDir, finalTarget) : null;
   const sourceDir = path.dirname(sourceManifestPath);
   const resolvedOldTarget = vessel.target ? path.resolve(sourceDir, vessel.target) : null;
+
+  const existingNames = parsedTarget.vessels.map((v) => v.name);
+  if (existingNames.includes(vessel.name)) {
+    throw new FleetConfigError(`Vessel "${vessel.name}" already exists in target manifest ${resolvedTargetManifestPath}.`);
+  }
+
+  const serializedSource = serializeManifest({
+    includes: parsedSource.includes,
+    crew: parsedSource.crew,
+    vessels: nextSourceVessels,
+  });
+
+  const newVessel = {
+    ...vessel,
+    target: finalTarget,
+  };
+  const serializedTarget = serializeManifest({
+    includes: parsedTarget.includes,
+    crew: parsedTarget.crew,
+    vessels: [...parsedTarget.vessels, newVessel],
+  });
+
+  let movedFiles = false;
 
   if (!vessel.target) {
     console.warn('[transfer] Warning: vessel has no target path to move.');
@@ -88,25 +127,48 @@ export async function transferVessel({
     } else {
       await mkdir(path.dirname(resolvedNewTarget), { recursive: true });
       await rename(resolvedOldTarget, resolvedNewTarget);
+      movedFiles = true;
       console.log(`[transfer] Moved files from ${resolvedOldTarget} to ${resolvedNewTarget}`);
     }
   }
 
-  const existingNames = parsedTarget.vessels.map((v) => v.name);
-  if (existingNames.includes(vessel.name)) {
-    throw new FleetConfigError(`Vessel "${vessel.name}" already exists in target manifest ${targetManifestPath}.`);
+  try {
+    await mkdir(path.dirname(resolvedTargetManifestPath), { recursive: true });
+    await atomicWrite(resolvedTargetManifestPath, serializedTarget);
+    await atomicWrite(sourceManifestPath, serializedSource);
+  } catch (error) {
+    if (movedFiles && resolvedOldTarget && resolvedNewTarget) {
+      try {
+        await rename(resolvedNewTarget, resolvedOldTarget);
+      } catch {
+        // best effort rollback
+      }
+    }
+
+    try {
+      await atomicWrite(sourceManifestPath, rawSource);
+    } catch {
+      // best effort rollback
+    }
+
+    if (targetExists) {
+      try {
+        await atomicWrite(resolvedTargetManifestPath, targetRaw);
+      } catch {
+        // best effort rollback
+      }
+    } else if (await pathExists(resolvedTargetManifestPath)) {
+      try {
+        await rm(resolvedTargetManifestPath, { force: true });
+      } catch {
+        // best effort rollback
+      }
+    }
+
+    throw error;
   }
 
-  const newVessel = {
-    ...vessel,
-    target: finalTarget,
-  };
-
-  parsedTarget.vessels.push(newVessel);
-
-  const serializedTarget = serializeManifest({ includes: parsedTarget.includes, crew: parsedTarget.crew, vessels: parsedTarget.vessels });
-  await atomicWrite(targetManifestPath, serializedTarget);
-
-  console.log(`[transfer] Added "${vesselName}" to manifest ${targetManifestPath}`);
+  console.log(`[transfer] Removed "${vesselName}" from manifest ${sourceManifestPath}`);
+  console.log(`[transfer] Added "${vesselName}" to manifest ${resolvedTargetManifestPath}`);
   console.log(`[transfer] Vessel target set to ${finalTarget}`);
 }

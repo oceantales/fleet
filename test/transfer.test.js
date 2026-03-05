@@ -160,6 +160,9 @@ test('transfer throws when vessel already exists in target', async () => {
     }),
     /already exists/i
   );
+
+  const rawSourceManifest = await readFile(sourceManifestPath, 'utf8');
+  assert.match(rawSourceManifest, /name: app/);
 });
 
 test('transfer with --move warns when vessel has no target', async () => {
@@ -208,4 +211,27 @@ test('transfer creates target manifest if target directory exists', async () => 
   const rawTargetManifest = await readFile(targetManifestPath, 'utf8');
   assert.match(rawTargetManifest, /name: app/);
   assert.match(rawTargetManifest, /target: app/);
+});
+
+test('transfer accepts target directory path and writes .fleet.yml', async () => {
+  const tempDir = await createTempDir();
+  const sourceManifestPath = path.join(tempDir, 'source', '.fleet.yml');
+  const targetDir = path.join(tempDir, 'target');
+  const targetManifestPath = path.join(targetDir, '.fleet.yml');
+  await mkdir(path.dirname(sourceManifestPath), { recursive: true });
+  await mkdir(targetDir, { recursive: true });
+  await writeFile(sourceManifestPath, `vessels:
+  - name: dotfiles
+    remote: git@example.com:dotfiles.git
+    target: dotfiles
+`);
+
+  await transferVessel({
+    sourceManifestPath,
+    vesselName: 'dotfiles',
+    targetManifestPath: targetDir,
+  });
+
+  const rawTargetManifest = await readFile(targetManifestPath, 'utf8');
+  assert.match(rawTargetManifest, /name: dotfiles/);
 });
