@@ -101,7 +101,7 @@ Options:
     }
     case 'acquire': {
       console.log(`Usage:
-  fleet acquire <remote|path> [target] [--name <name>] [--description <text>] [--checkout] [--muster]
+  fleet acquire <remote|path> [target] [--name <name>] [--description <text>] [--checkout] [--muster] [-y|--yes]
 
   fleet acquire [--fleet] <path> [--name <name>]
 
@@ -132,6 +132,7 @@ Options:
   --description   Optional description for the vessel
   --checkout      Clone newly acquired vessels after manifest update
   --muster        Run muster after checkout (requires --checkout)
+  -y, --yes       Auto-confirm transfer when vessel is owned by another fleet
   -h, --help    Show this help message`);
       return true;
     }
@@ -427,6 +428,7 @@ async function main() {
       let providedDescription = null;
       let checkoutAfterAcquire = false;
       let musterAfterCheckout = false;
+      let assumeYes = false;
       let launchMode = false;
       let launchProvider = null;
       let launchPrivate = null;
@@ -458,6 +460,10 @@ async function main() {
         }
         if (arg === '--muster') {
           musterAfterCheckout = true;
+          continue;
+        }
+        if (arg === '-y' || arg === '--yes') {
+          assumeYes = true;
           continue;
         }
         if (arg === '--fleet-name' || arg === '--name') {
@@ -619,7 +625,7 @@ async function main() {
         effectiveRemote = null;
       }
 
-      if (!effectiveRemote && !launchMode) {
+      if (!effectiveRemote && !launchMode && !fleetMode) {
         console.error('Remote URL or path required: fleet acquire <remote|path> [target] [--name <name>] [--description <text>]');
         process.exitCode = 1;
         return;
@@ -643,6 +649,7 @@ async function main() {
             defaultBranch,
             target: launchTarget,
           } : null,
+          assumeYes,
         });
 
         if (checkoutAfterAcquire) {

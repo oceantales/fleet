@@ -2,9 +2,12 @@ import { access, stat, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { constants } from 'node:fs';
 import { execSync } from 'node:child_process';
+import { createInterface } from 'node:readline/promises';
+import { stdin as input, stdout as output } from 'node:process';
 import { execa } from 'execa';
-import { FleetConfigError } from '../lib/config.js';
+import { FleetConfigError, loadFleetConfig } from '../lib/config.js';
 import { runGit } from '../lib/git.js';
+import { transferVessel } from './transfer.js';
 import {
   addVesselEntry,
   appendIncludeToManifest,
@@ -82,6 +85,44 @@ async function readOriginRemote(repoPath) {
     throw new FleetConfigError(`Repository at ${repoPath} has no origin remote configured.`);
   }
   return remote;
+}
+
+async function confirmDefaultYes(question, { assumeYes = false } = {}) {
+  if (assumeYes || !input.isTTY || !output.isTTY) {
+    return true;
+  }
+
+  const rl = createInterface({ input, output });
+  try {
+    const answer = await rl.question(question);
+    const normalized = answer.trim().toLowerCase();
+    if (normalized === '' || normalized === 'y' || normalized === 'yes') {
+      return true;
+    }
+    return false;
+  } finally {
+    rl.close();
+  }
+}
+
+async function findOwningVessel({ existingVessels, repoRoot, remote }) {
+  const byLoadedFleet = existingVessels.find((existing) => {
+    const existingTarget = path.resolve(existing.target);
+    return existingTarget === repoRoot || existing.remote === remote;
+  });
+  if (byLoadedFleet) {
+    return byLoadedFleet;
+  }
+
+  try {
+    const ownerFleet = await loadFleetConfig({ cwd: repoRoot });
+    return ownerFleet.vessels.find((existing) => {
+      const existingTarget = path.resolve(existing.target);
+      return existingTarget === repoRoot || existing.remote === remote;
+    }) || null;
+  } catch {
+    return null;
+  }
 }
 
 async function launchVessel({ name, target, provider, org, isPrivate, defaultBranch, manifestPath, existingVessels }) {
@@ -210,7 +251,7 @@ async function launchVessel({ name, target, provider, org, isPrivate, defaultBra
   return { name: vesselName, target: effectiveTarget, remote: remoteUrl };
 }
 
-async function captureExistingRepo({ manifestPath, existingVessels, repoPath, target, name, description }) {
+async function captureExistingRepo({ manifestPath, existingVessels, repoPath, target, name, description, assumeYes = false }) {
   const absolutePath = path.resolve(repoPath);
   const isDir = await pathIsDirectory(absolutePath);
   if (!isDir) {
@@ -248,11 +289,45 @@ async function captureExistingRepo({ manifestPath, existingVessels, repoPath, ta
     );
   }
 
-  let effectiveTarget = candidateName;
+  const manifestDir = path.dirname(manifestPath);
+  const defaultRelativeTarget = path.relative(manifestDir, repoRoot) || '.';
+  let effectiveTarget = defaultRelativeTarget;
   if (target && path.isAbsolute(target)) {
     effectiveTarget = target;
   } else if (target) {
     effectiveTarget = target;
+  }
+
+  const owningVessel = await findOwningVessel({ existingVessels, repoRoot, remote });
+  if (owningVessel) {
+    const currentManifest = path.resolve(manifestPath);
+    const owningManifest = path.resolve(owningVessel.source);
+
+    if (currentManifest === owningManifest) {
+      throw new FleetConfigError(
+        `Vessel "${owningVessel.name}" already belongs to this fleet manifest ${manifestPath}.`,
+      );
+    }
+
+    const accepted = await confirmDefaultYes(
+      `[acquire] Vessel "${owningVessel.name}" already belongs to ${owningVessel.source}. Transfer to ${manifestPath}? [Y/n] `,
+      { assumeYes },
+    );
+
+    if (!accepted) {
+      console.log('[acquire] Transfer skipped by user confirmation.');
+      return;
+    }
+
+    await transferVessel({
+      sourceManifestPath: owningVessel.source,
+      vesselName: owningVessel.name,
+      targetManifestPath: manifestPath,
+      newTarget: effectiveTarget,
+      appendVesselName: false,
+      allowTargetOutsideFleet: true,
+    });
+    return;
   }
 
   await appendVesselToManifest({
@@ -268,7 +343,7 @@ async function captureExistingRepo({ manifestPath, existingVessels, repoPath, ta
   });
 }
 
-export async function acquireVessel({ manifestPath, existingVessels, remote, target, name, description, fleetPath, launch }) {
+export async function acquireVessel({ manifestPath, existingVessels, remote, target, name, description, fleetPath, launch, assumeYes = false }) {
   const includeCandidate = await resolveIncludeCandidate({ manifestPath, fleetPath, target });
   if (includeCandidate) {
     await includeSubFleet({ manifestPath, fleetPath: includeCandidate, includeName: name, operationLabel: 'acquire' });
@@ -309,6 +384,7 @@ export async function acquireVessel({ manifestPath, existingVessels, remote, tar
       target,
       name,
       description,
+      assumeYes,
     });
     return;
   }

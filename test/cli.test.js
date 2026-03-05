@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 
 const require = createRequire(import.meta.url);
 const pkg = require('../package.json');
@@ -25,6 +28,43 @@ async function runCliWithArgs(args) {
   }
 
   return output.trim();
+}
+
+async function runCliWithArgsDetailed(args, cwd) {
+  const previousArgv = process.argv;
+  const previousLog = console.log;
+  const previousError = console.error;
+  const previousExitCode = process.exitCode;
+  const previousCwd = process.cwd();
+  let stdout = '';
+  let stderr = '';
+
+  process.exitCode = undefined;
+  process.argv = ['node', 'fleet', ...args];
+  console.log = (...messages) => {
+    stdout += `${messages.join(' ')}\n`;
+  };
+  console.error = (...messages) => {
+    stderr += `${messages.join(' ')}\n`;
+  };
+  process.chdir(cwd);
+
+  try {
+    runCounter += 1;
+    const moduleUrl = new URL(`../src/cli.js?test=${runCounter}`, import.meta.url);
+    await import(moduleUrl);
+    return {
+      stdout: stdout.trim(),
+      stderr: stderr.trim(),
+      exitCode: process.exitCode ?? 0,
+    };
+  } finally {
+    process.chdir(previousCwd);
+    process.argv = previousArgv;
+    console.log = previousLog;
+    console.error = previousError;
+    process.exitCode = previousExitCode;
+  }
 }
 
 test('fleet version reports the package version', { concurrency: false }, async () => {
@@ -54,4 +94,19 @@ test('fleet crew init --help shows crew-init usage', { concurrency: false }, asy
   const output = await runCliWithArgs(['crew', 'init', '--help']);
   assert.match(output, /fleet crew init \[--name <name>\] \[--target <path>\]/);
   assert.match(output, /default: agents/);
+});
+
+test('fleet acquire --fleet accepts positional directory path', { concurrency: false }, async () => {
+  const tempDir = await mkdtemp(path.join(os.tmpdir(), 'fleet-cli-'));
+  const baseDir = path.join(tempDir, 'base');
+  const subFleetDir = path.join(baseDir, 'sub');
+  await mkdir(subFleetDir, { recursive: true });
+  await writeFile(path.join(baseDir, '.fleet.yml'), 'vessels: []\n', 'utf8');
+  await writeFile(path.join(subFleetDir, '.fleet.yml'), 'vessels: []\n', 'utf8');
+
+  const result = await runCliWithArgsDetailed(['acquire', '--fleet', '--name=b', 'sub/'], baseDir);
+
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.stderr, '');
+  assert.match(result.stdout, /Included sub-fleet b/);
 });

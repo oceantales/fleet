@@ -78,6 +78,64 @@ test('acquire captures an existing local repo', { concurrency: false }, async ()
   assert.equal(vessel.target, path.join(tempDir, 'captured'));
 });
 
+test('acquire defaults target to relative local repo path when omitted', { concurrency: false }, async () => {
+  const tempDir = await createTempDir();
+  const workspaceDir = path.join(tempDir, 'workspace');
+  const fleetDir = path.join(workspaceDir, 'base');
+  const repoDir = path.join(workspaceDir, 'dotfiles');
+  await mkdir(fleetDir, { recursive: true });
+  await initRepo(repoDir, { remote: 'git@example.com:dotfiles.git' });
+
+  const manifestPath = path.join(fleetDir, '.fleet.yml');
+  await writeFile(manifestPath, 'vessels: []\n', 'utf8');
+
+  const before = await loadFleetConfig({ cwd: fleetDir });
+  await acquireVessel({
+    manifestPath,
+    existingVessels: before.vessels,
+    remote: repoDir,
+  });
+
+  const manifestContents = await readFile(manifestPath, 'utf8');
+  assert.match(manifestContents, /target: \.\.\/dotfiles/);
+
+  const after = await loadFleetConfig({ cwd: fleetDir });
+  const vessel = after.vessels.find((b) => b.name === 'dotfiles');
+  assert.ok(vessel);
+  assert.equal(vessel.target, repoDir);
+});
+
+test('acquire prompts transfer path and moves vessel between manifests when confirmed', { concurrency: false }, async () => {
+  const tempDir = await createTempDir();
+  const sourceManifestPath = path.join(tempDir, '.fleet.yml');
+  const destinationDir = path.join(tempDir, 'base');
+  const destinationManifestPath = path.join(destinationDir, '.fleet.yml');
+  const repoDir = path.join(tempDir, 'dotfiles');
+
+  await mkdir(destinationDir, { recursive: true });
+  await initRepo(repoDir, { remote: 'git@example.com:dotfiles.git' });
+  await writeFile(sourceManifestPath, `vessels:
+  - name: dotfiles
+    remote: git@example.com:dotfiles.git
+    target: dotfiles
+`);
+  await writeFile(destinationManifestPath, 'vessels: []\n', 'utf8');
+
+  await acquireVessel({
+    manifestPath: destinationManifestPath,
+    existingVessels: [],
+    remote: repoDir,
+    assumeYes: true,
+  });
+
+  const sourceManifest = await readFile(sourceManifestPath, 'utf8');
+  assert.match(sourceManifest, /vessels: \[\]/);
+
+  const destinationManifest = await readFile(destinationManifestPath, 'utf8');
+  assert.match(destinationManifest, /name: dotfiles/);
+  assert.match(destinationManifest, /target: \.\.\/dotfiles/);
+});
+
 test('acquire --fleet adds a sub-fleet include', { concurrency: false }, async () => {
   const tempDir = await createTempDir();
   const manifestPath = path.join(tempDir, '.fleet.yml');

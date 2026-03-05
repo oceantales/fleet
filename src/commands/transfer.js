@@ -43,6 +43,8 @@ export async function transferVessel({
   vesselName,
   targetManifestPath,
   newTarget = null,
+  appendVesselName = true,
+  allowTargetOutsideFleet = false,
 }) {
   if (!vesselName) {
     throw new FleetConfigError('Vessel name is required: fleet vessel <vessel> transfer <target-manifest> [new-target]');
@@ -79,7 +81,9 @@ export async function transferVessel({
 
   const targetDir = path.dirname(resolvedTargetManifestPath);
   const effectiveName = vessel.name;
-  const finalTarget = newTarget ? path.join(newTarget, effectiveName) : vessel.target;
+  const finalTarget = newTarget
+    ? (appendVesselName ? path.join(newTarget, effectiveName) : newTarget)
+    : vessel.target;
   const resolvedNewTarget = finalTarget ? path.resolve(targetDir, finalTarget) : null;
   const sourceDir = path.dirname(sourceManifestPath);
   const resolvedOldTarget = vessel.target ? path.resolve(sourceDir, vessel.target) : null;
@@ -110,7 +114,7 @@ export async function transferVessel({
   if (!vessel.target) {
     console.warn('[transfer] Warning: vessel has no target path to move.');
   } else if (resolvedOldTarget && resolvedNewTarget && resolvedOldTarget !== resolvedNewTarget) {
-    if (resolvedNewTarget && !isPathInside(resolvedNewTarget, targetDir)) {
+    if (!allowTargetOutsideFleet && resolvedNewTarget && !isPathInside(resolvedNewTarget, targetDir)) {
       throw new FleetConfigError(`Target path "${finalTarget}" would escape the fleet directory. Use a path inside the manifest directory.`);
     }
 
