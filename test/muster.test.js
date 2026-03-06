@@ -63,7 +63,7 @@ function makeFleetCrew(source) {
     skills: [source.skillsDir],
     agents_md: source.agentsMd,
     claude_md: source.claudeMd,
-    cargo: { openspec: source.cargoOpenSpec },
+    cargo: { openspec: { source: source.cargoOpenSpec, target: 'openspec' } },
     logbooks: [],
   };
 }

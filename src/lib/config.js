@@ -274,15 +274,34 @@ export class FleetConfigLoader {
     }
 
     const cargo = {};
-    for (const [name, sourcePath] of Object.entries(value)) {
+    for (const [name, entry] of Object.entries(value)) {
       if (typeof name !== 'string' || name.trim().length === 0) {
         throw new FleetConfigError(`${contextLabel} names must be non-empty strings.`);
       }
       this.assertSafeIdentifier(name.trim(), `${contextLabel} name`);
-      if (typeof sourcePath !== 'string' || sourcePath.trim().length === 0) {
-        throw new FleetConfigError(`${contextLabel}.${name} must be a non-empty string path.`);
+
+      // Entry may be a plain string (source path, target defaults to name)
+      // or an object with { source, target } for explicit target placement.
+      if (typeof entry === 'string') {
+        if (entry.trim().length === 0) {
+          throw new FleetConfigError(`${contextLabel}.${name} must be a non-empty string path.`);
+        }
+        cargo[name] = { source: entry.trim(), target: name.trim() };
+      } else if (typeof entry === 'object' && entry !== null && !Array.isArray(entry)) {
+        if (typeof entry.source !== 'string' || entry.source.trim().length === 0) {
+          throw new FleetConfigError(`${contextLabel}.${name}.source must be a non-empty string path.`);
+        }
+        const target = entry.target ?? name.trim();
+        if (typeof target !== 'string' || target.trim().length === 0) {
+          throw new FleetConfigError(`${contextLabel}.${name}.target must be a non-empty string path.`);
+        }
+        if (target.includes('..') || path.isAbsolute(target)) {
+          throw new FleetConfigError(`${contextLabel}.${name}.target must be a relative path without "..".`);
+        }
+        cargo[name] = { source: entry.source.trim(), target: target.trim() };
+      } else {
+        throw new FleetConfigError(`${contextLabel}.${name} must be a string path or {source, target} object.`);
       }
-      cargo[name] = sourcePath.trim();
     }
 
     return cargo;
@@ -319,8 +338,11 @@ export class FleetConfigLoader {
 
   resolveCrewPaths(rawCrew, manifestDir) {
     const resolvedCargo = {};
-    for (const [name, cargoPath] of Object.entries(rawCrew.cargo)) {
-      resolvedCargo[name] = this.resolveTargetPath(cargoPath, manifestDir);
+    for (const [name, cargoEntry] of Object.entries(rawCrew.cargo)) {
+      resolvedCargo[name] = {
+        source: this.resolveTargetPath(cargoEntry.source, manifestDir),
+        target: cargoEntry.target,
+      };
     }
 
     return {
@@ -342,7 +364,7 @@ export class FleetConfigLoader {
       ...crew.agents,
       ...crew.commands,
       ...crew.skills,
-      ...Object.values(crew.cargo),
+      ...Object.values(crew.cargo).map((entry) => entry.source),
       ...(crew.agents_md ? [crew.agents_md] : []),
       ...(crew.claude_md ? [crew.claude_md] : []),
     ];

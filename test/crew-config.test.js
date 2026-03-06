@@ -57,8 +57,8 @@ describe('crew config parsing', () => {
     assert.equal(config.crew.agents_md, path.join(tempDir, 'AGENTS.md'));
     assert.equal(config.crew.claude_md, path.join(tempDir, 'CLAUDE.md'));
     assert.deepEqual(config.crew.cargo, {
-      openspec: path.join(tempDir, 'cargo', 'openspec'),
-      backlog: path.join(tempDir, 'cargo', 'backlog'),
+      openspec: { source: path.join(tempDir, 'cargo', 'openspec'), target: 'openspec' },
+      backlog: { source: path.join(tempDir, 'cargo', 'backlog'), target: 'backlog' },
     });
     assert.deepEqual(config.crew.logbooks, ['doc/research', 'doc/reviews']);
     assert.deepEqual(config.vessels[0].crew, {
@@ -326,7 +326,7 @@ describe('crew resolution utilities', () => {
         agents: ['/fleet/agents/common', '/fleet/agents/shared'],
         commands: ['/fleet/commands'],
         skills: ['/fleet/skills/review', '/fleet/skills/qa'],
-        cargo: { openspec: '/fleet/openspec', backlog: '/fleet/backlog' },
+        cargo: { openspec: { source: '/fleet/openspec', target: 'openspec' }, backlog: { source: '/fleet/backlog', target: 'backlog' } },
         logbooks: ['doc/research', 'doc/reviews'],
         agents_md: '/fleet/AGENTS.md',
       },
@@ -334,7 +334,7 @@ describe('crew resolution utilities', () => {
         agents: ['/vessel/agents/override'],
         commands: ['/vessel/commands'],
         skills: ['/vessel/skills/review', '/vessel/skills/dev'],
-        cargo: { openspec: '/vessel/openspec' },
+        cargo: { openspec: { source: '/vessel/openspec', target: 'openspec' } },
         logbooks: ['doc/reviews', 'doc/worklogs'],
         claude_md: '/vessel/CLAUDE.md',
       },
@@ -350,8 +350,8 @@ describe('crew resolution utilities', () => {
     assert.deepEqual(merged.commands, ['/vessel/commands', '/fleet/commands']);
     assert.deepEqual(merged.skills, ['/vessel/skills/review', '/fleet/skills/qa', '/vessel/skills/dev']);
     assert.deepEqual(merged.cargo, {
-      openspec: '/vessel/openspec',
-      backlog: '/fleet/backlog',
+      openspec: { source: '/vessel/openspec', target: 'openspec' },
+      backlog: { source: '/fleet/backlog', target: 'backlog' },
     });
     assert.deepEqual(merged.logbooks, ['doc/research', 'doc/reviews', 'doc/worklogs']);
     assert.equal(merged.agents_md, '/fleet/AGENTS.md');

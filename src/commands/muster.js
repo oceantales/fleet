@@ -348,14 +348,16 @@ export async function musterVessel(vessel, fleetCrew, options = {}) {
     }
   }
 
-  for (const [cargoName, cargoPath] of Object.entries(crew.cargo || {})) {
-    if (!(await pathExists(cargoPath))) {
-      console.warn(`[warn] ${vessel.name}: cargo source missing at ${cargoPath}`);
+  for (const [cargoName, cargoEntry] of Object.entries(crew.cargo || {})) {
+    const cargoSource = cargoEntry.source ?? cargoEntry;
+    const cargoTarget = cargoEntry.target ?? cargoName;
+    if (!(await pathExists(cargoSource))) {
+      console.warn(`[warn] ${vessel.name}: cargo source missing at ${cargoSource}`);
       continue;
     }
     await distributeSymlink({
-      sourcePath: cargoPath,
-      targetPath: path.join(vessel.target, cargoName),
+      sourcePath: cargoSource,
+      targetPath: path.join(vessel.target, cargoTarget),
       vessel,
       dryRun,
       summary,
