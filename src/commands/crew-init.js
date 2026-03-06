@@ -74,6 +74,32 @@ This is an example command that will be available as /example in coding assistan
 <!-- Rename to your-command.md or delete this example. -->
 `;
 
+const CONFIG_CLAUDE_SETTINGS_TEMPLATE = JSON.stringify(
+  {
+    permissions: {
+      allow: [],
+      deny: [],
+      ask: [],
+    },
+  },
+  null,
+  2,
+) + '\n';
+
+const CONFIG_OPENCODE_TEMPLATE = JSON.stringify(
+  {
+    $schema: 'https://opencode.ai/config.json',
+    share: 'disabled',
+    permission: {
+      read: {},
+      edit: {},
+      bash: {},
+    },
+  },
+  null,
+  2,
+) + '\n';
+
 const EXAMPLE_SKILL_TEMPLATE = `# Skill: example
 
 Example skill demonstrating the expected skill directory structure.
@@ -535,6 +561,7 @@ export async function crewInit({ manifestPath, vessels, name, target }) {
 
   await mkdir(path.join(targetDir, 'agents'), { recursive: true });
   await mkdir(path.join(targetDir, 'commands'), { recursive: true });
+  await mkdir(path.join(targetDir, 'config'), { recursive: true });
   await mkdir(path.join(targetDir, 'skills', 'example', 'references'), { recursive: true });
   await mkdir(path.join(targetDir, 'apps'), { recursive: true });
 
@@ -558,6 +585,8 @@ export async function crewInit({ manifestPath, vessels, name, target }) {
   await writeFile(path.join(targetDir, 'commands', 'example.md'), EXAMPLE_COMMAND_TEMPLATE, 'utf8');
   await writeFile(path.join(targetDir, 'skills', 'example', 'SKILL.md'), EXAMPLE_SKILL_TEMPLATE, 'utf8');
   await writeFile(path.join(targetDir, 'skills', 'example', 'references', '.gitkeep'), '', 'utf8');
+  await writeFile(path.join(targetDir, 'config', 'claude-settings.json'), CONFIG_CLAUDE_SETTINGS_TEMPLATE, 'utf8');
+  await writeFile(path.join(targetDir, 'config', 'opencode.json'), CONFIG_OPENCODE_TEMPLATE, 'utf8');
 
   execFileSync('git', ['init'], { cwd: targetDir, stdio: 'pipe' });
   execFileSync('git', ['add', '.'], { cwd: targetDir, stdio: 'pipe' });
@@ -587,6 +616,16 @@ export async function crewInit({ manifestPath, vessels, name, target }) {
     skills: joinCrewPath(targetRelative, 'skills/'),
     agents_md: joinCrewPath(targetRelative, 'AGENTS.md'),
     claude_md: joinCrewPath(targetRelative, 'CLAUDE.md'),
+    cargo: {
+      claude_settings: {
+        source: joinCrewPath(targetRelative, 'config/claude-settings.json'),
+        target: '.claude/settings.local.json',
+      },
+      opencode: {
+        source: joinCrewPath(targetRelative, 'config/opencode.json'),
+        target: '.config/opencode/opencode.json',
+      },
+    },
   };
 
   const fleetCrew = isObject(manifest.crew) ? { ...manifest.crew } : {};

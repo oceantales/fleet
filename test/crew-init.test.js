@@ -79,6 +79,37 @@ test('crew init writes starter templates with expected content', async () => {
   assert.equal(await pathExists(path.join(agentsRoot, 'skills', 'example', 'references', '.gitkeep')), true);
 });
 
+test('crew init scaffolds config/claude-settings.json and config/opencode.json', async () => {
+  const rootDir = await createTempDir('fleet-crew-init-test-');
+  const manifestPath = await writeManifest(rootDir, 'vessels: []\n');
+
+  await crewInit({ manifestPath, vessels: [] });
+
+  const agentsRoot = path.join(rootDir, 'agents');
+  const claudeSettings = JSON.parse(await readFile(path.join(agentsRoot, 'config', 'claude-settings.json'), 'utf8'));
+  const opencodeConfig = JSON.parse(await readFile(path.join(agentsRoot, 'config', 'opencode.json'), 'utf8'));
+
+  assert.deepEqual(claudeSettings, { permissions: { allow: [], deny: [], ask: [] } });
+  assert.equal(opencodeConfig.$schema, 'https://opencode.ai/config.json');
+  assert.equal(opencodeConfig.share, 'disabled');
+  assert.deepEqual(opencodeConfig.permission, { read: {}, edit: {}, bash: {} });
+});
+
+test('crew init wires cargo entries into fleet crew manifest', async () => {
+  const rootDir = await createTempDir('fleet-crew-init-test-');
+  const manifestPath = await writeManifest(rootDir, 'vessels: []\n');
+
+  await crewInit({ manifestPath, vessels: [] });
+
+  const config = await loadFleetConfig({ cwd: rootDir });
+  assert.ok(config.crew.cargo.claude_settings, 'cargo.claude_settings should be set');
+  assert.ok(config.crew.cargo.opencode, 'cargo.opencode should be set');
+  assert.match(config.crew.cargo.claude_settings.source, /config\/claude-settings\.json$/);
+  assert.equal(config.crew.cargo.claude_settings.target, '.claude/settings.local.json');
+  assert.match(config.crew.cargo.opencode.source, /config\/opencode\.json$/);
+  assert.equal(config.crew.cargo.opencode.target, '.config/opencode/opencode.json');
+});
+
 test('crew init with empty fleet creates no per-vessel app directories', async () => {
   const rootDir = await createTempDir('fleet-crew-init-test-');
   const manifestPath = await writeManifest(rootDir, 'vessels: []\n');
