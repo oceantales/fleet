@@ -130,12 +130,13 @@ async function launchVessel({ name, target, provider, org, isPrivate, defaultBra
 
   const manifestDir = path.dirname(manifestPath);
   const vesselName = name;
-  let effectiveTarget = vesselName;
+  let manifestTarget = vesselName;
   if (target) {
-    effectiveTarget = path.isAbsolute(target) ? target : path.join(manifestDir, target, vesselName);
-  } else {
-    effectiveTarget = path.join(manifestDir, effectiveTarget);
+    manifestTarget = path.isAbsolute(target) ? target : path.join(target, vesselName);
   }
+  const effectiveTarget = path.isAbsolute(manifestTarget)
+    ? manifestTarget
+    : path.resolve(manifestDir, manifestTarget);
 
   const targetExists = await pathIsDirectory(effectiveTarget);
   if (targetExists) {
@@ -243,7 +244,7 @@ async function launchVessel({ name, target, provider, org, isPrivate, defaultBra
     vessel: {
       name: vesselName,
       remote: manifestRemote,
-      target: effectiveTarget,
+      target: manifestTarget,
     },
     operationLabel: 'launch',
   });

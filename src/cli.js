@@ -118,6 +118,8 @@ Description:
   list instead of creating a vessel entry.
 
   Use --launch to create a new vessel: creates a local git repository.
+  Relative launch targets are stored relative to the manifest; omitting target
+  uses the vessel name as the default berth.
   Use --provider or FLEET_DEFAULT_PROVIDER to also create a remote repository.
 
 Options:

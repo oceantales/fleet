@@ -30,9 +30,39 @@ test('acquire --launch creates local-only repo without provider', { concurrency:
 
   const after = await loadFleetConfig({ cwd: tempDir });
   const added = after.vessels.find((v) => v.name === 'new-service');
+  const rawManifest = await readFile(manifestPath, 'utf8');
   assert.ok(added);
   assert.equal(added.remote, path.join(tempDir, 'new-service'));
   assert.equal(added.target, path.join(tempDir, 'new-service'));
+  assert.match(rawManifest, /target: new-service/);
+
+  await rm(tempDir, { recursive: true, force: true });
+});
+
+test('acquire --launch keeps explicit relative target relative in manifest', { concurrency: false }, async () => {
+  const tempDir = await createTempDir();
+  const manifestPath = path.join(tempDir, '.fleet.yml');
+  await writeFile(manifestPath, 'vessels: []\n', 'utf8');
+
+  const config = await loadFleetConfig({ cwd: tempDir });
+  await acquireVessel({
+    manifestPath,
+    existingVessels: config.vessels,
+    name: 'new-service',
+    launch: {
+      target: 'apps',
+      provider: null,
+      private: true,
+      defaultBranch: 'main',
+    },
+  });
+
+  const after = await loadFleetConfig({ cwd: tempDir });
+  const added = after.vessels.find((v) => v.name === 'new-service');
+  const rawManifest = await readFile(manifestPath, 'utf8');
+  assert.ok(added);
+  assert.equal(added.target, path.join(tempDir, 'apps', 'new-service'));
+  assert.match(rawManifest, /target: apps\/new-service/);
 
   await rm(tempDir, { recursive: true, force: true });
 });
