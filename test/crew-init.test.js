@@ -107,7 +107,7 @@ test('crew init wires cargo entries into fleet crew manifest', async () => {
   assert.match(config.crew.cargo.claude_settings.source, /config\/claude-settings\.json$/);
   assert.equal(config.crew.cargo.claude_settings.target, '.claude/settings.local.json');
   assert.match(config.crew.cargo.opencode.source, /config\/opencode\.json$/);
-  assert.equal(config.crew.cargo.opencode.target, '.config/opencode/opencode.json');
+  assert.equal(config.crew.cargo.opencode.target, 'opencode.json');
 });
 
 test('crew init with empty fleet creates no per-vessel app directories', async () => {

@@ -623,7 +623,7 @@ export async function crewInit({ manifestPath, vessels, name, target }) {
       },
       opencode: {
         source: joinCrewPath(targetRelative, 'config/opencode.json'),
-        target: '.config/opencode/opencode.json',
+        target: 'opencode.json',
       },
     },
   };
