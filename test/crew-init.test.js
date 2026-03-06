@@ -51,9 +51,11 @@ test('crew init scaffolds fleet-wide and per-vessel directories', async () => {
   assert.equal(await pathExists(path.join(agentsRoot, 'apps', 'api', 'agents', '.gitkeep')), true);
   assert.equal(await pathExists(path.join(agentsRoot, 'apps', 'api', 'commands', '.gitkeep')), true);
   assert.equal(await pathExists(path.join(agentsRoot, 'apps', 'api', 'skills', '.gitkeep')), true);
+  assert.equal(await pathExists(path.join(agentsRoot, 'apps', 'api', 'AGENTS.md')), true);
   assert.equal(await pathExists(path.join(agentsRoot, 'apps', 'web', 'agents', '.gitkeep')), true);
   assert.equal(await pathExists(path.join(agentsRoot, 'apps', 'web', 'commands', '.gitkeep')), true);
   assert.equal(await pathExists(path.join(agentsRoot, 'apps', 'web', 'skills', '.gitkeep')), true);
+  assert.equal(await pathExists(path.join(agentsRoot, 'apps', 'web', 'AGENTS.md')), true);
 });
 
 test('crew init writes starter templates with expected content', async () => {
@@ -176,8 +178,8 @@ test('crew init preserves existing crew values and warns on conflicts', async ()
   assert.equal(after.crew.agents[0].endsWith(path.join('custom', 'agents')), true);
   assert.equal(after.crew.commands[0].endsWith(path.join('custom', 'commands')), true);
   const apiVessel = after.vessels.find((vessel) => vessel.name === 'api');
-  assert.deepEqual(apiVessel?.crew?.agents, ['api/agents']);
-  assert.deepEqual(apiVessel?.crew?.commands, ['api/commands']);
+  assert.deepEqual(apiVessel?.crew?.agents, [path.join(rootDir, 'api/agents')]);
+  assert.deepEqual(apiVessel?.crew?.commands, [path.join(rootDir, 'api/commands')]);
 });
 
 test('crew init rejects duplicate vessel names in manifest', async () => {
@@ -284,9 +286,10 @@ test('crew init updates manifest with vessel entry and crew wiring', async () =>
   assert.ok(after.crew.agents[0].endsWith(path.join('agents', 'agents')));
   assert.ok(after.crew.commands[0].endsWith(path.join('agents', 'commands')));
   assert.ok(after.crew.skills[0].endsWith(path.join('agents', 'skills')));
-  assert.deepEqual(apiVessel?.crew?.agents, ['agents/apps/api/agents/']);
-  assert.deepEqual(apiVessel?.crew?.commands, ['agents/apps/api/commands/']);
-  assert.deepEqual(apiVessel?.crew?.skills, ['agents/apps/api/skills/']);
+  assert.deepEqual(apiVessel?.crew?.agents, [path.join(rootDir, 'agents/apps/api/agents')]);
+  assert.deepEqual(apiVessel?.crew?.commands, [path.join(rootDir, 'agents/apps/api/commands')]);
+  assert.deepEqual(apiVessel?.crew?.skills, [path.join(rootDir, 'agents/apps/api/skills')]);
+  assert.equal(apiVessel?.crew?.agents_md, path.join(rootDir, 'agents/apps/api/AGENTS.md'));
 });
 
 test('fleet crew help lists subcommands', async () => {
@@ -381,5 +384,5 @@ test('end-to-end init then muster distributes crew files to vessel', async () =>
   const stat = await lstat(distributedAgentsMd);
   assert.equal(stat.isSymbolicLink(), true);
   const linkedPath = await readlink(distributedAgentsMd);
-  assert.match(linkedPath, /agents\/AGENTS\.md$/);
+  assert.match(linkedPath, /agents\/apps\/api\/AGENTS\.md$/);
 });

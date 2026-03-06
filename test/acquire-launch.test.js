@@ -67,6 +67,49 @@ test('acquire --launch keeps explicit relative target relative in manifest', { c
   await rm(tempDir, { recursive: true, force: true });
 });
 
+test('acquire --launch scaffolds app-specific AGENTS.md when fleet crew exists', { concurrency: false }, async () => {
+  const tempDir = await createTempDir();
+  const manifestPath = path.join(tempDir, '.fleet.yml');
+  await mkdir(path.join(tempDir, 'crew-repo', 'apps'), { recursive: true });
+  await writeFile(
+    manifestPath,
+    [
+      'crew:',
+      '  agents: crew-repo/agents/',
+      '  commands: crew-repo/commands/',
+      '  skills: crew-repo/skills/',
+      '  agents_md: crew-repo/AGENTS.md',
+      'vessels: []',
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+  await mkdir(path.join(tempDir, 'crew-repo', 'agents'), { recursive: true });
+  await mkdir(path.join(tempDir, 'crew-repo', 'commands'), { recursive: true });
+  await mkdir(path.join(tempDir, 'crew-repo', 'skills'), { recursive: true });
+  await writeFile(path.join(tempDir, 'crew-repo', 'AGENTS.md'), '# shared\n', 'utf8');
+
+  const config = await loadFleetConfig({ cwd: tempDir });
+  await acquireVessel({
+    manifestPath,
+    existingVessels: config.vessels,
+    name: 'new-service',
+    launch: {
+      target: null,
+      provider: null,
+      private: true,
+      defaultBranch: 'main',
+    },
+  });
+
+  const rawManifest = await readFile(manifestPath, 'utf8');
+  assert.match(rawManifest, /crew:\n\s+agents_md: crew-repo\/apps\/new-service\/AGENTS\.md/);
+  const appAgents = await readFile(path.join(tempDir, 'crew-repo', 'apps', 'new-service', 'AGENTS.md'), 'utf8');
+  assert.match(appAgents, /# Agent Instructions for `new-service`/);
+
+  await rm(tempDir, { recursive: true, force: true });
+});
+
 test('acquire --launch requires name', { concurrency: false }, async () => {
   const tempDir = await createTempDir();
   const manifestPath = path.join(tempDir, '.fleet.yml');

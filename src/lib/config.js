@@ -449,7 +449,7 @@ export class FleetConfigLoader {
       }
     }
 
-    const resolvedCrewForWarnings = this.resolveCrewPaths(
+    const resolvedCrew = this.resolveCrewPaths(
       {
         ...rawCrew,
         assistants: rawCrew.assistants ?? fleetAssistants,
@@ -457,7 +457,7 @@ export class FleetConfigLoader {
       path.dirname(sourcePath),
     );
     await this.warnMissingCrewPaths(
-      resolvedCrewForWarnings,
+      resolvedCrew,
       `Vessel "${vesselName}" crew in ${sourcePath}`,
     );
 
@@ -465,26 +465,26 @@ export class FleetConfigLoader {
     if (rawCrew.assistants !== undefined) {
       vesselCrew.assistants = rawCrew.assistants;
     }
-    if (rawCrew.agents.length > 0) {
-      vesselCrew.agents = rawCrew.agents;
+    if (resolvedCrew.agents.length > 0) {
+      vesselCrew.agents = resolvedCrew.agents;
     }
-    if (rawCrew.commands.length > 0) {
-      vesselCrew.commands = rawCrew.commands;
+    if (resolvedCrew.commands.length > 0) {
+      vesselCrew.commands = resolvedCrew.commands;
     }
-    if (rawCrew.skills.length > 0) {
-      vesselCrew.skills = rawCrew.skills;
+    if (resolvedCrew.skills.length > 0) {
+      vesselCrew.skills = resolvedCrew.skills;
     }
-    if (rawCrew.agents_md !== null) {
-      vesselCrew.agents_md = rawCrew.agents_md;
+    if (resolvedCrew.agents_md !== null) {
+      vesselCrew.agents_md = resolvedCrew.agents_md;
     }
-    if (rawCrew.claude_md !== null) {
-      vesselCrew.claude_md = rawCrew.claude_md;
+    if (resolvedCrew.claude_md !== null) {
+      vesselCrew.claude_md = resolvedCrew.claude_md;
     }
-    if (Object.keys(rawCrew.cargo).length > 0) {
-      vesselCrew.cargo = rawCrew.cargo;
+    if (Object.keys(resolvedCrew.cargo).length > 0) {
+      vesselCrew.cargo = resolvedCrew.cargo;
     }
-    if (rawCrew.logbooks.length > 0) {
-      vesselCrew.logbooks = rawCrew.logbooks;
+    if (resolvedCrew.logbooks.length > 0) {
+      vesselCrew.logbooks = resolvedCrew.logbooks;
     }
 
     return vesselCrew;

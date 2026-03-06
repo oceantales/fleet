@@ -19,6 +19,18 @@ const AGENTS_MD_TEMPLATE = `# Agent Instructions
 <!-- Add your project-wide instructions here. -->
 `;
 
+function appAgentsTemplate(vesselName) {
+  return `# Agent Instructions for \`${vesselName}\`
+
+<!-- This file is distributed to the vessel root as AGENTS.md by \`fleet crew muster\`. -->
+<!-- Customize this file with repository-specific instructions. -->
+
+## This Repo
+
+<!-- Add repository-specific guidance for ${vesselName} here. -->
+`;
+}
+
 const CLAUDE_MD_TEMPLATE = `# Claude Instructions
 
 <!-- This file is distributed to all vessel roots by \`fleet crew muster\`. -->
@@ -572,6 +584,7 @@ export async function crewInit({ manifestPath, vessels, name, target }) {
       await mkdir(leafDir, { recursive: true });
       await writeFile(path.join(leafDir, '.gitkeep'), '', 'utf8');
     }
+    await writeFile(path.join(vesselAppsRoot, 'AGENTS.md'), appAgentsTemplate(vessel.name), 'utf8');
   }
 
   await writeFile(path.join(targetDir, 'AGENTS.md'), AGENTS_MD_TEMPLATE, 'utf8');
@@ -647,6 +660,7 @@ export async function crewInit({ manifestPath, vessels, name, target }) {
       agents: joinCrewPath(targetRelative, `apps/${vesselEntry.name}/agents/`),
       commands: joinCrewPath(targetRelative, `apps/${vesselEntry.name}/commands/`),
       skills: joinCrewPath(targetRelative, `apps/${vesselEntry.name}/skills/`),
+      agents_md: joinCrewPath(targetRelative, `apps/${vesselEntry.name}/AGENTS.md`),
     };
 
     const vesselCrew = isObject(vesselEntry.crew) ? { ...vesselEntry.crew } : {};

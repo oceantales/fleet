@@ -15,6 +15,50 @@ import {
   deriveNameFromRemote,
 } from './add.js';
 
+function toPosixPath(filePath) {
+  return filePath.split(path.sep).join('/');
+}
+
+function appAgentsTemplate(vesselName) {
+  return `# Agent Instructions for \`${vesselName}\`
+
+<!-- This file is distributed to the vessel root as AGENTS.md by \`fleet crew muster\`. -->
+<!-- Customize this file with repository-specific instructions. -->
+
+## This Repo
+
+<!-- Add repository-specific guidance for ${vesselName} here. -->
+`;
+}
+
+async function buildLaunchedVesselCrew({ manifestPath, vesselName }) {
+  const manifestDir = path.dirname(manifestPath);
+  let config;
+  try {
+    config = await loadFleetConfig({ cwd: manifestDir });
+  } catch {
+    return undefined;
+  }
+
+  const fleetCrew = config?.crew;
+  if (!fleetCrew?.agents_md) {
+    return undefined;
+  }
+
+  const crewRoot = path.dirname(fleetCrew.agents_md);
+  const appAgentsPath = path.join(crewRoot, 'apps', vesselName, 'AGENTS.md');
+  await mkdir(path.dirname(appAgentsPath), { recursive: true });
+  try {
+    await access(appAgentsPath, constants.F_OK);
+  } catch {
+    await writeFile(appAgentsPath, appAgentsTemplate(vesselName), 'utf8');
+  }
+
+  return {
+    agents_md: toPosixPath(path.relative(manifestDir, appAgentsPath) || '.'),
+  };
+}
+
 async function pathIsDirectory(maybePath) {
   try {
     const info = await stat(maybePath);
@@ -237,6 +281,7 @@ async function launchVessel({ name, target, provider, org, isPrivate, defaultBra
   }
 
   const manifestRemote = remoteUrl || effectiveTarget;
+  const vesselCrew = await buildLaunchedVesselCrew({ manifestPath, vesselName });
 
   await appendVesselToManifest({
     manifestPath,
@@ -245,6 +290,7 @@ async function launchVessel({ name, target, provider, org, isPrivate, defaultBra
       name: vesselName,
       remote: manifestRemote,
       target: manifestTarget,
+      crew: vesselCrew,
     },
     operationLabel: 'launch',
   });

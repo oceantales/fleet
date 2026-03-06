@@ -167,6 +167,11 @@ export function serializeManifest({ includes = [], crew = undefined, vessels = [
           return;
         }
         const prefix = index === 0 ? '  - ' : '    ';
+        if (value !== null && typeof value === 'object') {
+          lines.push(`${prefix}${key}:`);
+          lines.push(serializeValue(value, 3));
+          return;
+        }
         lines.push(`${prefix}${key}: ${formatScalar(value)}`);
       });
     }
@@ -218,7 +223,7 @@ export async function appendVesselToManifest({
   vessel,
   operationLabel = 'add',
 }) {
-  const { name, remote, target, description } = vessel ?? {};
+  const { name, remote, target, description, branch, crew } = vessel ?? {};
 
   if (!remote) {
     throw new FleetConfigError(
@@ -275,10 +280,13 @@ export async function appendVesselToManifest({
     remote,
     target,
     description,
+    branch,
+    crew,
   });
 
   const serialized = serializeManifest({
     includes: manifestData.includes,
+    crew: manifestData.crew,
     vessels: updatedVessels,
   });
 

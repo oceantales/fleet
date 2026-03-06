@@ -43,6 +43,7 @@ describe('crew config parsing', () => {
         '    target: repos/core',
         '    crew:',
         '      agents: vessel-agents',
+        '      agents_md: AGENTS.md',
         '      logbooks:',
         '        - doc/worklogs',
       ].join('\n'),
@@ -62,7 +63,8 @@ describe('crew config parsing', () => {
     });
     assert.deepEqual(config.crew.logbooks, ['doc/research', 'doc/reviews']);
     assert.deepEqual(config.vessels[0].crew, {
-      agents: ['vessel-agents'],
+      agents: [path.join(tempDir, 'vessel-agents')],
+      agents_md: path.join(tempDir, 'AGENTS.md'),
       logbooks: ['doc/worklogs'],
     });
   });
@@ -219,9 +221,9 @@ describe('crew config parsing', () => {
       assert.equal(config.vessels.length, 1);
       const vessel = config.vessels[0];
       assert.ok(vessel.crew, 'vessel crew should be parsed as an object');
-      assert.deepEqual(vessel.crew.agents, ['agents/apps/app/agents/']);
-      assert.deepEqual(vessel.crew.commands, ['agents/apps/app/commands/']);
-      assert.deepEqual(vessel.crew.skills, ['agents/apps/app/skills/']);
+      assert.deepEqual(vessel.crew.agents, [path.join(tempDir, 'agents/apps/app/agents')]);
+      assert.deepEqual(vessel.crew.commands, [path.join(tempDir, 'agents/apps/app/commands')]);
+      assert.deepEqual(vessel.crew.skills, [path.join(tempDir, 'agents/apps/app/skills')]);
     } finally {
       console.warn = originalWarn;
     }
