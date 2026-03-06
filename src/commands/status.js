@@ -224,8 +224,10 @@ async function collectExpectedCrewLinks(vessel, crew) {
   if (crew.claude_md) {
     addExpectedLink(expectedLinks, path.join(vessel.target, 'CLAUDE.md'), crew.claude_md);
   }
-  for (const [cargoName, cargoPath] of Object.entries(crew.cargo || {})) {
-    addExpectedLink(expectedLinks, path.join(vessel.target, cargoName), cargoPath);
+  for (const [cargoName, cargoEntry] of Object.entries(crew.cargo || {})) {
+    const cargoSource = cargoEntry.source ?? cargoEntry;
+    const cargoTarget = cargoEntry.target ?? cargoName;
+    addExpectedLink(expectedLinks, path.join(vessel.target, cargoTarget), cargoSource);
   }
 
   return expectedLinks;

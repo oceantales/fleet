@@ -12,19 +12,27 @@ async function setupCrewSource(tempDir) {
   const agentsDir = path.join(tempDir, 'crew', 'agents');
   const commandsDir = path.join(tempDir, 'crew', 'commands');
   const skillsDir = path.join(tempDir, 'crew', 'skills');
+  const configDir = path.join(tempDir, 'crew', 'config');
   await mkdir(path.join(skillsDir, 'review'), { recursive: true });
   await mkdir(agentsDir, { recursive: true });
   await mkdir(commandsDir, { recursive: true });
+  await mkdir(configDir, { recursive: true });
   await writeFile(path.join(agentsDir, 'coder.md'), '# coder\n', 'utf8');
   await writeFile(path.join(commandsDir, 'check.md'), '# check\n', 'utf8');
   await writeFile(path.join(skillsDir, 'review', 'SKILL.md'), '# review\n', 'utf8');
+  await writeFile(path.join(configDir, 'opencode.json'), '{}\n', 'utf8');
 
   return {
     assistants: ['claude'],
     agents: [agentsDir],
     commands: [commandsDir],
     skills: [skillsDir],
-    cargo: {},
+    cargo: {
+      opencode: {
+        source: path.join(configDir, 'opencode.json'),
+        target: 'opencode.json',
+      },
+    },
     logbooks: ['doc/research'],
     agents_md: null,
     claude_md: null,
