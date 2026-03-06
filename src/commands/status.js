@@ -590,6 +590,9 @@ export function formatFleetStatusLines({
       let line;
       if (attentionEntries.length === 0) {
         line = `${label}: ${styles.green('clean')} (${cleanCount}/${total})`;
+      } else if (deep) {
+        const vesselLabel = attentionEntries.length === 1 ? 'vessel needs attention' : 'vessels need attention';
+        line = `${label}: ${styles.yellow(`${cleanCount}/${total} clean`)}, ${attentionEntries.length} ${vesselLabel}`;
       } else {
         const attentionText = attentionEntries
           .map((e) => `${styles.bold(e.vessel.name)} ${describeAttention(e, styles, { showRebase })}`)

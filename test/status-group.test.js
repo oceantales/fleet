@@ -98,6 +98,35 @@ test('deep mode expands vessels and respects --all', () => {
   assert(allLines.some((l) => l.includes('api')));
 });
 
+test('deep mode keeps sub-fleet summary compact when entries are expanded', () => {
+  const entries = [
+    mkEntry({
+      name: 'lib-api',
+      source: '/work/lib/.fleet.yml',
+      summary: { isClean: false, sync: { isInSync: false }, branch: 'main', staged: 1 },
+    }),
+    mkEntry({
+      name: 'lib-docs',
+      source: '/work/lib/.fleet.yml',
+      summary: { isClean: true, sync: { isInSync: true }, branch: 'main' },
+    }),
+  ];
+
+  const lines = formatFleetStatusLines({
+    entries,
+    showAll: false,
+    showRebase: false,
+    deep: true,
+    styles,
+    cwd,
+    rootManifestPath: '/work/.fleet.yml',
+  });
+
+  assert.equal(lines.length, 2);
+  assert.equal(lines[0], 'lib/.fleet.yml: 1/2 clean, 1 vessel needs attention');
+  assert.match(lines[1], /^  - lib-api on main: dirty/);
+});
+
 test('missing sub-fleet shows attention with counts', () => {
   const entries = [
     mkEntry({ name: 'api', source: '/work/.fleet.yml', status: 'missing' }),
