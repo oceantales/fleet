@@ -375,6 +375,7 @@ async function injectBlocks(vessel, crew, fleetCrew, options, summary) {
   const originalContent = content;
 
   for (const { id, content: blockContent } of loadedBlocks) {
+    const beforeBlock = content;
     const result = injectBlock(content, id, blockContent);
     if (result.status === 'skipped') {
       console.warn(
@@ -382,8 +383,13 @@ async function injectBlocks(vessel, crew, fleetCrew, options, summary) {
       );
       summary.blocks_skipped += 1;
     } else {
-      const verb = result.status === 'appended' ? 'appended' : 'refreshed';
-      console.log(`[block] ${vessel.name}: ${verb} ${id} -> ${relTarget}`);
+      const changed = result.content !== beforeBlock;
+      if (changed) {
+        const verb = result.status === 'appended' ? 'appended' : 'updated';
+        console.log(`[block] ${vessel.name}: ${verb} ${id} -> ${relTarget}`);
+      } else {
+        console.log(`[block] ${vessel.name}: in sync ${id} -> ${relTarget}`);
+      }
       content = result.content;
       summary.blocks_injected += 1;
     }
