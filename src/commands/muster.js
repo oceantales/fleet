@@ -13,6 +13,7 @@ import {
 } from 'fs/promises';
 import path from 'path';
 import { parseAgentFileName, resolveCrewForVessel } from '../lib/crew.js';
+import { injectBlock, buildStub } from '../lib/blocks.js';
 import { scopeVessels } from './status.js';
 
 async function pathExists(filePath) {
@@ -292,11 +293,100 @@ async function cleanVesselBrokenLinks(vessel, assistants, dryRun, summary) {
 }
 
 /**
+ * Inject configured blocks into the vessel's AGENTS.md inside the crew repo.
+ * @param {object} vessel
+ * @param {object} crew
+ * @param {object} options
+ * @param {object} summary
+ */
+async function injectBlocks(vessel, crew, options, summary) {
+  const { dryRun = false } = options;
+
+  if (!crew.blocks || crew.blocks.length === 0) {
+    return;
+  }
+
+  // Derive crew repo root from agents_md path.
+  // agents_md lives at <crew_repo_root>/apps/agents/AGENTS.md (2 levels up from its parent).
+  if (!crew.agents_md) {
+    console.warn(
+      `[warn] ${vessel.name}: skipping block injection — agents_md not set; cannot derive crew repo root`,
+    );
+    return;
+  }
+
+  // agents_md is the path to AGENTS.md inside the crew repo apps/agents/ dir
+  // crew repo root = dirname(dirname(dirname(agents_md)))
+  // e.g. /crew/apps/agents/AGENTS.md → /crew
+  const crewRepoRoot = path.dirname(path.dirname(path.dirname(crew.agents_md)));
+  const targetPath = path.join(crewRepoRoot, 'apps', vessel.name, 'AGENTS.md');
+
+  // Load block contents, warn and skip missing sources
+  const loadedBlocks = [];
+  for (const block of crew.blocks) {
+    if (!(await pathExists(block.source))) {
+      console.warn(
+        `[warn] ${vessel.name}: block "${block.id}" source missing at ${block.source}`,
+      );
+      summary.blocks_skipped += 1;
+      continue;
+    }
+    const blockContent = await readFile(block.source, 'utf8');
+    loadedBlocks.push({ id: block.id, content: blockContent.trimEnd() });
+  }
+
+  if (loadedBlocks.length === 0) {
+    return;
+  }
+
+  const targetExists = await pathExists(targetPath);
+
+  if (dryRun) {
+    console.log(
+      `[dry-run] inject blocks [${loadedBlocks.map((b) => b.id).join(', ')}] -> ${targetPath}`,
+    );
+    summary.blocks_injected += loadedBlocks.length;
+    return;
+  }
+
+  let content;
+  if (!targetExists) {
+    // Create stub file
+    content = buildStub(vessel.name, loadedBlocks);
+    await mkdir(path.dirname(targetPath), { recursive: true });
+    await writeFile(targetPath, content, 'utf8');
+    summary.blocks_injected += loadedBlocks.length;
+    return;
+  }
+
+  // Inject into existing file
+  content = await readFile(targetPath, 'utf8');
+  const originalContent = content;
+
+  for (const { id, content: blockContent } of loadedBlocks) {
+    const result = injectBlock(content, id, blockContent);
+    if (result.status === 'skipped') {
+      console.warn(
+        `[warn] ${vessel.name}: skipping block "${id}" in ${targetPath} — ${result.reason}`,
+      );
+      summary.blocks_skipped += 1;
+    } else {
+      content = result.content;
+      summary.blocks_injected += 1;
+    }
+  }
+
+  if (content !== originalContent) {
+    await writeFile(targetPath, content, 'utf8');
+  }
+}
+
+/**
  * Distribute crew assets into a single vessel workspace.
  * @param {object} vessel
  * @param {object|null} fleetCrew
  * @param {object} options
- * @returns {Promise<{created:number,updated:number,skipped:number,removed:number}>}
+ * @returns {Promise<{created:number,updated:number,skipped:number,removed:number,blocks_injected:number,blocks_skipped:number}>}
  */
 export async function musterVessel(vessel, fleetCrew, options = {}) {
   const { dryRun = false } = options;
@@ -305,6 +395,8 @@ export async function musterVessel(vessel, fleetCrew, options = {}) {
     updated: 0,
     skipped: 0,
     removed: 0,
+    blocks_injected: 0,
+    blocks_skipped: 0,
   };
 
   if (!(await pathExists(vessel.target))) {
@@ -364,6 +456,8 @@ export async function musterVessel(vessel, fleetCrew, options = {}) {
     });
   }
 
+  await injectBlocks(vessel, crew, options, summary);
+
   return summary;
 }
 
@@ -372,6 +466,8 @@ function mergeSummary(total, current) {
   total.updated += current.updated;
   total.skipped += current.skipped;
   total.removed += current.removed;
+  total.blocks_injected += current.blocks_injected;
+  total.blocks_skipped += current.blocks_skipped;
 }
 
 /**
@@ -403,6 +499,8 @@ export async function musterVessels(vessels, options = {}) {
     updated: 0,
     skipped: 0,
     removed: 0,
+    blocks_injected: 0,
+    blocks_skipped: 0,
   };
 
   for (const vessel of selected) {
@@ -411,7 +509,7 @@ export async function musterVessels(vessels, options = {}) {
   }
 
   console.log(
-    `[muster] created=${summary.created} updated=${summary.updated} skipped=${summary.skipped} removed=${summary.removed}`,
+    `[muster] created=${summary.created} updated=${summary.updated} skipped=${summary.skipped} removed=${summary.removed} blocks_injected=${summary.blocks_injected} blocks_skipped=${summary.blocks_skipped}`,
   );
 
   return summary;

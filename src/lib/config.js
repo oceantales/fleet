@@ -7,6 +7,7 @@ import { expandHomePath } from './paths.js';
 
 const DEFAULT_CREW_ASSISTANTS = ['claude', 'opencode', 'codex', 'gemini'];
 const SAFE_IDENTIFIER_PATTERN = /^[A-Za-z0-9._-]+$/;
+const BLOCK_ID_PATTERN = /^[A-Z][A-Z0-9_]*$/;
 
 class FleetConfigError extends Error {
   constructor(message) {
@@ -315,6 +316,34 @@ export class FleetConfigLoader {
     }
   }
 
+  normalizeBlocks(value, contextLabel) {
+    if (value === undefined) {
+      return [];
+    }
+
+    if (!Array.isArray(value)) {
+      throw new FleetConfigError(`${contextLabel} must be an array of block objects.`);
+    }
+
+    return value.map((entry, i) => {
+      if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+        throw new FleetConfigError(`${contextLabel}[${i}] must be an object with id and source.`);
+      }
+      const { id, source } = entry;
+      if (typeof id !== 'string' || !BLOCK_ID_PATTERN.test(id)) {
+        throw new FleetConfigError(
+          `${contextLabel}[${i}].id must match /^[A-Z][A-Z0-9_]*$/ (uppercase identifier). Got: ${JSON.stringify(id)}`,
+        );
+      }
+      if (typeof source !== 'string' || source.trim().length === 0) {
+        throw new FleetConfigError(
+          `${contextLabel}[${i}].source must be a non-empty string path.`,
+        );
+      }
+      return { id: id.trim(), source: source.trim() };
+    });
+  }
+
   normalizeLogbooks(value, contextLabel) {
     if (value === undefined) {
       return [];
@@ -356,6 +385,10 @@ export class FleetConfigLoader {
         rawCrew.claude_md !== null ? this.resolveTargetPath(rawCrew.claude_md, manifestDir) : null,
       cargo: resolvedCargo,
       logbooks: [...rawCrew.logbooks],
+      blocks: rawCrew.blocks.map((block) => ({
+        id: block.id,
+        source: this.resolveTargetPath(block.source, manifestDir),
+      })),
     };
   }
 
@@ -372,6 +405,14 @@ export class FleetConfigLoader {
     for (const sourcePath of sourcePaths) {
       if (!(await pathExists(sourcePath))) {
         console.warn(`Fleet warning: ${contextLabel} source path does not exist: ${sourcePath}`);
+      }
+    }
+
+    for (const block of crew.blocks ?? []) {
+      if (!(await pathExists(block.source))) {
+        console.warn(
+          `Fleet warning: ${contextLabel} block "${block.id}" source path does not exist: ${block.source}`,
+        );
       }
     }
   }
@@ -411,6 +452,7 @@ export class FleetConfigLoader {
               })(),
       cargo: this.normalizeCargo(crewConfig.cargo, `${contextLabel}.cargo`),
       logbooks: this.normalizeLogbooks(crewConfig.logbooks, `${contextLabel}.logbooks`),
+      blocks: this.normalizeBlocks(crewConfig.blocks, `${contextLabel}.blocks`),
     };
   }
 
@@ -485,6 +527,9 @@ export class FleetConfigLoader {
     }
     if (resolvedCrew.logbooks.length > 0) {
       vesselCrew.logbooks = resolvedCrew.logbooks;
+    }
+    if (resolvedCrew.blocks.length > 0) {
+      vesselCrew.blocks = resolvedCrew.blocks;
     }
 
     return vesselCrew;

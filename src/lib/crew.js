@@ -50,6 +50,18 @@ function mergeLogbooks(fleetLogbooks, vesselLogbooks) {
   return Array.from(new Set([...fleetLogbooks, ...vesselLogbooks]));
 }
 
+function mergeBlocksById(fleetBlocks, vesselBlocks) {
+  const byId = new Map();
+  for (const block of fleetBlocks) {
+    byId.set(block.id, block);
+  }
+  // Vessel entries win on id collision
+  for (const block of vesselBlocks) {
+    byId.set(block.id, block);
+  }
+  return Array.from(byId.values());
+}
+
 export function parseAgentFileName(filename, assistants = []) {
   if (typeof filename !== 'string' || !filename.endsWith('.md')) {
     return null;
@@ -89,6 +101,8 @@ export function resolveCrewForVessel(fleetCrew, vesselCrew, assistants = []) {
   const vesselSkills = toArray(vesselCrew?.skills);
   const fleetLogbooks = toArray(fleetCrew?.logbooks);
   const vesselLogbooks = toArray(vesselCrew?.logbooks);
+  const fleetBlocks = Array.isArray(fleetCrew?.blocks) ? fleetCrew.blocks : [];
+  const vesselBlocks = Array.isArray(vesselCrew?.blocks) ? vesselCrew.blocks : [];
 
   return {
     assistants: effectiveAssistants,
@@ -99,6 +113,7 @@ export function resolveCrewForVessel(fleetCrew, vesselCrew, assistants = []) {
     claude_md: vesselCrew?.claude_md ?? fleetCrew?.claude_md ?? null,
     cargo: mergeCargo(fleetCrew?.cargo, vesselCrew?.cargo),
     logbooks: mergeLogbooks(fleetLogbooks, vesselLogbooks),
+    blocks: mergeBlocksById(fleetBlocks, vesselBlocks),
   };
 }
 

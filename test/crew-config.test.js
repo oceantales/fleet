@@ -302,6 +302,133 @@ describe('crew config parsing', () => {
   });
 });
 
+describe('blocks config', () => {
+  it('parses valid blocks array correctly', async () => {
+    const tempDir = await createTempDir();
+    await mkdir(path.join(tempDir, 'security'), { recursive: true });
+    await writeFile(path.join(tempDir, 'security', 'AGENTS.md'), '# security\n', 'utf8');
+
+    await writeFile(
+      path.join(tempDir, '.fleet.yml'),
+      [
+        'crew:',
+        '  blocks:',
+        '    - id: SECURITY',
+        '      source: security/AGENTS.md',
+        'vessels:',
+        '  - name: app',
+        '    remote: git@example.com:app.git',
+        '    target: repos/app',
+      ].join('\n'),
+      'utf8',
+    );
+
+    const config = await loadFleetConfig({ cwd: tempDir });
+    assert.ok(Array.isArray(config.crew.blocks));
+    assert.equal(config.crew.blocks.length, 1);
+    assert.equal(config.crew.blocks[0].id, 'SECURITY');
+    assert.equal(config.crew.blocks[0].source, path.join(tempDir, 'security', 'AGENTS.md'));
+  });
+
+  it('rejects invalid block id (lowercase)', async () => {
+    const tempDir = await createTempDir();
+    await writeFile(
+      path.join(tempDir, '.fleet.yml'),
+      [
+        'crew:',
+        '  blocks:',
+        '    - id: security',
+        '      source: security/AGENTS.md',
+        'vessels:',
+        '  - name: app',
+        '    remote: git@example.com:app.git',
+        '    target: repos/app',
+      ].join('\n'),
+      'utf8',
+    );
+
+    await assert.rejects(async () => loadFleetConfig({ cwd: tempDir }), FleetConfigError);
+  });
+
+  it('rejects invalid block id with special characters', async () => {
+    const tempDir = await createTempDir();
+    await writeFile(
+      path.join(tempDir, '.fleet.yml'),
+      [
+        'crew:',
+        '  blocks:',
+        '    - id: SEC-URITY',
+        '      source: security/AGENTS.md',
+        'vessels:',
+        '  - name: app',
+        '    remote: git@example.com:app.git',
+        '    target: repos/app',
+      ].join('\n'),
+      'utf8',
+    );
+
+    await assert.rejects(async () => loadFleetConfig({ cwd: tempDir }), FleetConfigError);
+  });
+
+  it('rejects block entry missing source', async () => {
+    const tempDir = await createTempDir();
+    await writeFile(
+      path.join(tempDir, '.fleet.yml'),
+      [
+        'crew:',
+        '  blocks:',
+        '    - id: SECURITY',
+        'vessels:',
+        '  - name: app',
+        '    remote: git@example.com:app.git',
+        '    target: repos/app',
+      ].join('\n'),
+      'utf8',
+    );
+
+    await assert.rejects(async () => loadFleetConfig({ cwd: tempDir }), FleetConfigError);
+  });
+
+  it('vessel-level block overrides fleet-level block with same id', () => {
+    const merged = resolveCrewForVessel(
+      {
+        assistants: ['claude'],
+        agents: [],
+        commands: [],
+        skills: [],
+        cargo: {},
+        logbooks: [],
+        blocks: [{ id: 'SECURITY', source: '/fleet/security/AGENTS.md' }],
+      },
+      {
+        blocks: [{ id: 'SECURITY', source: '/vessel/security/AGENTS.md' }],
+      },
+    );
+
+    assert.equal(merged.blocks.length, 1);
+    assert.equal(merged.blocks[0].source, '/vessel/security/AGENTS.md');
+  });
+
+  it('fleet-level block without vessel override is inherited', () => {
+    const merged = resolveCrewForVessel(
+      {
+        assistants: ['claude'],
+        agents: [],
+        commands: [],
+        skills: [],
+        cargo: {},
+        logbooks: [],
+        blocks: [{ id: 'SECURITY', source: '/fleet/security/AGENTS.md' }],
+      },
+      {},
+    );
+
+    assert.equal(merged.blocks.length, 1);
+    assert.equal(merged.blocks[0].id, 'SECURITY');
+    assert.equal(merged.blocks[0].source, '/fleet/security/AGENTS.md');
+  });
+});
+
 describe('crew resolution utilities', () => {
   it('parses assistant-suffixed and universal agent file names', () => {
     assert.deepEqual(parseAgentFileName('reviewer.opencode.md', ['claude', 'opencode']), {
