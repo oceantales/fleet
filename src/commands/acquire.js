@@ -31,6 +31,36 @@ function appAgentsTemplate(vesselName) {
 `;
 }
 
+function toProviderRemoteUrl(url, host) {
+  if (!url || !host) {
+    return null;
+  }
+
+  if (url.startsWith('git@')) {
+    const remote = url.replace(/\/+$/, '');
+    return remote.endsWith('.git') ? remote : `${remote}.git`;
+  }
+
+  if (!url.startsWith('https://')) {
+    return null;
+  }
+
+  const prefix = `https://${host}/`;
+  if (!url.startsWith(prefix)) {
+    return null;
+  }
+
+  let repoPath = url.slice(prefix.length).replace(/\/+$/, '');
+  if (!repoPath) {
+    return null;
+  }
+  if (!repoPath.endsWith('.git')) {
+    repoPath = `${repoPath}.git`;
+  }
+
+  return `git@${host}:${repoPath}`;
+}
+
 async function buildLaunchedVesselCrew({ manifestPath, vesselName }) {
   const manifestDir = path.dirname(manifestPath);
   let config;
@@ -224,7 +254,7 @@ async function launchVessel({ name, target, provider, org, isPrivate, defaultBra
         );
         const urlMatch = stdout.match(/https?:\/\/[^\s]+/);
         if (urlMatch) {
-          remoteUrl = urlMatch[0].replace('https://', 'git@gitlab.com:').replace('.git/', '.git');
+          remoteUrl = toProviderRemoteUrl(urlMatch[0], 'gitlab.com');
         }
       } catch (error) {
         const errorMsg = error.message || '';
@@ -258,7 +288,7 @@ async function launchVessel({ name, target, provider, org, isPrivate, defaultBra
         );
         const urlMatch = stdout.match(/https?:\/\/[^\s]+/);
         if (urlMatch) {
-          remoteUrl = urlMatch[0].replace('https://', 'git@github.com:').replace('.git/', '.git');
+          remoteUrl = toProviderRemoteUrl(urlMatch[0], 'github.com');
         }
       } catch (error) {
         const errorMsg = error.message || '';
@@ -505,3 +535,5 @@ async function pathExists(filePath) {
     return false;
   }
 }
+
+export { toProviderRemoteUrl };

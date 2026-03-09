@@ -4,7 +4,7 @@ import { mkdtemp, writeFile, mkdir, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { loadFleetConfig } from '../src/lib/config.js';
-import { acquireVessel } from '../src/commands/acquire.js';
+import { acquireVessel, toProviderRemoteUrl } from '../src/commands/acquire.js';
 
 async function createTempDir(prefix = 'fleet-launch-') {
   return mkdtemp(path.join(os.tmpdir(), prefix));
@@ -211,4 +211,26 @@ test('acquire --launch errors on unknown provider', { concurrency: false }, asyn
   );
 
   await rm(tempDir, { recursive: true, force: true });
+});
+
+test('toProviderRemoteUrl appends .git for provider URLs', () => {
+  assert.equal(
+    toProviderRemoteUrl('https://github.com/org/service', 'github.com'),
+    'git@github.com:org/service.git',
+  );
+  assert.equal(
+    toProviderRemoteUrl('https://gitlab.com/org/service/', 'gitlab.com'),
+    'git@gitlab.com:org/service.git',
+  );
+});
+
+test('toProviderRemoteUrl preserves existing .git suffix', () => {
+  assert.equal(
+    toProviderRemoteUrl('https://github.com/org/service.git', 'github.com'),
+    'git@github.com:org/service.git',
+  );
+  assert.equal(
+    toProviderRemoteUrl('git@github.com:org/service', 'github.com'),
+    'git@github.com:org/service.git',
+  );
 });
