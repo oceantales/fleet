@@ -49,28 +49,26 @@ async function setupVesselRepo(rootDir, vesselName) {
 }
 
 /**
- * Set up a crew repo where agents_md lives at the canonical location:
- * <crewRoot>/apps/agents/AGENTS.md so that the crew repo root can be derived
- * as path.dirname(path.dirname(path.dirname(agents_md))).
+ * Set up a crew repo where agents_md lives at <crewRoot>/AGENTS.md so that
+ * crewRepoRoot = dirname(agents_md) = crewRoot, and injection targets
+ * <crewRoot>/apps/<vessel>/AGENTS.md.
  */
 async function setupCrewSourcesWithBlocks(rootDir) {
   const crewRoot = path.join(rootDir, 'crew');
   const agentsDir = path.join(crewRoot, 'agents');
   const commandsDir = path.join(crewRoot, 'commands');
   const skillsDir = path.join(crewRoot, 'skills');
-  const appsAgentsDir = path.join(crewRoot, 'apps', 'agents');
   const securityDir = path.join(crewRoot, 'security');
 
   await mkdir(agentsDir, { recursive: true });
   await mkdir(commandsDir, { recursive: true });
   await mkdir(path.join(skillsDir, 'review'), { recursive: true });
-  await mkdir(appsAgentsDir, { recursive: true });
   await mkdir(securityDir, { recursive: true });
 
   await writeFile(path.join(agentsDir, 'coder.md'), '# coder\n', 'utf8');
   await writeFile(path.join(commandsDir, 'check.md'), '# check\n', 'utf8');
   await writeFile(path.join(skillsDir, 'review', 'SKILL.md'), '# review\n', 'utf8');
-  await writeFile(path.join(appsAgentsDir, 'AGENTS.md'), '# org agents\n', 'utf8');
+  await writeFile(path.join(crewRoot, 'AGENTS.md'), '# org agents\n', 'utf8');
   await writeFile(path.join(securityDir, 'AGENTS.md'), 'Security rules here.\n', 'utf8');
 
   return {
@@ -78,7 +76,7 @@ async function setupCrewSourcesWithBlocks(rootDir) {
     commandsDir,
     skillsDir,
     crewRoot,
-    agentsMd: path.join(appsAgentsDir, 'AGENTS.md'),
+    agentsMd: path.join(crewRoot, 'AGENTS.md'),
     securityMd: path.join(securityDir, 'AGENTS.md'),
   };
 }

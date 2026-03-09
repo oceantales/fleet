@@ -299,27 +299,34 @@ async function cleanVesselBrokenLinks(vessel, assistants, dryRun, summary) {
  * @param {object} options
  * @param {object} summary
  */
-async function injectBlocks(vessel, crew, options, summary) {
+async function injectBlocks(vessel, crew, fleetCrew, options, summary) {
   const { dryRun = false } = options;
 
   if (!crew.blocks || crew.blocks.length === 0) {
     return;
   }
 
-  // Derive crew repo root from agents_md path.
-  // agents_md lives at <crew_repo_root>/apps/agents/AGENTS.md (2 levels up from its parent).
-  if (!crew.agents_md) {
+  // Derive crew repo root from the fleet-level agents_md (not the vessel-level
+  // override, which may point to a per-vessel file deeper in the tree).
+  // agents_md lives at <crew_repo_root>/AGENTS.md → crewRepoRoot = dirname(agents_md).
+  // e.g. ~/f/agents/AGENTS.md → crewRepoRoot = ~/f/agents
+  // Injection target: <crewRepoRoot>/apps/<vessel>/AGENTS.md
+  const rootAgentsMd = fleetCrew?.agents_md ?? crew.agents_md;
+  if (!rootAgentsMd) {
     console.warn(
       `[warn] ${vessel.name}: skipping block injection — agents_md not set; cannot derive crew repo root`,
     );
     return;
   }
 
-  // agents_md is the path to AGENTS.md inside the crew repo apps/agents/ dir
-  // crew repo root = dirname(dirname(dirname(agents_md)))
-  // e.g. /crew/apps/agents/AGENTS.md → /crew
-  const crewRepoRoot = path.dirname(path.dirname(path.dirname(crew.agents_md)));
+  const crewRepoRoot = path.dirname(rootAgentsMd);
   const targetPath = path.join(crewRepoRoot, 'apps', vessel.name, 'AGENTS.md');
+
+  // Skip injection when the vessel IS the crew repo (e.g. an "agents" vessel
+  // whose target resolves to the same directory as crewRepoRoot).
+  if (vessel.target && path.resolve(vessel.target) === path.resolve(crewRepoRoot)) {
+    return;
+  }
 
   // Load block contents, warn and skip missing sources
   const loadedBlocks = [];
@@ -456,7 +463,7 @@ export async function musterVessel(vessel, fleetCrew, options = {}) {
     });
   }
 
-  await injectBlocks(vessel, crew, options, summary);
+  await injectBlocks(vessel, crew, vessel.fleetCrew ?? fleetCrew, options, summary);
 
   return summary;
 }
