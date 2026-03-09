@@ -356,12 +356,16 @@ async function injectBlocks(vessel, crew, fleetCrew, options, summary) {
     return;
   }
 
+  const relTarget = path.relative(process.cwd(), targetPath);
+
   let content;
   if (!targetExists) {
     // Create stub file
     content = buildStub(vessel.name, loadedBlocks);
     await mkdir(path.dirname(targetPath), { recursive: true });
     await writeFile(targetPath, content, 'utf8');
+    const ids = loadedBlocks.map((b) => b.id).join(', ');
+    console.log(`[block] ${vessel.name}: created stub ${relTarget} [${ids}]`);
     summary.blocks_injected += loadedBlocks.length;
     return;
   }
@@ -374,10 +378,12 @@ async function injectBlocks(vessel, crew, fleetCrew, options, summary) {
     const result = injectBlock(content, id, blockContent);
     if (result.status === 'skipped') {
       console.warn(
-        `[warn] ${vessel.name}: skipping block "${id}" in ${targetPath} — ${result.reason}`,
+        `[warn] ${vessel.name}: skipping block "${id}" in ${relTarget} — ${result.reason}`,
       );
       summary.blocks_skipped += 1;
     } else {
+      const verb = result.status === 'appended' ? 'appended' : 'refreshed';
+      console.log(`[block] ${vessel.name}: ${verb} ${id} -> ${relTarget}`);
       content = result.content;
       summary.blocks_injected += 1;
     }
