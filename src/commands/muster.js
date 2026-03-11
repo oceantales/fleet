@@ -320,7 +320,10 @@ async function injectBlocks(vessel, crew, fleetCrew, options, summary) {
   }
 
   const crewRepoRoot = path.dirname(rootAgentsMd);
-  const targetPath = path.join(crewRepoRoot, 'apps', vessel.name, 'AGENTS.md');
+  const targetPath =
+    crew.agents_md && crew.agents_md !== rootAgentsMd
+      ? crew.agents_md
+      : path.join(crewRepoRoot, 'apps', vessel.name, 'AGENTS.md');
 
   // Skip injection when the vessel IS the crew repo (e.g. an "agents" vessel
   // whose target resolves to the same directory as crewRepoRoot).
@@ -346,8 +349,6 @@ async function injectBlocks(vessel, crew, fleetCrew, options, summary) {
     return;
   }
 
-  const targetExists = await pathExists(targetPath);
-
   if (dryRun) {
     console.log(
       `[dry-run] inject blocks [${loadedBlocks.map((b) => b.id).join(', ')}] -> ${targetPath}`,
@@ -357,46 +358,60 @@ async function injectBlocks(vessel, crew, fleetCrew, options, summary) {
   }
 
   const relTarget = path.relative(process.cwd(), targetPath);
+  try {
+    const targetExists = await pathExists(targetPath);
 
-  let content;
-  if (!targetExists) {
-    // Create stub file
-    content = buildStub(vessel.name, loadedBlocks);
-    await mkdir(path.dirname(targetPath), { recursive: true });
-    await writeFile(targetPath, content, 'utf8');
-    const ids = loadedBlocks.map((b) => b.id).join(', ');
-    console.log(`[block] ${vessel.name}: created stub ${relTarget} [${ids}]`);
-    summary.blocks_injected += loadedBlocks.length;
-    return;
-  }
-
-  // Inject into existing file
-  content = await readFile(targetPath, 'utf8');
-  const originalContent = content;
-
-  for (const { id, content: blockContent } of loadedBlocks) {
-    const beforeBlock = content;
-    const result = injectBlock(content, id, blockContent);
-    if (result.status === 'skipped') {
-      console.warn(
-        `[warn] ${vessel.name}: skipping block "${id}" in ${relTarget} — ${result.reason}`,
-      );
-      summary.blocks_skipped += 1;
-    } else {
-      const changed = result.content !== beforeBlock;
-      if (changed) {
-        const verb = result.status === 'appended' ? 'appended' : 'updated';
-        console.log(`[block] ${vessel.name}: ${verb} ${id} -> ${relTarget}`);
-      } else {
-        console.log(`[block] ${vessel.name}: in sync ${id} -> ${relTarget}`);
-      }
-      content = result.content;
-      summary.blocks_injected += 1;
+    let content;
+    if (!targetExists) {
+      content = buildStub(vessel.name, loadedBlocks);
+      await mkdir(path.dirname(targetPath), { recursive: true });
+      await writeFile(targetPath, content, 'utf8');
+      const ids = loadedBlocks.map((b) => b.id).join(', ');
+      console.log(`[block] ${vessel.name}: created stub ${relTarget} [${ids}]`);
+      summary.blocks_injected += loadedBlocks.length;
+      return;
     }
-  }
 
-  if (content !== originalContent) {
-    await writeFile(targetPath, content, 'utf8');
+    content = await readFile(targetPath, 'utf8');
+    const originalContent = content;
+    let injectedCount = 0;
+    let skippedCount = 0;
+
+    for (const { id, content: blockContent } of loadedBlocks) {
+      const beforeBlock = content;
+      const result = injectBlock(content, id, blockContent);
+      if (result.status === 'skipped') {
+        console.warn(
+          `[warn] ${vessel.name}: skipping block "${id}" in ${relTarget} — ${result.reason}`,
+        );
+        skippedCount += 1;
+      } else {
+        const changed = result.content !== beforeBlock;
+        if (changed) {
+          const verb = result.status === 'appended' ? 'appended' : 'updated';
+          console.log(`[block] ${vessel.name}: ${verb} ${id} -> ${relTarget}`);
+        } else {
+          console.log(`[block] ${vessel.name}: in sync ${id} -> ${relTarget}`);
+        }
+        content = result.content;
+        injectedCount += 1;
+      }
+    }
+
+    if (content !== originalContent) {
+      await writeFile(targetPath, content, 'utf8');
+    }
+
+    summary.blocks_injected += injectedCount;
+    summary.blocks_skipped += skippedCount;
+  } catch (error) {
+    if (!['ENOENT', 'ENOTDIR', 'EISDIR'].includes(error?.code)) {
+      throw error;
+    }
+    console.warn(
+      `[warn] ${vessel.name}: skipping block injection at ${targetPath} — ${error.code.toLowerCase()}`,
+    );
+    summary.blocks_skipped += loadedBlocks.length;
   }
 }
 
@@ -430,6 +445,7 @@ export async function musterVessel(vessel, fleetCrew, options = {}) {
   await distributeAgents(vessel, crew, summary, dryRun);
   await distributeCommands(vessel, crew, summary, dryRun);
   await distributeSkills(vessel, crew, summary, dryRun);
+  await injectBlocks(vessel, crew, vessel.fleetCrew ?? fleetCrew, options, summary);
 
   if (crew.agents_md) {
     if (!(await pathExists(crew.agents_md))) {
@@ -474,8 +490,6 @@ export async function musterVessel(vessel, fleetCrew, options = {}) {
       summary,
     });
   }
-
-  await injectBlocks(vessel, crew, vessel.fleetCrew ?? fleetCrew, options, summary);
 
   return summary;
 }

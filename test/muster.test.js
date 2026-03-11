@@ -497,6 +497,42 @@ test('block injection: stub created for vessel with no existing AGENTS.md', asyn
   assert.equal(summary.blocks_injected, 1);
 });
 
+test('block injection: missing vessel agents_md is created before symlink distribution', async () => {
+  const tempDir = await createTempDir('fleet-muster-blocks-');
+  const source = await setupCrewSourcesWithBlocks(tempDir);
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+  const vesselAgentsMd = path.join(source.crewRoot, 'apps', 'api', 'AGENTS.md');
+
+  const fleetCrew = {
+    assistants: ['claude'],
+    agents: [],
+    commands: [],
+    skills: [],
+    agents_md: source.agentsMd,
+    claude_md: null,
+    cargo: {},
+    logbooks: [],
+    blocks: [{ id: 'SECURITY', source: source.securityMd }],
+  };
+
+  await musterVessels(
+    [
+      {
+        name: 'api',
+        target: vesselRoot,
+        source: path.join(tempDir, '.fleet.yml'),
+        crew: { agents_md: vesselAgentsMd },
+      },
+    ],
+    { fleetCrew },
+  );
+
+  assert.equal(await pathExists(vesselAgentsMd), true, 'Missing source AGENTS.md should be created');
+  const content = await readFile(vesselAgentsMd, 'utf8');
+  assert.ok(content.includes('Security rules here.'), 'Created source should include injected block');
+  await assertSymlinkTarget(path.join(vesselRoot, 'AGENTS.md'), vesselAgentsMd);
+});
+
 test('block injection: missing block source emits warning and muster continues', async () => {
   const tempDir = await createTempDir('fleet-muster-blocks-');
   const source = await setupCrewSourcesWithBlocks(tempDir);
