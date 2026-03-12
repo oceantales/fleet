@@ -95,6 +95,13 @@ test('computeVesselPermissions is idempotent for identical inputs', () => {
   assert.deepEqual(first, second);
 });
 
+test('deepMergePermissions overwrites scalar with object when types differ', () => {
+  const existing = { foo: 'bar' };
+  const computed = { foo: { nested: true } };
+  const merged = deepMergePermissions(existing, computed);
+  assert.deepEqual(merged.foo, { nested: true });
+});
+
 test('deepMergePermissions merges objects and union-deduplicates arrays', () => {
   const existing = {
     permissions: {
