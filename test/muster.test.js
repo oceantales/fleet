@@ -651,6 +651,229 @@ test('muster respects vessel-level coupled pairs for permission injection', asyn
   assert.ok(claude.permissions.allow.includes('Edit(../dogwatch/**)'));
 });
 
+test('muster composes per-vessel assistant configs from config/agents.json', async () => {
+  const tempDir = await createTempDir('fleet-muster-compose-');
+  const source = await setupCrewSources(tempDir);
+  const coreRoot = await setupVesselRepo(tempDir, 'core');
+  const dogwatchRoot = await setupVesselRepo(tempDir, 'dogwatch');
+  const configDir = path.join(tempDir, 'crew', 'config');
+
+  await mkdir(configDir, { recursive: true });
+  await writeFile(
+    path.join(configDir, 'agents.json'),
+    JSON.stringify(
+      {
+        read: { '*': 'allow', '*.env': 'deny' },
+        edit: { '*': 'allow', '*.env': 'deny' },
+        bash: { '*': 'ask', 'git status*': 'allow', 'curl*': 'ask' },
+        webfetch: 'allow',
+      },
+      null,
+      2,
+    ) + '\n',
+    'utf8',
+  );
+
+  const coreAddonDir = path.join(tempDir, 'crew', 'apps', 'core', 'config');
+  await mkdir(coreAddonDir, { recursive: true });
+  await writeFile(
+    path.join(coreAddonDir, 'agents.json'),
+    JSON.stringify({ bash: { 'curl*': 'allow' } }, null, 2) + '\n',
+    'utf8',
+  );
+
+  const fleetCrew = {
+    ...makeFleetCrew(source),
+    cargo: {
+      opencode: { source: path.join(configDir, 'opencode.json'), target: 'opencode.json' },
+      claude_settings: {
+        source: path.join(configDir, 'claude-settings.json'),
+        target: '.claude/settings.local.json',
+      },
+    },
+  };
+
+  await musterVessels(
+    [
+      { name: 'core', target: coreRoot, source: path.join(tempDir, '.fleet.yml') },
+      { name: 'dogwatch', target: dogwatchRoot, source: path.join(tempDir, '.fleet.yml') },
+    ],
+    { fleetCrew },
+  );
+
+  const coreOpenCodePath = path.join(tempDir, 'crew', 'apps', 'core', 'config', 'opencode.json');
+  const coreClaudePath = path.join(tempDir, 'crew', 'apps', 'core', 'config', 'claude-settings.json');
+  const dogwatchOpenCodePath = path.join(tempDir, 'crew', 'apps', 'dogwatch', 'config', 'opencode.json');
+
+  const coreOpenCode = JSON.parse(await readFile(coreOpenCodePath, 'utf8'));
+  const coreClaude = JSON.parse(await readFile(coreClaudePath, 'utf8'));
+  const dogwatchOpenCode = JSON.parse(await readFile(dogwatchOpenCodePath, 'utf8'));
+
+  assert.equal(coreOpenCode.permission.bash['curl*'], 'allow');
+  assert.equal(dogwatchOpenCode.permission.bash['curl*'], 'ask');
+  assert.equal(coreOpenCode.permission.external_directory['../dogwatch/**'], 'allow');
+  assert.equal(coreOpenCode.permission.external_directory['../core/**'], undefined);
+  assert.ok(coreClaude.permissions.allow.includes('Bash(curl:*)'));
+
+  await assertSymlinkTarget(path.join(coreRoot, 'opencode.json'), coreOpenCodePath);
+  await assertSymlinkTarget(path.join(coreRoot, '.claude', 'settings.local.json'), coreClaudePath);
+  await assertSymlinkTarget(
+    path.join(dogwatchRoot, 'opencode.json'),
+    path.join(tempDir, 'crew', 'apps', 'dogwatch', 'config', 'opencode.json'),
+  );
+});
+
+test('muster falls back to shared cargo config when config/agents.json is missing', async () => {
+  const tempDir = await createTempDir('fleet-muster-compose-');
+  const source = await setupCrewSources(tempDir);
+  const coreRoot = await setupVesselRepo(tempDir, 'core');
+  const configDir = path.join(tempDir, 'crew', 'config');
+  const opencodeConfigPath = path.join(configDir, 'opencode.json');
+  const claudeConfigPath = path.join(configDir, 'claude-settings.json');
+
+  await mkdir(configDir, { recursive: true });
+  await writeFile(opencodeConfigPath, JSON.stringify({ permission: {} }, null, 2) + '\n', 'utf8');
+  await writeFile(claudeConfigPath, JSON.stringify({ permissions: { allow: [], deny: [], ask: [] } }, null, 2) + '\n', 'utf8');
+
+  const fleetCrew = {
+    ...makeFleetCrew(source),
+    cargo: {
+      opencode: { source: opencodeConfigPath, target: 'opencode.json' },
+      claude_settings: { source: claudeConfigPath, target: '.claude/settings.local.json' },
+    },
+  };
+
+  const { warns } = await captureOutput(() =>
+    musterVessels([{ name: 'core', target: coreRoot, source: path.join(tempDir, '.fleet.yml') }], { fleetCrew }),
+  );
+
+  assert.ok(warns.some((line) => line.includes('config/agents.json not found')));
+  await assertSymlinkTarget(path.join(coreRoot, 'opencode.json'), opencodeConfigPath);
+  await assertSymlinkTarget(path.join(coreRoot, '.claude', 'settings.local.json'), claudeConfigPath);
+});
+
+test('muster warns and skips invalid vessel addon during config composition', async () => {
+  const tempDir = await createTempDir('fleet-muster-compose-');
+  const source = await setupCrewSources(tempDir);
+  const coreRoot = await setupVesselRepo(tempDir, 'core');
+  const configDir = path.join(tempDir, 'crew', 'config');
+
+  await mkdir(configDir, { recursive: true });
+  await writeFile(
+    path.join(configDir, 'agents.json'),
+    JSON.stringify({ bash: { 'curl*': 'ask' } }, null, 2) + '\n',
+    'utf8',
+  );
+
+  const addonDir = path.join(tempDir, 'crew', 'apps', 'core', 'config');
+  await mkdir(addonDir, { recursive: true });
+  await writeFile(path.join(addonDir, 'agents.json'), '{invalid json', 'utf8');
+
+  const fleetCrew = {
+    ...makeFleetCrew(source),
+    cargo: {
+      opencode: { source: path.join(configDir, 'opencode.json'), target: 'opencode.json' },
+      claude_settings: { source: path.join(configDir, 'claude-settings.json'), target: '.claude/settings.local.json' },
+    },
+  };
+
+  const { warns } = await captureOutput(() =>
+    musterVessels([{ name: 'core', target: coreRoot, source: path.join(tempDir, '.fleet.yml') }], { fleetCrew }),
+  );
+
+  const coreOpenCode = JSON.parse(
+    await readFile(path.join(tempDir, 'crew', 'apps', 'core', 'config', 'opencode.json'), 'utf8'),
+  );
+  assert.ok(warns.some((line) => line.includes('invalid JSON in vessel addon')));
+  assert.equal(coreOpenCode.permission.bash['curl*'], 'ask');
+});
+
+test('muster warns and falls back when config/agents.json is invalid', async () => {
+  const tempDir = await createTempDir('fleet-muster-compose-');
+  const source = await setupCrewSources(tempDir);
+  const coreRoot = await setupVesselRepo(tempDir, 'core');
+  const configDir = path.join(tempDir, 'crew', 'config');
+  const opencodeConfigPath = path.join(configDir, 'opencode.json');
+
+  await mkdir(configDir, { recursive: true });
+  await writeFile(path.join(configDir, 'agents.json'), '{invalid json', 'utf8');
+  await writeFile(opencodeConfigPath, JSON.stringify({ permission: {} }, null, 2) + '\n', 'utf8');
+
+  const fleetCrew = {
+    ...makeFleetCrew(source),
+    cargo: {
+      opencode: { source: opencodeConfigPath, target: 'opencode.json' },
+    },
+  };
+
+  const { warns } = await captureOutput(() =>
+    musterVessels([{ name: 'core', target: coreRoot, source: path.join(tempDir, '.fleet.yml') }], { fleetCrew }),
+  );
+
+  assert.ok(warns.some((line) => line.includes('contains invalid JSON')));
+  await assertSymlinkTarget(path.join(coreRoot, 'opencode.json'), opencodeConfigPath);
+});
+
+test('muster dry-run logs planned composition without writing per-vessel config files', async () => {
+  const tempDir = await createTempDir('fleet-muster-compose-');
+  const source = await setupCrewSources(tempDir);
+  const coreRoot = await setupVesselRepo(tempDir, 'core');
+  const configDir = path.join(tempDir, 'crew', 'config');
+
+  await mkdir(configDir, { recursive: true });
+  await writeFile(path.join(configDir, 'agents.json'), JSON.stringify({ bash: { 'git status*': 'allow' } }, null, 2), 'utf8');
+
+  const fleetCrew = {
+    ...makeFleetCrew(source),
+    cargo: {
+      opencode: { source: path.join(configDir, 'opencode.json'), target: 'opencode.json' },
+      claude_settings: { source: path.join(configDir, 'claude-settings.json'), target: '.claude/settings.local.json' },
+    },
+  };
+
+  const { logs } = await captureOutput(() =>
+    musterVessels(
+      [{ name: 'core', target: coreRoot, source: path.join(tempDir, '.fleet.yml') }],
+      { fleetCrew, dryRun: true },
+    ),
+  );
+
+  assert.ok(logs.some((line) => line.includes('[dry-run] compose core opencode')));
+  assert.equal(await pathExists(path.join(tempDir, 'crew', 'apps', 'core', 'config', 'opencode.json')), false);
+});
+
+test('muster composition is idempotent across repeated runs', async () => {
+  const tempDir = await createTempDir('fleet-muster-compose-');
+  const source = await setupCrewSources(tempDir);
+  const coreRoot = await setupVesselRepo(tempDir, 'core');
+  const configDir = path.join(tempDir, 'crew', 'config');
+
+  await mkdir(configDir, { recursive: true });
+  await writeFile(
+    path.join(configDir, 'agents.json'),
+    JSON.stringify({ bash: { 'git status*': 'allow' }, edit: { '*.env': 'deny' } }, null, 2) + '\n',
+    'utf8',
+  );
+
+  const fleetCrew = {
+    ...makeFleetCrew(source),
+    cargo: {
+      opencode: { source: path.join(configDir, 'opencode.json'), target: 'opencode.json' },
+      claude_settings: { source: path.join(configDir, 'claude-settings.json'), target: '.claude/settings.local.json' },
+    },
+  };
+
+  const vessel = [{ name: 'core', target: coreRoot, source: path.join(tempDir, '.fleet.yml') }];
+  await musterVessels(vessel, { fleetCrew });
+  const generatedPath = path.join(tempDir, 'crew', 'apps', 'core', 'config', 'opencode.json');
+  const first = await readFile(generatedPath, 'utf8');
+
+  await musterVessels(vessel, { fleetCrew });
+  const second = await readFile(generatedPath, 'utf8');
+
+  assert.equal(first, second);
+});
+
 // Block injection tests
 
 test('block injection: appended into existing file with no markers', async () => {

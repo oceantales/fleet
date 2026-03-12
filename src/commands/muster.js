@@ -13,7 +13,12 @@ import path from 'path';
 import { mergeCoupled, parseAgentFileName, resolveCrewForVessel } from '../lib/crew.js';
 import { injectBlock, buildStub } from '../lib/blocks.js';
 import { isInsideFleetRoot, pathExists } from '../lib/manifest.js';
-import { computeVesselPermissions, deepMergePermissions } from '../lib/vessel-permissions.js';
+import { compileToClaude, compileToOpencode, mergeAgentsJson } from '../lib/config-compiler.js';
+import {
+  computeVesselPermissions,
+  computeVesselPermissionsForVessel,
+  deepMergePermissions,
+} from '../lib/vessel-permissions.js';
 import { scopeVessels } from './status.js';
 
 export function computeRelativePath(targetPath, sourcePath) {
@@ -114,6 +119,46 @@ function countObjectEntries(value) {
   return value && typeof value === 'object' ? Object.keys(value).length : 0;
 }
 
+async function readJsonFile(filePath, { warnPrefix = null } = {}) {
+  const raw = await readFile(filePath, 'utf8');
+  try {
+    return JSON.parse(raw);
+  } catch {
+    if (warnPrefix) {
+      console.warn(`${warnPrefix}: ${filePath}`);
+    }
+    return null;
+  }
+}
+
+function resolveInTreeVessels(vessels, rootManifestPath = null) {
+  const inTreeVessels = [];
+  for (const vessel of vessels) {
+    const manifestDir = vessel.source
+      ? path.dirname(vessel.source)
+      : rootManifestPath
+        ? path.dirname(rootManifestPath)
+        : process.cwd();
+    if (!isInsideFleetRoot(vessel.target, manifestDir)) {
+      console.warn(
+        `[warn] vessel "${vessel.name}" target ${vessel.target} is outside fleet root ${manifestDir}. Consider symlinking it into the fleet tree.`,
+      );
+      continue;
+    }
+    inTreeVessels.push(vessel);
+  }
+  return inTreeVessels;
+}
+
+function resolveCoupledPairs(vessels, fleetCrew) {
+  let coupled = Array.isArray(fleetCrew?.coupled) ? fleetCrew.coupled : [];
+  for (const vessel of vessels) {
+    const vesselCrew = resolveCrewForVessel(vessel.fleetCrew ?? fleetCrew, vessel.crew);
+    coupled = mergeCoupled(coupled, vesselCrew.coupled);
+  }
+  return coupled;
+}
+
 /**
  * Inject computed cross-vessel permissions into OpenCode and Claude cargo config files.
  *
@@ -137,27 +182,8 @@ async function injectVesselPermissions(vessels, fleetCrew, options, summary) {
     return;
   }
 
-  const inTreeVessels = [];
-  for (const vessel of vessels) {
-    const manifestDir = vessel.source
-      ? path.dirname(vessel.source)
-      : rootManifestPath
-        ? path.dirname(rootManifestPath)
-        : process.cwd();
-    if (!isInsideFleetRoot(vessel.target, manifestDir)) {
-      console.warn(
-        `[warn] vessel "${vessel.name}" target ${vessel.target} is outside fleet root ${manifestDir}. Consider symlinking it into the fleet tree.`,
-      );
-      continue;
-    }
-    inTreeVessels.push(vessel);
-  }
-
-  let coupled = Array.isArray(fleetCrew.coupled) ? fleetCrew.coupled : [];
-  for (const vessel of inTreeVessels) {
-    const vesselCrew = resolveCrewForVessel(vessel.fleetCrew ?? fleetCrew, vessel.crew);
-    coupled = mergeCoupled(coupled, vesselCrew.coupled);
-  }
+  const inTreeVessels = resolveInTreeVessels(vessels, rootManifestPath);
+  const coupled = resolveCoupledPairs(inTreeVessels, fleetCrew);
   const computed = computeVesselPermissions(inTreeVessels, coupled);
   const injectedCount =
     countObjectEntries(computed.opencode.external_directory) + countObjectEntries(computed.opencode.edit);
@@ -217,6 +243,84 @@ async function injectVesselPermissions(vessels, fleetCrew, options, summary) {
       await writeFile(claudePath, `${JSON.stringify(merged, null, 2)}\n`, 'utf8');
     }
   }
+}
+
+async function composeVesselConfigs(vessels, fleetCrew, options, summary) {
+  const { dryRun = false, rootManifestPath = null } = options;
+  const generatedCargoSources = new Map();
+  const plannedGeneratedSources = new Set();
+
+  const rootAgentsMd = fleetCrew?.agents_md;
+  if (!rootAgentsMd) {
+    return { enabled: false, generatedCargoSources, plannedGeneratedSources };
+  }
+
+  const crewRepoRoot = path.dirname(rootAgentsMd);
+  const baseAgentsPath = path.join(crewRepoRoot, 'config', 'agents.json');
+  if (!(await pathExists(baseAgentsPath))) {
+    console.warn('[warn] config/agents.json not found in crew repo; skipping config composition');
+    return { enabled: false, generatedCargoSources, plannedGeneratedSources };
+  }
+
+  const baseAgents = await readJsonFile(baseAgentsPath, {
+    warnPrefix: '[warn] config/agents.json contains invalid JSON; skipping config composition',
+  });
+  if (!baseAgents) {
+    return { enabled: false, generatedCargoSources, plannedGeneratedSources };
+  }
+
+  const inTreeVessels = resolveInTreeVessels(vessels, rootManifestPath);
+  const inTreeNames = new Set(inTreeVessels.map((vessel) => vessel.name));
+  const coupled = resolveCoupledPairs(inTreeVessels, fleetCrew);
+
+  for (const vessel of vessels) {
+    const addonPath = path.join(crewRepoRoot, 'apps', vessel.name, 'config', 'agents.json');
+    let addon = null;
+    if (await pathExists(addonPath)) {
+      addon = await readJsonFile(addonPath, {
+        warnPrefix: `[warn] ${vessel.name}: invalid JSON in vessel addon; using baseline only`,
+      });
+    }
+
+    const mergedAgents = mergeAgentsJson(baseAgents, addon || {});
+    let opencodeConfig = compileToOpencode(mergedAgents);
+    let claudeConfig = compileToClaude(mergedAgents);
+
+    if (inTreeNames.has(vessel.name)) {
+      const topology = computeVesselPermissionsForVessel(vessel, inTreeVessels, coupled);
+      summary.permissions_injected +=
+        countObjectEntries(topology.opencode.external_directory) + countObjectEntries(topology.opencode.edit);
+      opencodeConfig = deepMergePermissions(opencodeConfig, { permission: topology.opencode });
+      claudeConfig = deepMergePermissions(claudeConfig, { permissions: topology.claude });
+    }
+
+    const vesselConfigDir = path.join(crewRepoRoot, 'apps', vessel.name, 'config');
+    const opencodePath = path.join(vesselConfigDir, 'opencode.json');
+    const claudePath = path.join(vesselConfigDir, 'claude-settings.json');
+
+    generatedCargoSources.set(vessel.name, {
+      opencode: opencodePath,
+      claude_settings: claudePath,
+    });
+    plannedGeneratedSources.add(opencodePath);
+    plannedGeneratedSources.add(claudePath);
+
+    if (dryRun) {
+      console.log(
+        `[dry-run] compose ${vessel.name} opencode external_directory=${countObjectEntries(opencodeConfig.permission?.external_directory)} edit_deny=${countObjectEntries(opencodeConfig.permission?.edit)} -> ${opencodePath}`,
+      );
+      console.log(
+        `[dry-run] compose ${vessel.name} claude allow=${claudeConfig.permissions.allow.length} deny=${claudeConfig.permissions.deny.length} ask=${claudeConfig.permissions.ask.length} -> ${claudePath}`,
+      );
+      continue;
+    }
+
+    await ensureDir(vesselConfigDir, false);
+    await writeFile(opencodePath, `${JSON.stringify(opencodeConfig, null, 2)}\n`, 'utf8');
+    await writeFile(claudePath, `${JSON.stringify(claudeConfig, null, 2)}\n`, 'utf8');
+  }
+
+  return { enabled: true, generatedCargoSources, plannedGeneratedSources };
 }
 
 export async function addToGitExclude(repoRoot, relativePath, dryRun = false) {
@@ -523,7 +627,11 @@ async function injectBlocks(vessel, crew, fleetCrew, options, summary) {
  * @returns {Promise<{created:number,updated:number,skipped:number,removed:number,blocks_injected:number,blocks_skipped:number}>}
  */
 export async function musterVessel(vessel, fleetCrew, options = {}) {
-  const { dryRun = false } = options;
+  const {
+    dryRun = false,
+    composedCargoSources = null,
+    plannedGeneratedSources = null,
+  } = options;
   const summary = {
     created: 0,
     updated: 0,
@@ -579,9 +687,11 @@ export async function musterVessel(vessel, fleetCrew, options = {}) {
   }
 
   for (const [cargoName, cargoEntry] of Object.entries(crew.cargo || {})) {
-    const cargoSource = cargoEntry.source ?? cargoEntry;
+    const overrideSource = composedCargoSources?.[cargoName] ?? null;
+    const cargoSource = overrideSource ?? cargoEntry.source ?? cargoEntry;
     const cargoTarget = cargoEntry.target ?? cargoName;
-    if (!(await pathExists(cargoSource))) {
+    const isPlannedGenerated = plannedGeneratedSources?.has(cargoSource) ?? false;
+    if (!(await pathExists(cargoSource)) && !(dryRun && isPlannedGenerated)) {
       console.warn(`[warn] ${vessel.name}: cargo source missing at ${cargoSource}`);
       continue;
     }
@@ -641,10 +751,23 @@ export async function musterVessels(vessels, options = {}) {
     blocks_skipped: 0,
   };
 
-  await injectVesselPermissions(selected, fleetCrew, { dryRun, rootManifestPath }, summary);
+  const composition = await composeVesselConfigs(
+    selected,
+    fleetCrew,
+    { dryRun, rootManifestPath },
+    summary,
+  );
+
+  if (!composition.enabled) {
+    await injectVesselPermissions(selected, fleetCrew, { dryRun, rootManifestPath }, summary);
+  }
 
   for (const vessel of selected) {
-    const vesselSummary = await musterVessel(vessel, fleetCrew, { dryRun });
+    const vesselSummary = await musterVessel(vessel, fleetCrew, {
+      dryRun,
+      composedCargoSources: composition.generatedCargoSources.get(vessel.name) ?? null,
+      plannedGeneratedSources: composition.plannedGeneratedSources,
+    });
     mergeSummary(summary, vesselSummary);
   }
 

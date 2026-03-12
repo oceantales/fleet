@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeVesselPermissions, deepMergePermissions } from '../src/lib/vessel-permissions.js';
+import {
+  computeVesselPermissions,
+  computeVesselPermissionsForVessel,
+  deepMergePermissions,
+} from '../src/lib/vessel-permissions.js';
 
 test('computeVesselPermissions grants sibling read access and denies non-coupled edits', () => {
   const vessels = [
@@ -82,6 +86,21 @@ test('computeVesselPermissions outputs Claude allow/deny entries', () => {
   assert.ok(permissions.claude.allow.includes('Write(../dogwatch/**)'));
   assert.ok(permissions.claude.deny.includes('Edit(../ci/**)'));
   assert.ok(permissions.claude.deny.includes('MultiEdit(../ci/**)'));
+});
+
+test('computeVesselPermissionsForVessel emits only source-relative topology', () => {
+  const vessels = [
+    { name: 'core', target: '/fleet/apps/core' },
+    { name: 'dogwatch', target: '/fleet/apps/dogwatch' },
+  ];
+
+  const permissions = computeVesselPermissionsForVessel(vessels[0], vessels, []);
+  assert.deepEqual(permissions.opencode.external_directory, {
+    '../dogwatch/**': 'allow',
+  });
+  assert.deepEqual(permissions.opencode.edit, {
+    '../dogwatch/**': 'deny',
+  });
 });
 
 test('computeVesselPermissions is idempotent for identical inputs', () => {
