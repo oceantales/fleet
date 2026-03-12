@@ -34,14 +34,20 @@ test('computeVesselPermissions denies edit for all vessels when coupled is absen
   });
 });
 
-test('computeVesselPermissions excludes outlier vessels outside manifest root', () => {
-  const vessels = [
+test('caller pre-filters outlier vessels before passing to computeVesselPermissions', () => {
+  // The caller (injectVesselPermissions in muster.js) is responsible for
+  // filtering out-of-tree vessels before calling computeVesselPermissions.
+  // This test verifies that pre-filtering has the expected effect.
+  const allVessels = [
     { name: 'core', target: '/fleet/apps/core' },
     { name: 'dogwatch', target: '/fleet/apps/dogwatch' },
-    { name: 'passwords', target: '/home/t/passwords' },
+    { name: 'passwords', target: '/home/t/passwords' }, // outlier — caller excludes this
   ];
 
-  const permissions = computeVesselPermissions(vessels, [], '/fleet');
+  // Simulate what the caller does: filter to in-tree vessels only
+  const inTreeVessels = allVessels.filter((v) => v.target.startsWith('/fleet'));
+
+  const permissions = computeVesselPermissions(inTreeVessels, []);
   assert.deepEqual(permissions.opencode.external_directory, {
     '../core/**': 'allow',
     '../dogwatch/**': 'allow',

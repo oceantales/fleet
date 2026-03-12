@@ -1,6 +1,4 @@
-import { constants } from 'fs';
 import {
-  access,
   lstat,
   mkdir,
   readdir,
@@ -14,18 +12,9 @@ import {
 import path from 'path';
 import { mergeCoupled, parseAgentFileName, resolveCrewForVessel } from '../lib/crew.js';
 import { injectBlock, buildStub } from '../lib/blocks.js';
-import { isInsideFleetRoot } from '../lib/manifest.js';
+import { isInsideFleetRoot, pathExists } from '../lib/manifest.js';
 import { computeVesselPermissions, deepMergePermissions } from '../lib/vessel-permissions.js';
 import { scopeVessels } from './status.js';
-
-async function pathExists(filePath) {
-  try {
-    await access(filePath, constants.F_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 export function computeRelativePath(targetPath, sourcePath) {
   return path.relative(path.dirname(targetPath), sourcePath);
@@ -154,7 +143,7 @@ async function injectVesselPermissions(vessels, fleetCrew, options, summary) {
   }
 
   let coupled = Array.isArray(fleetCrew.coupled) ? fleetCrew.coupled : [];
-  for (const vessel of vessels) {
+  for (const vessel of inTreeVessels) {
     const vesselCrew = resolveCrewForVessel(vessel.fleetCrew ?? fleetCrew, vessel.crew);
     coupled = mergeCoupled(coupled, vesselCrew.coupled);
   }
@@ -529,6 +518,8 @@ export async function musterVessel(vessel, fleetCrew, options = {}) {
     updated: 0,
     skipped: 0,
     removed: 0,
+    // permissions_injected is always 0 here; the counter is set only by the
+    // fleet-level injectVesselPermissions call in musterVessels, not per vessel.
     permissions_injected: 0,
     blocks_injected: 0,
     blocks_skipped: 0,

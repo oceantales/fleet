@@ -8,6 +8,7 @@ import { expandHomePath } from './paths.js';
 const DEFAULT_CREW_ASSISTANTS = ['claude', 'opencode', 'codex', 'gemini'];
 const SAFE_IDENTIFIER_PATTERN = /^[A-Za-z0-9._-]+$/;
 const BLOCK_ID_PATTERN = /^[A-Z][A-Z0-9_]*$/;
+const PATH_SEPARATOR_PATTERN = /[\\/]/;
 
 class FleetConfigError extends Error {
   constructor(message) {
@@ -358,7 +359,7 @@ export class FleetConfigLoader {
   }
 
   assertSafeIdentifier(value, contextLabel) {
-    if (!SAFE_IDENTIFIER_PATTERN.test(value) || value.includes('..') || /[\\/]/.test(value)) {
+    if (!SAFE_IDENTIFIER_PATTERN.test(value) || value.includes('..') || PATH_SEPARATOR_PATTERN.test(value)) {
       throw new FleetConfigError(
         `${contextLabel} must match ${SAFE_IDENTIFIER_PATTERN} and not include path separators or "..".`,
       );

@@ -1,5 +1,4 @@
 import path from 'node:path';
-import { isInsideFleetRoot } from './manifest.js';
 
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
@@ -70,10 +69,8 @@ export function deepMergePermissions(existing = {}, computed = {}) {
   return mergePermissionValues(existing, computed);
 }
 
-export function computeVesselPermissions(vessels, coupled = [], manifestDir = null) {
-  const inTreeVessels = manifestDir
-    ? vessels.filter((vessel) => isInsideFleetRoot(vessel.target, manifestDir))
-    : [...vessels];
+export function computeVesselPermissions(vessels, coupled = []) {
+  const inTreeVessels = [...vessels];
   const inTreeNames = new Set(inTreeVessels.map((vessel) => vessel.name));
 
   const coupledNames = new Set();
