@@ -272,33 +272,46 @@ export class FleetConfigLoader {
     }
 
     if (!Array.isArray(value)) {
-      throw new FleetConfigError(`${contextLabel} must be an array of 2-element vessel name pairs.`);
+      throw new FleetConfigError(`${contextLabel} must be an array of vessel name pairs or groups.`);
     }
 
-    return value.map((entry, i) => {
-      if (!Array.isArray(entry) || entry.length !== 2) {
-        throw new FleetConfigError(`${contextLabel}[${i}] must be a 2-element array of vessel names.`);
+    const pairs = [];
+
+    for (let i = 0; i < value.length; i++) {
+      const entry = value[i];
+      if (!Array.isArray(entry) || entry.length < 2) {
+        throw new FleetConfigError(
+          `${contextLabel}[${i}] must be an array of at least 2 vessel names.`,
+        );
       }
 
-      const [left, right] = entry;
-      if (typeof left !== 'string' || left.trim().length === 0) {
-        throw new FleetConfigError(`${contextLabel}[${i}][0] must be a non-empty vessel name string.`);
-      }
-      if (typeof right !== 'string' || right.trim().length === 0) {
-        throw new FleetConfigError(`${contextLabel}[${i}][1] must be a non-empty vessel name string.`);
+      const names = [];
+      for (let j = 0; j < entry.length; j++) {
+        const name = entry[j];
+        if (typeof name !== 'string' || name.trim().length === 0) {
+          throw new FleetConfigError(
+            `${contextLabel}[${i}][${j}] must be a non-empty vessel name string.`,
+          );
+        }
+        const trimmed = name.trim();
+        this.assertSafeIdentifier(trimmed, `${contextLabel}[${i}][${j}]`);
+        if (names.includes(trimmed)) {
+          throw new FleetConfigError(
+            `${contextLabel}[${i}] contains duplicate vessel name "${trimmed}".`,
+          );
+        }
+        names.push(trimmed);
       }
 
-      const leftName = left.trim();
-      const rightName = right.trim();
-      this.assertSafeIdentifier(leftName, `${contextLabel}[${i}][0]`);
-      this.assertSafeIdentifier(rightName, `${contextLabel}[${i}][1]`);
-
-      if (leftName === rightName) {
-        throw new FleetConfigError(`${contextLabel}[${i}] must reference two distinct vessel names.`);
+      // Expand group of N names into all N*(N-1)/2 pairs
+      for (let a = 0; a < names.length; a++) {
+        for (let b = a + 1; b < names.length; b++) {
+          pairs.push([names[a], names[b]]);
+        }
       }
+    }
 
-      return [leftName, rightName];
-    });
+    return pairs;
   }
 
   normalizeCargo(value, contextLabel) {

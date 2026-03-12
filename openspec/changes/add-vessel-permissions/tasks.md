@@ -3,9 +3,10 @@
 ## 1. Extend crew config parser
 
 - [x] 1.1 Add `normalizeCoupled()` helper to `src/lib/config.js` that
-  validates the `coupled` field: must be an array of 2-element arrays,
-  each containing distinct string vessel names matching `SAFE_IDENTIFIER_PATTERN`.
-  Raise `FleetConfigError` on invalid format.
+  validates the `coupled` field: must be an array of arrays with 2+ vessel
+  names each. Groups of N names are expanded into all N*(N-1)/2 pairs.
+  Rejects duplicates within a group. Raise `FleetConfigError` on invalid
+  format.
 - [x] 1.2 Integrate `normalizeCoupled()` into `normalizeCrewRaw()` for both
   fleet-level and vessel-level crew parsing. Store as `coupled` on the raw
   crew object (default: `[]`).
@@ -69,11 +70,13 @@
 - [x] 6.1 Valid `coupled` array parses correctly (fleet-level and
   vessel-level).
 - [x] 6.2 Invalid `coupled` formats raise `FleetConfigError`:
-  single-element array, non-string elements, duplicate pair members.
+  single-element array, non-string elements, duplicate names within a group.
 - [x] 6.3 Unknown vessel name in coupled pair emits warning (not error).
 - [x] 6.4 Vessel-level coupled pairs merge with fleet-level (union,
   deduplicated).
 - [x] 6.5 Missing `coupled` field defaults to empty array.
+- [x] 6.6 Coupled group of 3+ names expands to all pairs.
+- [x] 6.7 Coupled group with duplicate names raises `FleetConfigError`.
 
 ## 7. Tests for vessel permission computation
 

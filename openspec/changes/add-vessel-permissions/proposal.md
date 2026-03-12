@@ -20,8 +20,10 @@ manifest — it should derive cross-vessel permissions automatically.
   read-access list.
 
 - **Configuration: tightly coupled vessels can write to each other.** A new
-  `crew.coupled` field declares pairs of vessels that need bidirectional write
-  access. Non-coupled vessels get `edit: deny` entries for their sibling paths
+  `crew.coupled` field declares pairs or groups of vessels that need
+  bidirectional write access. Each entry is an array of 2 or more vessel
+  names; groups of N are expanded into all N*(N-1)/2 pairs internally.
+  Non-coupled vessels get `edit: deny` entries for their sibling paths
   (read-only). Coupled vessels have no edit deny, so the existing `edit: *:
   allow` baseline covers writes.
 
@@ -44,9 +46,10 @@ manifest — it should derive cross-vessel permissions automatically.
 - `vessel-read-permissions`: Auto-generation of `external_directory` allows
   for all fleet vessels, injected into cargo opencode.json and
   claude-settings.json during muster.
-- `vessel-write-coupling`: `crew.coupled` pairs declaration and generation of
-  `edit: deny` entries for non-coupled vessels, enabling read vs read+write
-  distinction.
+- `vessel-write-coupling`: `crew.coupled` pairs and groups declaration
+  (arrays of 2+ vessel names, groups expanded to all pairs) and generation
+  of `edit: deny` entries for non-coupled vessels, enabling read vs
+  read+write distinction.
 - `fleet-folder-validation`: Validation that vessel targets reside inside the
   fleet root directory, with warnings for outlier paths.
 
@@ -62,8 +65,9 @@ manifest — it should derive cross-vessel permissions automatically.
   JSON files.
 - **`src/lib/crew.js`** — Parse and merge `coupled` in
   `resolveCrewForVessel`.
-- **`src/lib/config.js`** — Validate `coupled` schema (array of 2-element
-  arrays of vessel names). Validate vessel targets are inside fleet root.
+- **`src/lib/config.js`** — Validate `coupled` schema (array of arrays with
+  2+ vessel names; groups expanded to pairs). Validate vessel targets are
+  inside fleet root.
 - **`config/opencode.json`** (in org crew repos) — Will contain
   auto-generated `external_directory` and `edit` entries after muster runs.
   Hand-written env-var patterns (e.g. `{env:IA_ARCHITECTURE_DIR}/apps/**`)

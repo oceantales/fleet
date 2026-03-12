@@ -11,8 +11,10 @@ repository will live on disk. Vessels MAY provide `description` text and MAY
 specify a `branch` name, which defaults to `main` when omitted.
 
 The manifest MAY declare a `crew` block at the fleet level. The `crew` block
-MAY contain a `coupled` field: an array of 2-element arrays, where each inner
-array names two vessels that form a bidirectional write-access pair. Each name
+MAY contain a `coupled` field: an array of arrays, where each inner array
+contains two or more vessel names. A 2-element array defines a single
+bidirectional write-access pair. An array of N elements (N >= 3) defines a
+group — all N*(N-1)/2 pairs are generated internally. Each vessel name
 MUST reference a vessel defined in the same manifest (or its includes).
 Invalid formats MUST raise a `FleetConfigError`.
 
@@ -36,8 +38,14 @@ Invalid formats MUST raise a `FleetConfigError`.
 - **WHEN** Fleet loads the configuration from `/work/fleet.yml`
 - **THEN** the vessel target resolves to `/work/repos/ocean-app`
 
-#### Scenario: Parse coupled field in crew block
+#### Scenario: Parse coupled pairs in crew block
 
 - **GIVEN** a manifest with `crew: { coupled: [[core, dogwatch]] }`
 - **WHEN** Fleet loads the configuration
 - **THEN** the coupled pairs are available on the resolved crew object
+
+#### Scenario: Parse coupled groups in crew block
+
+- **GIVEN** a manifest with `crew: { coupled: [[core, dogwatch, lanyard]] }`
+- **WHEN** Fleet loads the configuration
+- **THEN** the group is expanded to pairs `[[core, dogwatch], [core, lanyard], [dogwatch, lanyard]]` on the resolved crew object

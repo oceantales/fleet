@@ -166,6 +166,58 @@ describe('crew config parsing', () => {
     assert.deepEqual(config.crew.coupled, []);
   });
 
+  it('expands coupled groups of 3+ vessels into all pairs', async () => {
+    const tempDir = await createTempDir();
+    await writeFile(
+      path.join(tempDir, '.fleet.yml'),
+      [
+        'crew:',
+        '  coupled:',
+        '    - [core, api, web]',
+        'vessels:',
+        '  - name: core',
+        '    remote: git@example.com:core.git',
+        '    target: repos/core',
+        '  - name: api',
+        '    remote: git@example.com:api.git',
+        '    target: repos/api',
+        '  - name: web',
+        '    remote: git@example.com:web.git',
+        '    target: repos/web',
+      ].join('\n'),
+      'utf8',
+    );
+
+    const config = await loadFleetConfig({ cwd: tempDir });
+    assert.deepEqual(config.crew.coupled, [
+      ['core', 'api'],
+      ['core', 'web'],
+      ['api', 'web'],
+    ]);
+  });
+
+  it('rejects coupled groups with duplicate vessel names', async () => {
+    const tempDir = await createTempDir();
+    await writeFile(
+      path.join(tempDir, '.fleet.yml'),
+      [
+        'crew:',
+        '  coupled:',
+        '    - [core, api, core]',
+        'vessels:',
+        '  - name: core',
+        '    remote: git@example.com:core.git',
+        '    target: repos/core',
+        '  - name: api',
+        '    remote: git@example.com:api.git',
+        '    target: repos/api',
+      ].join('\n'),
+      'utf8',
+    );
+
+    await assert.rejects(async () => loadFleetConfig({ cwd: tempDir }), FleetConfigError);
+  });
+
   it('resolves relative, absolute, and tilde crew paths', async () => {
     const tempDir = await createTempDir();
     const absoluteAgents = path.join(tempDir, 'absolute-agents');
