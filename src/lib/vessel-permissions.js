@@ -1,6 +1,12 @@
 import path from 'node:path';
 import { isInsideFleetRoot } from './manifest.js';
 
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function isSafeKey(key) {
+  return !FORBIDDEN_KEYS.has(key);
+}
+
 function normalizeGlob(relativePath) {
   const normalized = relativePath.split(path.sep).join('/');
   if (!normalized || normalized === '.') {
@@ -34,7 +40,9 @@ function mergePermissionValues(existing, computed) {
 
   if (isPlainObject(existing) && isPlainObject(computed)) {
     const merged = {};
-    const keys = new Set([...Object.keys(existing), ...Object.keys(computed)]);
+    const keys = new Set(
+      [...Object.keys(existing), ...Object.keys(computed)].filter(isSafeKey),
+    );
     for (const key of keys) {
       if (!(key in computed)) {
         merged[key] = clonePermissionValue(existing[key]);

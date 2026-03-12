@@ -173,25 +173,46 @@ async function injectVesselPermissions(vessels, fleetCrew, options, summary) {
     return;
   }
 
+  const cargoManifestDir = rootManifestPath ? path.dirname(rootManifestPath) : null;
+
   if (opencodeCargo) {
-    const opencodePath = opencodeCargo.source ?? opencodeCargo;
-    if (!(await pathExists(opencodePath))) {
+    const opencodePath = path.resolve(opencodeCargo.source ?? opencodeCargo);
+    if (cargoManifestDir !== null && !isInsideFleetRoot(opencodePath, cargoManifestDir)) {
+      console.warn(`[warn] cargo source ${opencodePath} is outside fleet root; skipping permission injection`);
+    } else if (!(await pathExists(opencodePath))) {
       console.warn(`[warn] cargo source missing at ${opencodePath}`);
     } else {
       const raw = await readFile(opencodePath, 'utf8');
-      const parsed = raw.trim().length > 0 ? JSON.parse(raw) : {};
+      let parsed;
+      try {
+        // OpenCode config uses top-level "permission" key (singular)
+        parsed = raw.trim().length > 0 ? JSON.parse(raw) : {};
+      } catch (err) {
+        console.warn(`[warn] cargo file at ${opencodePath} contains invalid JSON; skipping permission injection`);
+        return;
+      }
+      // Key name confirmed against OpenCode schema: ~/.config/opencode/opencode.json
       const merged = deepMergePermissions(parsed, { permission: computed.opencode });
       await writeFile(opencodePath, `${JSON.stringify(merged, null, 2)}\n`, 'utf8');
     }
   }
 
   if (claudeCargo) {
-    const claudePath = claudeCargo.source ?? claudeCargo;
-    if (!(await pathExists(claudePath))) {
+    const claudePath = path.resolve(claudeCargo.source ?? claudeCargo);
+    if (cargoManifestDir !== null && !isInsideFleetRoot(claudePath, cargoManifestDir)) {
+      console.warn(`[warn] cargo source ${claudePath} is outside fleet root; skipping permission injection`);
+    } else if (!(await pathExists(claudePath))) {
       console.warn(`[warn] cargo source missing at ${claudePath}`);
     } else {
       const raw = await readFile(claudePath, 'utf8');
-      const parsed = raw.trim().length > 0 ? JSON.parse(raw) : {};
+      let parsed;
+      try {
+        // Claude Code uses top-level "permissions" key (plural)
+        parsed = raw.trim().length > 0 ? JSON.parse(raw) : {};
+      } catch (err) {
+        console.warn(`[warn] cargo file at ${claudePath} contains invalid JSON; skipping permission injection`);
+        return;
+      }
       const merged = deepMergePermissions(parsed, { permissions: computed.claude });
       await writeFile(claudePath, `${JSON.stringify(merged, null, 2)}\n`, 'utf8');
     }
