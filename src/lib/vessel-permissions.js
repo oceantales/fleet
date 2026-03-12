@@ -1,0 +1,173 @@
+import path from 'node:path';
+
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function isSafeKey(key) {
+  return !FORBIDDEN_KEYS.has(key);
+}
+
+function normalizeGlob(relativePath) {
+  const normalized = relativePath.split(path.sep).join('/');
+  if (!normalized || normalized === '.') {
+    return null;
+  }
+  return `${normalized}/**`;
+}
+
+function isPlainObject(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function clonePermissionValue(value) {
+  if (Array.isArray(value)) {
+    return [...value];
+  }
+  if (isPlainObject(value)) {
+    const cloned = {};
+    for (const [key, nested] of Object.entries(value)) {
+      cloned[key] = clonePermissionValue(nested);
+    }
+    return cloned;
+  }
+  return value;
+}
+
+function mergePermissionValues(existing, computed) {
+  if (Array.isArray(existing) && Array.isArray(computed)) {
+    return Array.from(new Set([...existing, ...computed]));
+  }
+
+  if (isPlainObject(existing) && isPlainObject(computed)) {
+    const merged = {};
+    const keys = new Set(
+      [...Object.keys(existing), ...Object.keys(computed)].filter(isSafeKey),
+    );
+    for (const key of keys) {
+      if (!(key in computed)) {
+        merged[key] = clonePermissionValue(existing[key]);
+        continue;
+      }
+      if (!(key in existing)) {
+        merged[key] = clonePermissionValue(computed[key]);
+        continue;
+      }
+      merged[key] = mergePermissionValues(existing[key], computed[key]);
+    }
+    return merged;
+  }
+
+  return clonePermissionValue(computed);
+}
+
+/**
+ * Deep-merge two permission config objects, union-deduplicating arrays and
+ * recursively merging plain objects. Scalar values are overwritten by the
+ * computed value when types differ.
+ *
+ * Purpose: preserve the existing security baseline (e.g. org-wide rules
+ * already in the cargo file) while adding fleet-computed cross-vessel entries.
+ * Arrays are treated as ordered sets — duplicates are removed, but order is
+ * not guaranteed beyond what Set iteration provides.
+ *
+ * @param {object} [existing={}] - The current config object from the cargo file.
+ * @param {object} [computed={}] - The fleet-computed permissions to merge in.
+ * @returns {object} A new object with both sources merged.
+ */
+export function deepMergePermissions(existing = {}, computed = {}) {
+  if (!isPlainObject(existing)) {
+    return clonePermissionValue(computed);
+  }
+  if (!isPlainObject(computed)) {
+    return clonePermissionValue(existing);
+  }
+  return mergePermissionValues(existing, computed);
+}
+
+/**
+ * Compute cross-vessel read/write permission entries for a set of vessels.
+ *
+ * Callers are expected to pre-filter the vessel list to in-tree vessels only
+ * before calling this function. Out-of-tree vessels produce meaningless relative
+ * paths that would break the portable permission scheme.
+ *
+ * @param {Array<{name: string, target: string}>} vessels - In-tree vessel list.
+ * @param {Array<[string, string]>} [coupled=[]] - Pairs of vessel names that
+ *   may write to each other. All other vessels are generated as read-only.
+ * @returns {{ opencode: { external_directory: object, edit: object }, claude: { allow: string[], deny: string[] } }}
+ */
+export function computeVesselPermissions(vessels, coupled = []) {
+  const inTreeVessels = [...vessels];
+  const inTreeNames = new Set(inTreeVessels.map((vessel) => vessel.name));
+
+  const coupledNames = new Set();
+  for (const pair of coupled) {
+    if (!Array.isArray(pair) || pair.length !== 2) {
+      continue;
+    }
+    const [left, right] = pair;
+    if (!inTreeNames.has(left) || !inTreeNames.has(right)) {
+      continue;
+    }
+    coupledNames.add(left);
+    coupledNames.add(right);
+  }
+
+  const opencodeExternal = new Set();
+  const opencodeEditDeny = new Set();
+  const claudeAllow = new Set();
+  const claudeDeny = new Set();
+
+  for (const source of inTreeVessels) {
+    for (const target of inTreeVessels) {
+      if (source.name === target.name) {
+        continue;
+      }
+
+      const relative = normalizeGlob(path.relative(source.target, target.target));
+      if (!relative) {
+        continue;
+      }
+
+      opencodeExternal.add(relative);
+      claudeAllow.add(`Read(${relative})`);
+
+      const writeCapabilities = [
+        `Edit(${relative})`,
+        `Write(${relative})`,
+        `MultiEdit(${relative})`,
+      ];
+
+      if (coupledNames.has(target.name)) {
+        for (const capability of writeCapabilities) {
+          claudeAllow.add(capability);
+        }
+      } else {
+        opencodeEditDeny.add(relative);
+        for (const capability of writeCapabilities) {
+          claudeDeny.add(capability);
+        }
+      }
+    }
+  }
+
+  const externalDirectory = {};
+  for (const entry of Array.from(opencodeExternal).sort()) {
+    externalDirectory[entry] = 'allow';
+  }
+
+  const edit = {};
+  for (const entry of Array.from(opencodeEditDeny).sort()) {
+    edit[entry] = 'deny';
+  }
+
+  return {
+    opencode: {
+      external_directory: externalDirectory,
+      edit,
+    },
+    claude: {
+      allow: Array.from(claudeAllow).sort(),
+      deny: Array.from(claudeDeny).sort(),
+    },
+  };
+}

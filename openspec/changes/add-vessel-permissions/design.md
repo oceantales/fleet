@@ -31,8 +31,8 @@ symlinks these cargo files into vessel workspaces.
 
 - Auto-generate `external_directory` allows for all fleet vessels so every
   vessel can read every other vessel by convention.
-- Support `crew.coupled` pairs to declare which vessels may also write to
-  each other.
+- Support `crew.coupled` pairs and groups to declare which vessels may also
+  write to each other. Groups of N vessels are expanded to all pairs.
 - Generate entries for both OpenCode (`opencode.json`) and Claude
   (`claude-settings.json`).
 - Validate that vessel targets reside inside the fleet root (fleet folder

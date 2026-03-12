@@ -1,6 +1,4 @@
-import { constants } from 'fs';
 import {
-  access,
   lstat,
   mkdir,
   readdir,
@@ -12,18 +10,11 @@ import {
   writeFile,
 } from 'fs/promises';
 import path from 'path';
-import { parseAgentFileName, resolveCrewForVessel } from '../lib/crew.js';
+import { mergeCoupled, parseAgentFileName, resolveCrewForVessel } from '../lib/crew.js';
 import { injectBlock, buildStub } from '../lib/blocks.js';
+import { isInsideFleetRoot, pathExists } from '../lib/manifest.js';
+import { computeVesselPermissions, deepMergePermissions } from '../lib/vessel-permissions.js';
 import { scopeVessels } from './status.js';
-
-async function pathExists(filePath) {
-  try {
-    await access(filePath, constants.F_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 export function computeRelativePath(targetPath, sourcePath) {
   return path.relative(path.dirname(targetPath), sourcePath);
@@ -117,6 +108,115 @@ function normalizeExcludeContent(content) {
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => line.length > 0);
+}
+
+function countObjectEntries(value) {
+  return value && typeof value === 'object' ? Object.keys(value).length : 0;
+}
+
+/**
+ * Inject computed cross-vessel permissions into OpenCode and Claude cargo config files.
+ *
+ * @param {Array<{name: string, target: string, source?: string, fleetCrew?: object, crew?: object}>} vessels
+ *   All selected vessels. Out-of-tree vessels are warned and excluded internally.
+ * @param {object} fleetCrew - Fleet-level crew config (provides cargo paths and coupled pairs).
+ * @param {object} options
+ * @param {boolean} [options.dryRun=false] - Log planned changes without writing files.
+ * @param {string|null} [options.rootManifestPath=null] - Absolute path to the root manifest file.
+ * @param {object} summary - Mutable summary object; increments permissions_injected.
+ */
+async function injectVesselPermissions(vessels, fleetCrew, options, summary) {
+  const { dryRun = false, rootManifestPath = null } = options;
+  if (!fleetCrew) {
+    return;
+  }
+
+  const opencodeCargo = fleetCrew.cargo?.opencode;
+  const claudeCargo = fleetCrew.cargo?.claude_settings;
+  if (!opencodeCargo && !claudeCargo) {
+    return;
+  }
+
+  const inTreeVessels = [];
+  for (const vessel of vessels) {
+    const manifestDir = vessel.source
+      ? path.dirname(vessel.source)
+      : rootManifestPath
+        ? path.dirname(rootManifestPath)
+        : process.cwd();
+    if (!isInsideFleetRoot(vessel.target, manifestDir)) {
+      console.warn(
+        `[warn] vessel "${vessel.name}" target ${vessel.target} is outside fleet root ${manifestDir}. Consider symlinking it into the fleet tree.`,
+      );
+      continue;
+    }
+    inTreeVessels.push(vessel);
+  }
+
+  let coupled = Array.isArray(fleetCrew.coupled) ? fleetCrew.coupled : [];
+  for (const vessel of inTreeVessels) {
+    const vesselCrew = resolveCrewForVessel(vessel.fleetCrew ?? fleetCrew, vessel.crew);
+    coupled = mergeCoupled(coupled, vesselCrew.coupled);
+  }
+  const computed = computeVesselPermissions(inTreeVessels, coupled);
+  const injectedCount =
+    countObjectEntries(computed.opencode.external_directory) + countObjectEntries(computed.opencode.edit);
+  summary.permissions_injected += injectedCount;
+
+  if (dryRun) {
+    console.log(
+      `[dry-run] permissions opencode external_directory=${countObjectEntries(computed.opencode.external_directory)} edit_deny=${countObjectEntries(computed.opencode.edit)}`,
+    );
+    console.log(
+      `[dry-run] permissions claude allow=${computed.claude.allow.length} deny=${computed.claude.deny.length}`,
+    );
+    return;
+  }
+
+  const cargoManifestDir = rootManifestPath ? path.dirname(rootManifestPath) : null;
+
+  if (opencodeCargo) {
+    const opencodePath = path.resolve(opencodeCargo.source ?? opencodeCargo);
+    if (cargoManifestDir !== null && !isInsideFleetRoot(opencodePath, cargoManifestDir)) {
+      console.warn(`[warn] cargo source ${opencodePath} is outside fleet root; skipping permission injection`);
+    } else if (!(await pathExists(opencodePath))) {
+      console.warn(`[warn] cargo source missing at ${opencodePath}`);
+    } else {
+      const raw = await readFile(opencodePath, 'utf8');
+      let parsed;
+      try {
+        // OpenCode config uses top-level "permission" key (singular)
+        parsed = raw.trim().length > 0 ? JSON.parse(raw) : {};
+      } catch (err) {
+        console.warn(`[warn] cargo file at ${opencodePath} contains invalid JSON; skipping permission injection`);
+        return;
+      }
+      // Key name confirmed against OpenCode schema: ~/.config/opencode/opencode.json
+      const merged = deepMergePermissions(parsed, { permission: computed.opencode });
+      await writeFile(opencodePath, `${JSON.stringify(merged, null, 2)}\n`, 'utf8');
+    }
+  }
+
+  if (claudeCargo) {
+    const claudePath = path.resolve(claudeCargo.source ?? claudeCargo);
+    if (cargoManifestDir !== null && !isInsideFleetRoot(claudePath, cargoManifestDir)) {
+      console.warn(`[warn] cargo source ${claudePath} is outside fleet root; skipping permission injection`);
+    } else if (!(await pathExists(claudePath))) {
+      console.warn(`[warn] cargo source missing at ${claudePath}`);
+    } else {
+      const raw = await readFile(claudePath, 'utf8');
+      let parsed;
+      try {
+        // Claude Code uses top-level "permissions" key (plural)
+        parsed = raw.trim().length > 0 ? JSON.parse(raw) : {};
+      } catch (err) {
+        console.warn(`[warn] cargo file at ${claudePath} contains invalid JSON; skipping permission injection`);
+        return;
+      }
+      const merged = deepMergePermissions(parsed, { permissions: computed.claude });
+      await writeFile(claudePath, `${JSON.stringify(merged, null, 2)}\n`, 'utf8');
+    }
+  }
 }
 
 export async function addToGitExclude(repoRoot, relativePath, dryRun = false) {
@@ -429,6 +529,9 @@ export async function musterVessel(vessel, fleetCrew, options = {}) {
     updated: 0,
     skipped: 0,
     removed: 0,
+    // permissions_injected is always 0 here; the counter is set only by the
+    // fleet-level injectVesselPermissions call in musterVessels, not per vessel.
+    permissions_injected: 0,
     blocks_injected: 0,
     blocks_skipped: 0,
   };
@@ -499,6 +602,7 @@ function mergeSummary(total, current) {
   total.updated += current.updated;
   total.skipped += current.skipped;
   total.removed += current.removed;
+  total.permissions_injected += current.permissions_injected;
   total.blocks_injected += current.blocks_injected;
   total.blocks_skipped += current.blocks_skipped;
 }
@@ -532,9 +636,12 @@ export async function musterVessels(vessels, options = {}) {
     updated: 0,
     skipped: 0,
     removed: 0,
+    permissions_injected: 0,
     blocks_injected: 0,
     blocks_skipped: 0,
   };
+
+  await injectVesselPermissions(selected, fleetCrew, { dryRun, rootManifestPath }, summary);
 
   for (const vessel of selected) {
     const vesselSummary = await musterVessel(vessel, fleetCrew, { dryRun });
@@ -542,7 +649,7 @@ export async function musterVessels(vessels, options = {}) {
   }
 
   console.log(
-    `[muster] created=${summary.created} updated=${summary.updated} skipped=${summary.skipped} removed=${summary.removed} blocks_injected=${summary.blocks_injected} blocks_skipped=${summary.blocks_skipped}`,
+    `[muster] created=${summary.created} updated=${summary.updated} skipped=${summary.skipped} removed=${summary.removed} permissions_injected=${summary.permissions_injected} blocks_injected=${summary.blocks_injected} blocks_skipped=${summary.blocks_skipped}`,
   );
 
   return summary;

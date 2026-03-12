@@ -8,6 +8,7 @@ import { expandHomePath } from './paths.js';
 const DEFAULT_CREW_ASSISTANTS = ['claude', 'opencode', 'codex', 'gemini'];
 const SAFE_IDENTIFIER_PATTERN = /^[A-Za-z0-9._-]+$/;
 const BLOCK_ID_PATTERN = /^[A-Z][A-Z0-9_]*$/;
+const PATH_SEPARATOR_PATTERN = /[\\/]/;
 
 class FleetConfigError extends Error {
   constructor(message) {
@@ -41,6 +42,7 @@ export class FleetConfigLoader {
     const manifestPath = await this.resolveRootManifest();
     this.rootManifestPath = path.resolve(manifestPath);
     await this.collectFromManifest(manifestPath, null);
+    this.pruneUnknownCoupledPairs();
     const vessels = Array.from(this.vesselMap.values());
     return {
       manifestPath,
@@ -265,6 +267,54 @@ export class FleetConfigLoader {
     });
   }
 
+  normalizeCoupled(value, contextLabel) {
+    if (value === undefined) {
+      return [];
+    }
+
+    if (!Array.isArray(value)) {
+      throw new FleetConfigError(`${contextLabel} must be an array of vessel name pairs or groups.`);
+    }
+
+    const pairs = [];
+
+    for (let i = 0; i < value.length; i++) {
+      const entry = value[i];
+      if (!Array.isArray(entry) || entry.length < 2) {
+        throw new FleetConfigError(
+          `${contextLabel}[${i}] must be an array of at least 2 vessel names.`,
+        );
+      }
+
+      const names = [];
+      for (let j = 0; j < entry.length; j++) {
+        const name = entry[j];
+        if (typeof name !== 'string' || name.trim().length === 0) {
+          throw new FleetConfigError(
+            `${contextLabel}[${i}][${j}] must be a non-empty vessel name string.`,
+          );
+        }
+        const trimmed = name.trim();
+        this.assertSafeIdentifier(trimmed, `${contextLabel}[${i}][${j}]`);
+        if (names.includes(trimmed)) {
+          throw new FleetConfigError(
+            `${contextLabel}[${i}] contains duplicate vessel name "${trimmed}".`,
+          );
+        }
+        names.push(trimmed);
+      }
+
+      // Expand group of N names into all N*(N-1)/2 pairs
+      for (let a = 0; a < names.length; a++) {
+        for (let b = a + 1; b < names.length; b++) {
+          pairs.push([names[a], names[b]]);
+        }
+      }
+    }
+
+    return pairs;
+  }
+
   normalizeCargo(value, contextLabel) {
     if (value === undefined) {
       return {};
@@ -309,7 +359,7 @@ export class FleetConfigLoader {
   }
 
   assertSafeIdentifier(value, contextLabel) {
-    if (!SAFE_IDENTIFIER_PATTERN.test(value) || value.includes('..') || /[\\/]/.test(value)) {
+    if (!SAFE_IDENTIFIER_PATTERN.test(value) || value.includes('..') || PATH_SEPARATOR_PATTERN.test(value)) {
       throw new FleetConfigError(
         `${contextLabel} must match ${SAFE_IDENTIFIER_PATTERN} and not include path separators or "..".`,
       );
@@ -385,6 +435,7 @@ export class FleetConfigLoader {
         rawCrew.claude_md !== null ? this.resolveTargetPath(rawCrew.claude_md, manifestDir) : null,
       cargo: resolvedCargo,
       logbooks: [...rawCrew.logbooks],
+      coupled: rawCrew.coupled.map((entry) => [...entry]),
       blocks: rawCrew.blocks.map((block) => ({
         id: block.id,
         source: this.resolveTargetPath(block.source, manifestDir),
@@ -452,6 +503,7 @@ export class FleetConfigLoader {
               })(),
       cargo: this.normalizeCargo(crewConfig.cargo, `${contextLabel}.cargo`),
       logbooks: this.normalizeLogbooks(crewConfig.logbooks, `${contextLabel}.logbooks`),
+      coupled: this.normalizeCoupled(crewConfig.coupled, `${contextLabel}.coupled`),
       blocks: this.normalizeBlocks(crewConfig.blocks, `${contextLabel}.blocks`),
     };
   }
@@ -528,6 +580,9 @@ export class FleetConfigLoader {
     if (resolvedCrew.logbooks.length > 0) {
       vesselCrew.logbooks = resolvedCrew.logbooks;
     }
+    if (resolvedCrew.coupled.length > 0) {
+      vesselCrew.coupled = resolvedCrew.coupled;
+    }
     if (resolvedCrew.blocks.length > 0) {
       vesselCrew.blocks = resolvedCrew.blocks;
     }
@@ -584,6 +639,47 @@ export class FleetConfigLoader {
     }
 
     return path.resolve(baseDir, expanded);
+  }
+
+  pruneUnknownCoupledPairs() {
+    const knownVesselNames = new Set(Array.from(this.vesselMap.values(), (vessel) => vessel.name));
+    const processed = new Set();
+
+    const maybeProcess = (crew) => {
+      if (!crew || processed.has(crew) || !Array.isArray(crew.coupled) || crew.coupled.length === 0) {
+        return;
+      }
+      processed.add(crew);
+
+      const filtered = [];
+      for (const pair of crew.coupled) {
+        const [left, right] = pair;
+        const leftKnown = knownVesselNames.has(left);
+        const rightKnown = knownVesselNames.has(right);
+
+        if (!leftKnown) {
+          console.warn(`[warn] coupled pair references unknown vessel "${left}"`);
+        }
+        if (!rightKnown) {
+          console.warn(`[warn] coupled pair references unknown vessel "${right}"`);
+        }
+
+        if (leftKnown && rightKnown) {
+          filtered.push(pair);
+        }
+      }
+
+      crew.coupled = filtered;
+    };
+
+    maybeProcess(this.rootCrew);
+    for (const manifestCrew of this.manifestCrewMap.values()) {
+      maybeProcess(manifestCrew);
+    }
+    for (const vessel of this.vesselMap.values()) {
+      maybeProcess(vessel.fleetCrew);
+      maybeProcess(vessel.crew);
+    }
   }
 }
 

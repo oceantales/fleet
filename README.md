@@ -134,12 +134,31 @@ crew:
   claude_md: crew/CLAUDE.md
   cargo:
     openspec: crew/cargo/openspec
+    opencode:
+      source: crew/config/opencode.json
+      target: opencode.json
+    claude_settings:
+      source: crew/config/claude-settings.json
+      target: .claude/settings.local.json
+  coupled:
+    - [core, dogwatch]
+    - [core, lanyard]
   logbooks:
     - doc/research
     - doc/reviews
 ```
 
 Crew paths resolve relative to the manifest that defines them. Vessel-level `crew:` entries merge with the fleet crew (vessel values take precedence). Included manifests can define their own fleet crew, which applies to vessels defined in that sub-fleet.
+
+`crew.coupled` declares groups of vessels that should keep write access to each other when Fleet injects cross-vessel permissions during `fleet crew muster`. Groups can contain two or more vessel names; a group of N names expands into N*(N-1)/2 pairs. By default, all vessels get read access to sibling vessel directories via generated `external_directory` permissions. Vessels that are not listed in any coupled group are generated as read-only (`edit: deny`) in `opencode.json` and with `Edit`/`Write`/`MultiEdit` denies in `claude-settings.json`.
+
+**Important:** being listed in a coupled group makes a vessel writable from *all other fleet vessels*, not just its declared group partners. Coupled status is org-wide — per-vessel write scoping is not currently supported.
+
+For portable relative paths, keep vessel targets inside the same fleet directory tree. Muster warns when a vessel target sits outside its fleet root and skips that vessel for permission injection.
+
+**Ordering:** Run your security baseline distribution script (e.g. `bin/distribute`) before `fleet crew muster`. Muster deep-merges entries into the existing cargo files; running muster first and then the baseline script will preserve muster's entries only if the baseline script also deep-merges.
+
+Pass `--dry-run` to `fleet crew muster` to preview which permission entries would be generated without modifying any cargo files.
 
 `fleet crew init` side effects:
 

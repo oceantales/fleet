@@ -5,11 +5,13 @@
 ### Requirement: Coupled field in crew config
 
 The fleet manifest SHALL support an optional `coupled` field inside the
-`crew` block. The value MUST be an array of 2-element arrays, where each
-inner array contains two vessel names that form a bidirectional write-access
-pair.
+`crew` block. The value MUST be an array of arrays, where each inner array
+contains two or more vessel names. A 2-element array defines a single
+bidirectional write-access pair. An array of N elements (N >= 3) defines a
+**group** — all N*(N-1)/2 pairs are generated, meaning every vessel in the
+group can write to every other vessel in the group.
 
-#### Scenario: Valid coupled declaration
+#### Scenario: Valid coupled pair declaration
 
 - **GIVEN** a `.fleet.yml` with:
   ```yaml
@@ -22,7 +24,19 @@ pair.
 - **THEN** the coupled pairs are parsed as
   `[["core", "dogwatch"], ["core", "lanyard"]]`
 
-#### Scenario: Coupled pair references unknown vessel
+#### Scenario: Valid coupled group declaration
+
+- **GIVEN** a `.fleet.yml` with:
+  ```yaml
+  crew:
+    coupled:
+      - [core, api, web]
+  ```
+- **WHEN** fleet loads the configuration
+- **THEN** the group is expanded into pairs:
+  `[["core", "api"], ["core", "web"], ["api", "web"]]`
+
+#### Scenario: Coupled entry references unknown vessel
 
 - **GIVEN** a `.fleet.yml` with `coupled: [[core, nonexistent]]`
 - **AND** no vessel named `nonexistent` exists in the manifest
@@ -31,25 +45,25 @@ pair.
   `[warn] coupled pair references unknown vessel "nonexistent"`
 - **AND** the pair is skipped (muster continues)
 
-#### Scenario: Coupled pair with invalid format
+#### Scenario: Coupled entry with fewer than 2 elements
 
 - **GIVEN** a `.fleet.yml` with `coupled: [[core]]` (only one element)
 - **WHEN** fleet loads the configuration
 - **THEN** fleet raises a `FleetConfigError` indicating each coupled entry
-  must be a 2-element array
+  must contain at least 2 vessel names
 
-#### Scenario: Coupled pair with duplicate entries
+#### Scenario: Coupled entry with duplicate vessel names
 
-- **GIVEN** a `.fleet.yml` with `coupled: [[core, core]]`
+- **GIVEN** a `.fleet.yml` with `coupled: [[core, api, core]]`
 - **WHEN** fleet loads the configuration
-- **THEN** fleet raises a `FleetConfigError` indicating paired vessels must
-  be distinct
+- **THEN** fleet raises a `FleetConfigError` indicating the entry contains
+  a duplicate vessel name
 
-### Requirement: Vessel-level crew can extend coupled pairs
+### Requirement: Vessel-level crew can extend coupled entries
 
-A vessel's `crew` block MAY declare additional `coupled` pairs. Vessel-level
-coupled pairs SHALL be merged with fleet-level coupled pairs (union of all
-pairs, deduplicated).
+A vessel's `crew` block MAY declare additional `coupled` entries (pairs or
+groups). Vessel-level entries are expanded to pairs and merged with
+fleet-level pairs (union of all pairs, deduplicated by sorted pair).
 
 #### Scenario: Vessel adds coupling not in fleet-level crew
 

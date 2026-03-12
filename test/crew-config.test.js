@@ -37,6 +37,8 @@ describe('crew config parsing', () => {
         '  logbooks:',
         '    - doc/research',
         '    - doc/reviews',
+        '  coupled:',
+        '    - [core, api]',
         'vessels:',
         '  - name: core',
         '    remote: git@example.com:core.git',
@@ -46,6 +48,11 @@ describe('crew config parsing', () => {
         '      agents_md: AGENTS.md',
         '      logbooks:',
         '        - doc/worklogs',
+        '      coupled:',
+        '        - [core, api]',
+        '  - name: api',
+        '    remote: git@example.com:api.git',
+        '    target: repos/api',
       ].join('\n'),
       'utf8',
     );
@@ -62,11 +69,153 @@ describe('crew config parsing', () => {
       backlog: { source: path.join(tempDir, 'cargo', 'backlog'), target: 'backlog' },
     });
     assert.deepEqual(config.crew.logbooks, ['doc/research', 'doc/reviews']);
+    assert.deepEqual(config.crew.coupled, [['core', 'api']]);
     assert.deepEqual(config.vessels[0].crew, {
       agents: [path.join(tempDir, 'vessel-agents')],
       agents_md: path.join(tempDir, 'AGENTS.md'),
       logbooks: ['doc/worklogs'],
+      coupled: [['core', 'api']],
     });
+  });
+
+  it('rejects coupled entries with invalid formats', async () => {
+    const tempDir = await createTempDir();
+    await writeFile(
+      path.join(tempDir, '.fleet.yml'),
+      [
+        'crew:',
+        '  coupled:',
+        '    - [core]',
+        'vessels:',
+        '  - name: core',
+        '    remote: git@example.com:core.git',
+        '    target: repos/core',
+      ].join('\n'),
+      'utf8',
+    );
+
+    await assert.rejects(async () => loadFleetConfig({ cwd: tempDir }), FleetConfigError);
+  });
+
+  it('rejects coupled entries that pair a vessel with itself', async () => {
+    const tempDir = await createTempDir();
+    await writeFile(
+      path.join(tempDir, '.fleet.yml'),
+      [
+        'crew:',
+        '  coupled:',
+        '    - [core, core]',
+        'vessels:',
+        '  - name: core',
+        '    remote: git@example.com:core.git',
+        '    target: repos/core',
+      ].join('\n'),
+      'utf8',
+    );
+
+    await assert.rejects(async () => loadFleetConfig({ cwd: tempDir }), FleetConfigError);
+  });
+
+  it('warns and skips coupled pairs that reference unknown vessels', async () => {
+    const tempDir = await createTempDir();
+    const warnings = [];
+    const originalWarn = console.warn;
+    console.warn = (message) => {
+      warnings.push(String(message));
+    };
+
+    try {
+      await writeFile(
+        path.join(tempDir, '.fleet.yml'),
+        [
+          'crew:',
+          '  coupled:',
+          '    - [core, missing]',
+          'vessels:',
+          '  - name: core',
+          '    remote: git@example.com:core.git',
+          '    target: repos/core',
+        ].join('\n'),
+        'utf8',
+      );
+
+      const config = await loadFleetConfig({ cwd: tempDir });
+      assert.deepEqual(config.crew.coupled, []);
+      assert.ok(warnings.some((warning) => warning.includes('unknown vessel "missing"')));
+    } finally {
+      console.warn = originalWarn;
+    }
+  });
+
+  it('defaults coupled to an empty array when omitted', async () => {
+    const tempDir = await createTempDir();
+    await writeFile(
+      path.join(tempDir, '.fleet.yml'),
+      [
+        'crew:',
+        '  agents: crew/agents',
+        'vessels:',
+        '  - name: app',
+        '    remote: git@example.com:app.git',
+        '    target: repos/app',
+      ].join('\n'),
+      'utf8',
+    );
+
+    const config = await loadFleetConfig({ cwd: tempDir });
+    assert.deepEqual(config.crew.coupled, []);
+  });
+
+  it('expands coupled groups of 3+ vessels into all pairs', async () => {
+    const tempDir = await createTempDir();
+    await writeFile(
+      path.join(tempDir, '.fleet.yml'),
+      [
+        'crew:',
+        '  coupled:',
+        '    - [core, api, web]',
+        'vessels:',
+        '  - name: core',
+        '    remote: git@example.com:core.git',
+        '    target: repos/core',
+        '  - name: api',
+        '    remote: git@example.com:api.git',
+        '    target: repos/api',
+        '  - name: web',
+        '    remote: git@example.com:web.git',
+        '    target: repos/web',
+      ].join('\n'),
+      'utf8',
+    );
+
+    const config = await loadFleetConfig({ cwd: tempDir });
+    assert.deepEqual(config.crew.coupled, [
+      ['core', 'api'],
+      ['core', 'web'],
+      ['api', 'web'],
+    ]);
+  });
+
+  it('rejects coupled groups with duplicate vessel names', async () => {
+    const tempDir = await createTempDir();
+    await writeFile(
+      path.join(tempDir, '.fleet.yml'),
+      [
+        'crew:',
+        '  coupled:',
+        '    - [core, api, core]',
+        'vessels:',
+        '  - name: core',
+        '    remote: git@example.com:core.git',
+        '    target: repos/core',
+        '  - name: api',
+        '    remote: git@example.com:api.git',
+        '    target: repos/api',
+      ].join('\n'),
+      'utf8',
+    );
+
+    await assert.rejects(async () => loadFleetConfig({ cwd: tempDir }), FleetConfigError);
   });
 
   it('resolves relative, absolute, and tilde crew paths', async () => {
@@ -457,6 +606,7 @@ describe('crew resolution utilities', () => {
         skills: ['/fleet/skills/review', '/fleet/skills/qa'],
         cargo: { openspec: { source: '/fleet/openspec', target: 'openspec' }, backlog: { source: '/fleet/backlog', target: 'backlog' } },
         logbooks: ['doc/research', 'doc/reviews'],
+        coupled: [['core', 'dogwatch']],
         agents_md: '/fleet/AGENTS.md',
       },
       {
@@ -465,6 +615,7 @@ describe('crew resolution utilities', () => {
         skills: ['/vessel/skills/review', '/vessel/skills/dev'],
         cargo: { openspec: { source: '/vessel/openspec', target: 'openspec' } },
         logbooks: ['doc/reviews', 'doc/worklogs'],
+        coupled: [['hawser-server', 'ci']],
         claude_md: '/vessel/CLAUDE.md',
       },
       ['claude'],
@@ -485,5 +636,33 @@ describe('crew resolution utilities', () => {
     assert.deepEqual(merged.logbooks, ['doc/research', 'doc/reviews', 'doc/worklogs']);
     assert.equal(merged.agents_md, '/fleet/AGENTS.md');
     assert.equal(merged.claude_md, '/vessel/CLAUDE.md');
+    assert.deepEqual(merged.coupled, [
+      ['core', 'dogwatch'],
+      ['ci', 'hawser-server'],
+    ]);
+  });
+
+  it('merges and deduplicates coupled pairs from fleet and vessel crew', () => {
+    const merged = resolveCrewForVessel(
+      {
+        assistants: ['claude'],
+        coupled: [
+          ['core', 'dogwatch'],
+          ['core', 'lanyard'],
+        ],
+      },
+      {
+        coupled: [
+          ['dogwatch', 'core'],
+          ['ci', 'hawser-server'],
+        ],
+      },
+    );
+
+    assert.deepEqual(merged.coupled, [
+      ['core', 'dogwatch'],
+      ['core', 'lanyard'],
+      ['ci', 'hawser-server'],
+    ]);
   });
 });
