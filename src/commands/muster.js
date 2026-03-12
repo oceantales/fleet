@@ -114,6 +114,17 @@ function countObjectEntries(value) {
   return value && typeof value === 'object' ? Object.keys(value).length : 0;
 }
 
+/**
+ * Inject computed cross-vessel permissions into OpenCode and Claude cargo config files.
+ *
+ * @param {Array<{name: string, target: string, source?: string, fleetCrew?: object, crew?: object}>} vessels
+ *   All selected vessels. Out-of-tree vessels are warned and excluded internally.
+ * @param {object} fleetCrew - Fleet-level crew config (provides cargo paths and coupled pairs).
+ * @param {object} options
+ * @param {boolean} [options.dryRun=false] - Log planned changes without writing files.
+ * @param {string|null} [options.rootManifestPath=null] - Absolute path to the root manifest file.
+ * @param {object} summary - Mutable summary object; increments permissions_injected.
+ */
 async function injectVesselPermissions(vessels, fleetCrew, options, summary) {
   const { dryRun = false, rootManifestPath = null } = options;
   if (!fleetCrew) {

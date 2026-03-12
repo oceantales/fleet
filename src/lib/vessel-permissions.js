@@ -59,6 +59,20 @@ function mergePermissionValues(existing, computed) {
   return clonePermissionValue(computed);
 }
 
+/**
+ * Deep-merge two permission config objects, union-deduplicating arrays and
+ * recursively merging plain objects. Scalar values are overwritten by the
+ * computed value when types differ.
+ *
+ * Purpose: preserve the existing security baseline (e.g. org-wide rules
+ * already in the cargo file) while adding fleet-computed cross-vessel entries.
+ * Arrays are treated as ordered sets — duplicates are removed, but order is
+ * not guaranteed beyond what Set iteration provides.
+ *
+ * @param {object} [existing={}] - The current config object from the cargo file.
+ * @param {object} [computed={}] - The fleet-computed permissions to merge in.
+ * @returns {object} A new object with both sources merged.
+ */
 export function deepMergePermissions(existing = {}, computed = {}) {
   if (!isPlainObject(existing)) {
     return clonePermissionValue(computed);
@@ -69,6 +83,18 @@ export function deepMergePermissions(existing = {}, computed = {}) {
   return mergePermissionValues(existing, computed);
 }
 
+/**
+ * Compute cross-vessel read/write permission entries for a set of vessels.
+ *
+ * Callers are expected to pre-filter the vessel list to in-tree vessels only
+ * before calling this function. Out-of-tree vessels produce meaningless relative
+ * paths that would break the portable permission scheme.
+ *
+ * @param {Array<{name: string, target: string}>} vessels - In-tree vessel list.
+ * @param {Array<[string, string]>} [coupled=[]] - Pairs of vessel names that
+ *   may write to each other. All other vessels are generated as read-only.
+ * @returns {{ opencode: { external_directory: object, edit: object }, claude: { allow: string[], deny: string[] } }}
+ */
 export function computeVesselPermissions(vessels, coupled = []) {
   const inTreeVessels = [...vessels];
   const inTreeNames = new Set(inTreeVessels.map((vessel) => vessel.name));
