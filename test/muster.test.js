@@ -423,7 +423,7 @@ test('muster injects vessel permissions into opencode and claude cargo configs',
   assert.ok(claude.permissions.allow.includes('Edit(../dogwatch/**)'));
   assert.ok(claude.permissions.deny.includes('Edit(../ci/**)'));
   assert.ok(claude.permissions.deny.includes('Write(../ci/**)'));
-  assert.ok(summary.permissions_injected > 0);
+  assert.ok(summary.topology_permissions_injected > 0);
 });
 
 test('muster dry-run logs planned permission changes without modifying cargo configs', async () => {
@@ -592,7 +592,7 @@ test('muster with no vessels keeps permission summary at zero', async () => {
   };
 
   const summary = await musterVessels([], { fleetCrew });
-  assert.equal(summary.permissions_injected, 0);
+  assert.equal(summary.topology_permissions_injected, 0);
 });
 
 test('muster respects vessel-level coupled pairs for permission injection', async () => {
@@ -705,15 +705,29 @@ test('muster composes per-vessel assistant configs from config/agents.json', asy
   const coreClaudePath = path.join(tempDir, 'crew', 'apps', 'core', 'config', 'claude-settings.json');
   const dogwatchOpenCodePath = path.join(tempDir, 'crew', 'apps', 'dogwatch', 'config', 'opencode.json');
 
+  const dogwatchClaudePath = path.join(tempDir, 'crew', 'apps', 'dogwatch', 'config', 'claude-settings.json');
+
   const coreOpenCode = JSON.parse(await readFile(coreOpenCodePath, 'utf8'));
   const coreClaude = JSON.parse(await readFile(coreClaudePath, 'utf8'));
   const dogwatchOpenCode = JSON.parse(await readFile(dogwatchOpenCodePath, 'utf8'));
+  const dogwatchClaude = JSON.parse(await readFile(dogwatchClaudePath, 'utf8'));
 
   assert.equal(coreOpenCode.permission.bash['curl*'], 'allow');
   assert.equal(dogwatchOpenCode.permission.bash['curl*'], 'ask');
   assert.equal(coreOpenCode.permission.external_directory['../dogwatch/**'], 'allow');
   assert.equal(coreOpenCode.permission.external_directory['../core/**'], undefined);
   assert.ok(coreClaude.permissions.allow.includes('Bash(curl:*)'));
+
+  // Verify that the non-coupled vessel (dogwatch) has deny entries for core's paths,
+  // confirming topology is applied correctly through the composition path.
+  assert.ok(
+    dogwatchClaude.permissions.deny.includes('Edit(../core/**)'),
+    'dogwatch Claude config should deny Edit(../core/**)',
+  );
+  assert.ok(
+    dogwatchClaude.permissions.deny.includes('Write(../core/**)'),
+    'dogwatch Claude config should deny Write(../core/**)',
+  );
 
   await assertSymlinkTarget(path.join(coreRoot, 'opencode.json'), coreOpenCodePath);
   await assertSymlinkTarget(path.join(coreRoot, '.claude', 'settings.local.json'), coreClaudePath);
@@ -810,7 +824,7 @@ test('muster warns and falls back when config/agents.json is invalid', async () 
     musterVessels([{ name: 'core', target: coreRoot, source: path.join(tempDir, '.fleet.yml') }], { fleetCrew }),
   );
 
-  assert.ok(warns.some((line) => line.includes('contains invalid JSON')));
+  assert.ok(warns.some((line) => line.includes('invalid JSON in crew repo agents baseline')));
   await assertSymlinkTarget(path.join(coreRoot, 'opencode.json'), opencodeConfigPath);
 });
 
@@ -872,6 +886,62 @@ test('muster composition is idempotent across repeated runs', async () => {
   const second = await readFile(generatedPath, 'utf8');
 
   assert.equal(first, second);
+});
+
+test('muster composes single-vessel fleet with baseline config but no cross-vessel permissions', async () => {
+  // When only one vessel exists (no siblings), composeVesselConfigs produces a
+  // compiled baseline config with no topology section — external_directory and edit
+  // denial entries should be absent because there are no siblings to compute from.
+  const tempDir = await createTempDir('fleet-muster-compose-single-');
+  const source = await setupCrewSources(tempDir);
+  const coreRoot = await setupVesselRepo(tempDir, 'core');
+  const configDir = path.join(tempDir, 'crew', 'config');
+
+  await mkdir(configDir, { recursive: true });
+  await writeFile(
+    path.join(configDir, 'agents.json'),
+    JSON.stringify(
+      {
+        read: { '*.md': 'allow', '*.env': 'deny' },
+        bash: { 'git status*': 'allow' },
+      },
+      null,
+      2,
+    ) + '\n',
+    'utf8',
+  );
+
+  const fleetCrew = {
+    ...makeFleetCrew(source),
+    cargo: {
+      opencode: { source: path.join(configDir, 'opencode.json'), target: 'opencode.json' },
+      claude_settings: { source: path.join(configDir, 'claude-settings.json'), target: '.claude/settings.local.json' },
+    },
+  };
+
+  await musterVessels(
+    [{ name: 'core', target: coreRoot, source: path.join(tempDir, '.fleet.yml') }],
+    { fleetCrew },
+  );
+
+  const coreOpenCodePath = path.join(tempDir, 'crew', 'apps', 'core', 'config', 'opencode.json');
+  const coreClaudePath = path.join(tempDir, 'crew', 'apps', 'core', 'config', 'claude-settings.json');
+
+  const coreOpenCode = JSON.parse(await readFile(coreOpenCodePath, 'utf8'));
+  const coreClaude = JSON.parse(await readFile(coreClaudePath, 'utf8'));
+
+  // Baseline config should be compiled correctly
+  assert.deepEqual(coreOpenCode.permission.read, { '*.md': 'allow', '*.env': 'deny' });
+  assert.ok(coreClaude.permissions.allow.includes('Bash(git status:*)'));
+
+  // No cross-vessel topology — external_directory and topology edit entries should be empty
+  // (single vessel has no siblings to produce topology permissions from)
+  assert.deepEqual(coreOpenCode.permission.external_directory, {});
+  assert.deepEqual(coreOpenCode.permission.edit, {});
+  // Claude deny array may contain baseline rules (e.g. Read(../**.env) deny from agents.json),
+  // but must NOT contain any topology deny entries (which use ../<vessel>/** relative paths).
+  const topologyDenies = coreClaude.permissions.deny.filter((entry) => /\.\.\/.+\/\*\*/.test(entry));
+  assert.deepEqual(topologyDenies, []);
 });
 
 // Block injection tests

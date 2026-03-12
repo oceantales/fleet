@@ -106,5 +106,5 @@
 
 - [x] 9.1 Update fleet README.md with `config/agents.json` documentation
   and vessel addon config reference.
-- [ ] 9.2 Update `doc/security-and-context-distribution.md` in superskills
+- [x] 9.2 Update `doc/security-and-context-distribution.md` in superskills
   to reflect fleet's new compilation role (or note it for manual update).

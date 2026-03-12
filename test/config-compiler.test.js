@@ -118,3 +118,86 @@ test('mergeAgentsJson handles empty or missing addon gracefully', () => {
   assert.deepEqual(mergeAgentsJson(base), base);
   assert.deepEqual(mergeAgentsJson(base, {}), base);
 });
+
+// toClaudePathPattern — tested via compileToClaude read rules
+
+test('toClaudePathPattern: ./ prefix is kept as-is', () => {
+  const compiled = compileToClaude({ read: { './src/**': 'allow' } });
+  assert.ok(compiled.permissions.allow.includes('Read(./src/**)'));
+});
+
+test('toClaudePathPattern: ../ prefix is kept as-is', () => {
+  const compiled = compileToClaude({ read: { '../core/**': 'deny' } });
+  assert.ok(compiled.permissions.deny.includes('Read(../core/**)'));
+});
+
+test('toClaudePathPattern: / absolute prefix becomes ./<pattern>', () => {
+  const compiled = compileToClaude({ read: { '/etc/hosts': 'deny' } });
+  assert.ok(compiled.permissions.deny.includes('Read(./etc/hosts)'));
+});
+
+test('toClaudePathPattern: **/ prefix becomes ./**/<pattern>', () => {
+  const compiled = compileToClaude({ read: { '**/*.md': 'allow' } });
+  assert.ok(compiled.permissions.allow.includes('Read(./**/*.md)'));
+});
+
+test('toClaudePathPattern: bare glob becomes ./**/<pattern>', () => {
+  const compiled = compileToClaude({ read: { '*.env': 'deny' } });
+  assert.ok(compiled.permissions.deny.includes('Read(./**/*.env)'));
+});
+
+// Prototype-pollution guard
+
+test('mergeAgentsJson: __proto__ keys are silently dropped', () => {
+  const malicious = JSON.parse('{"__proto__": {"evil": true}, "read": {"*.md": "allow"}}');
+  const merged = mergeAgentsJson({}, malicious);
+  assert.equal(merged.__proto__, Object.prototype); // prototype unchanged
+  assert.equal(({}).evil, undefined);
+  assert.deepEqual(merged.read, { '*.md': 'allow' });
+});
+
+test('mergeAgentsJson: constructor and prototype keys are silently dropped', () => {
+  const base = { read: { '*.md': 'allow' } };
+  const addon = JSON.parse('{"constructor": "pwned", "prototype": "pwned"}');
+  const merged = mergeAgentsJson(base, addon);
+  assert.equal(Object.prototype.hasOwnProperty.call(merged, 'constructor'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(merged, 'prototype'), false);
+  assert.deepEqual(merged.read, { '*.md': 'allow' });
+});
+
+// ask permission level tests
+
+test('compileToClaude: ask level for read rules routes to ask array', () => {
+  const compiled = compileToClaude({
+    read: { '*.env': 'ask', '*.md': 'allow' },
+  });
+  assert.ok(compiled.permissions.ask.includes('Read(./**/*.env)'));
+  assert.ok(compiled.permissions.allow.includes('Read(./**/*.md)'));
+  assert.equal(compiled.permissions.ask.some((e) => e === 'Read(./**/*.md)'), false);
+});
+
+test('compileToClaude: ask level for edit rules routes Edit/Write/MultiEdit to ask array', () => {
+  const compiled = compileToClaude({
+    edit: { '*.env': 'ask' },
+  });
+  assert.ok(compiled.permissions.ask.includes('Edit(./**/*.env)'));
+  assert.ok(compiled.permissions.ask.includes('Write(./**/*.env)'));
+  assert.ok(compiled.permissions.ask.includes('MultiEdit(./**/*.env)'));
+});
+
+// toClaudeBashPattern — embedded wildcard guard
+
+test('toClaudeBashPattern: embedded wildcard logs warning and skips rule', () => {
+  const warns = [];
+  const originalWarn = console.warn;
+  console.warn = (...args) => warns.push(args.join(' '));
+  try {
+    const compiled = compileToClaude({
+      bash: { 'git commit -m "*"*': 'allow' },
+    });
+    assert.ok(warns.some((w) => w.includes('embedded wildcard')));
+    assert.equal(compiled.permissions.allow.some((e) => e.startsWith('Bash(')), false);
+  } finally {
+    console.warn = originalWarn;
+  }
+});

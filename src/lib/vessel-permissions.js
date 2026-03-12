@@ -1,10 +1,5 @@
 import path from 'node:path';
-
-const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-
-function isSafeKey(key) {
-  return !FORBIDDEN_KEYS.has(key);
-}
+import { isSafeKey, isPlainObject } from './object-utils.js';
 
 function normalizeGlob(relativePath) {
   const normalized = relativePath.split(path.sep).join('/');
@@ -12,10 +7,6 @@ function normalizeGlob(relativePath) {
     return null;
   }
   return `${normalized}/**`;
-}
-
-function isPlainObject(value) {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function clonePermissionValue(value) {
@@ -142,7 +133,7 @@ export function computeVesselPermissions(vessels, coupled = []) {
   };
 }
 
-function buildCoupledNames(vessels, coupled = []) {
+export function buildCoupledNames(vessels, coupled = []) {
   const inTreeNames = new Set(vessels.map((vessel) => vessel.name));
 
   const coupledNames = new Set();

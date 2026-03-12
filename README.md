@@ -153,7 +153,7 @@ Crew repos should include `config/agents.json` as the abstract permission baseli
 - `apps/<vessel>/config/opencode.json`
 - `apps/<vessel>/config/claude-settings.json`
 
-Each vessel may add optional overrides in `apps/<vessel>/config/agents.json`; Fleet merges them on top of the org baseline before compilation.
+Each vessel may add optional overrides in `apps/<vessel>/config/agents.json`; Fleet merges them on top of the org baseline before compilation. Fleet locates the crew repo root via the `agents_md` path in the fleet crew config — `dirname(agents_md)` is treated as the crew repo root for all composition paths.
 
 Crew paths resolve relative to the manifest that defines them. Vessel-level `crew:` entries merge with the fleet crew (vessel values take precedence). Included manifests can define their own fleet crew, which applies to vessels defined in that sub-fleet.
 

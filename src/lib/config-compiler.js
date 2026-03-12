@@ -1,29 +1,11 @@
-const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+/**
+ * @module config-compiler
+ * Compiles abstract agents.json permission objects into OpenCode and Claude
+ * assistant config formats. Handles path-pattern translation, bash-pattern
+ * translation, and prototype-pollution-safe deep merging.
+ */
 
-function isSafeKey(key) {
-  return !FORBIDDEN_KEYS.has(key);
-}
-
-function isPlainObject(value) {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function cloneValue(value) {
-  if (Array.isArray(value)) {
-    return value.map((entry) => cloneValue(entry));
-  }
-  if (!isPlainObject(value)) {
-    return value;
-  }
-  const cloned = {};
-  for (const [key, nested] of Object.entries(value)) {
-    if (!isSafeKey(key)) {
-      continue;
-    }
-    cloned[key] = cloneValue(nested);
-  }
-  return cloned;
-}
+import { FORBIDDEN_KEYS, isSafeKey, isPlainObject, cloneValue } from './object-utils.js';
 
 function toClaudePathPattern(pattern) {
   if (pattern === '*') {
@@ -44,12 +26,32 @@ function toClaudePathPattern(pattern) {
   return `./**/${pattern}`;
 }
 
+/**
+ * Translate a bash permission pattern to Claude's `Bash(cmd:*)` format.
+ *
+ * Supported input contract: the wildcard `*` may only appear as a standalone
+ * catch-all (`"*"`) or as the final character of a prefix pattern (trailing `*`).
+ * Embedded wildcards (e.g. `git commit -m "*"`) are ambiguous after slicing and
+ * will produce a misleadingly broad pattern — these are rejected with a warning.
+ *
+ * @param {string} pattern - Raw bash pattern from agents.json.
+ * @returns {string|null} Translated pattern, or null to skip the rule.
+ */
 function toClaudeBashPattern(pattern) {
   if (pattern === '*') {
     return null;
   }
   if (pattern.endsWith('*')) {
-    return `${pattern.slice(0, -1)}:*`;
+    const prefix = pattern.slice(0, -1);
+    // Embedded wildcard guard: if the remaining prefix still contains '*',
+    // the transformation would be lossy and produce an unintended broad pattern.
+    if (prefix.includes('*')) {
+      console.warn(
+        `[warn] toClaudeBashPattern: pattern "${pattern}" has embedded wildcard(s); rule skipped. Only trailing '*' is supported.`,
+      );
+      return null;
+    }
+    return `${prefix}:*`;
   }
   return pattern;
 }
@@ -71,6 +73,17 @@ function addClaudeRules(target, capability, entries) {
   }
 }
 
+/**
+ * Deep-merge two agents.json objects, with addon values winning on conflicts.
+ *
+ * Plain objects are merged recursively; all other value types (arrays, scalars)
+ * are replaced by the addon value. Forbidden keys (`__proto__`, `constructor`,
+ * `prototype`) are silently dropped from both inputs.
+ *
+ * @param {object} [base={}] - Org-level baseline agents.json content.
+ * @param {object} [addon={}] - Vessel-level override to merge on top.
+ * @returns {object} Merged result with safe deep-clone values.
+ */
 export function mergeAgentsJson(base = {}, addon = {}) {
   if (!isPlainObject(base) && !isPlainObject(addon)) {
     return {};
@@ -108,6 +121,16 @@ export function mergeAgentsJson(base = {}, addon = {}) {
   return merged;
 }
 
+/**
+ * Compile an agents.json object into an OpenCode config file structure.
+ *
+ * All top-level keys from agentsJson are placed verbatim under the `permission`
+ * key. Forbidden keys are dropped. The result includes the OpenCode JSON schema
+ * URL under `$schema`.
+ *
+ * @param {object} [agentsJson={}] - Merged agents.json content.
+ * @returns {{ $schema: string, permission: object }} OpenCode config object.
+ */
 export function compileToOpencode(agentsJson = {}) {
   const permission = {};
 
@@ -126,6 +149,20 @@ export function compileToOpencode(agentsJson = {}) {
   };
 }
 
+/**
+ * Compile an agents.json object into a Claude Code settings file structure.
+ *
+ * Translation rules:
+ * - `read` entries → `Read(<pattern>)` rules (path translation via `toClaudePathPattern`)
+ * - `edit` entries → `Edit(<pattern>)`, `Write(<pattern>)`, `MultiEdit(<pattern>)` triplets
+ * - `bash` entries → `Bash(<prefix>:*)` rules (pattern translation via `toClaudeBashPattern`)
+ * - Permission levels `allow`, `deny`, and `ask` route to the corresponding array.
+ * - The wildcard `"*"` pattern is dropped (Claude does not support open wildcards).
+ * - Bash patterns with embedded wildcards are warned and dropped (trailing `*` only).
+ *
+ * @param {object} [agentsJson={}] - Merged agents.json content.
+ * @returns {{ permissions: { allow: string[], deny: string[], ask: string[] } }} Claude settings object.
+ */
 export function compileToClaude(agentsJson = {}) {
   const allow = new Set();
   const deny = new Set();
