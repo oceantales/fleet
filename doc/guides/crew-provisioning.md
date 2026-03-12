@@ -38,6 +38,47 @@ Supported assistants:
 - Relative crew paths resolve against the manifest that defines them. Absolute paths and `~` are allowed.
 - Missing crew source paths emit warnings but do not block config load; muster skips missing direct sources for `agents_md`, `claude_md`, and `cargo`.
 
+## Cross-Vessel Permissions
+
+When `crew.coupled` is defined, `fleet crew muster` automatically injects cross-vessel permission entries into the OpenCode and Claude cargo config files (e.g. `opencode.json` and `claude-settings.json`). This enables AI assistants in one vessel to read and, for coupled pairs, write files in sibling vessel directories.
+
+### Read Access (Default)
+
+Every in-tree vessel gets read access to every sibling vessel via `external_directory` entries in `opencode.json` and `Read(...)` entries in `claude-settings.json`. No configuration is needed beyond having multiple vessels under the same fleet root.
+
+### Write Access (Coupled)
+
+`crew.coupled` is a list of vessel name groups. Any two vessels in the same group receive write access to each other:
+
+```yaml
+crew:
+  coupled:
+    - [core, dogwatch]        # two-vessel pair
+    - [core, lanyard, billing] # three-vessel group (all three pairs get write access)
+```
+
+Groups of N names expand to N*(N-1)/2 pairs. **Note:** being listed in a coupled group makes a vessel writable from *all other fleet vessels*, not just its declared group partners. Per-vessel write scoping is not currently supported; coupled status is binary (writable from all, or read-only from all).
+
+Vessels not listed in any coupled group are generated as read-only (`edit: deny` in `opencode.json`, `Edit`/`Write`/`MultiEdit` denies in `claude-settings.json`).
+
+### Fleet Folder Convention
+
+Vessel targets must sit inside the fleet root directory tree (i.e. inside or below the directory containing `.fleet.yml`). This ensures that muster can compute portable relative paths between sibling directories. Vessels outside the fleet root are warned and excluded from permission injection.
+
+### Ordering and Deep-Merge
+
+`fleet crew muster` deep-merges generated permission entries into the existing cargo files. Existing entries (e.g. org-wide rules set by a baseline distribution script) are preserved; fleet-computed entries are added or union-deduplicated on top.
+
+**Ordering:** Run your security baseline distribution script (e.g. `bin/distribute`) before `fleet crew muster`. Muster deep-merges entries into the existing cargo files; running muster first and then the baseline script will preserve muster's entries only if the baseline script also deep-merges.
+
+### Stale Entries
+
+When a vessel is removed from the manifest, its permission entries remain in the cargo files. This is intentional — stale entries are read-only grants that are harmless in practice, but they do accumulate over time. A future `fleet crew muster --clean` flag is planned for pruning removed vessels.
+
+### Idempotency
+
+`fleet crew muster` is idempotent: running it multiple times on the same manifest produces the same cargo file contents.
+
 ## Commands
 
 - `fleet crew init` scaffolds the agents vessel and wires default crew paths.
