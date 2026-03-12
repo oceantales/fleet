@@ -1,10 +1,5 @@
 import path from 'node:path';
-
-const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-
-function isSafeKey(key) {
-  return !FORBIDDEN_KEYS.has(key);
-}
+import { isSafeKey, isPlainObject } from './object-utils.js';
 
 function normalizeGlob(relativePath) {
   const normalized = relativePath.split(path.sep).join('/');
@@ -12,10 +7,6 @@ function normalizeGlob(relativePath) {
     return null;
   }
   return `${normalized}/**`;
-}
-
-function isPlainObject(value) {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function clonePermissionValue(value) {
@@ -97,7 +88,53 @@ export function deepMergePermissions(existing = {}, computed = {}) {
  */
 export function computeVesselPermissions(vessels, coupled = []) {
   const inTreeVessels = [...vessels];
-  const inTreeNames = new Set(inTreeVessels.map((vessel) => vessel.name));
+  const coupledNames = buildCoupledNames(inTreeVessels, coupled);
+
+  const opencodeExternal = new Set();
+  const opencodeEditDeny = new Set();
+  const claudeAllow = new Set();
+  const claudeDeny = new Set();
+
+  for (const source of inTreeVessels) {
+    const permissions = computeVesselPermissionsForVessel(source, inTreeVessels, coupled, coupledNames);
+    for (const entry of Object.keys(permissions.opencode.external_directory || {})) {
+      opencodeExternal.add(entry);
+    }
+    for (const entry of Object.keys(permissions.opencode.edit || {})) {
+      opencodeEditDeny.add(entry);
+    }
+    for (const capability of permissions.claude.allow || []) {
+      claudeAllow.add(capability);
+    }
+    for (const capability of permissions.claude.deny || []) {
+      claudeDeny.add(capability);
+    }
+  }
+
+  const externalDirectory = {};
+  for (const entry of Array.from(opencodeExternal).sort()) {
+    externalDirectory[entry] = 'allow';
+  }
+
+  const edit = {};
+  for (const entry of Array.from(opencodeEditDeny).sort()) {
+    edit[entry] = 'deny';
+  }
+
+  return {
+    opencode: {
+      external_directory: externalDirectory,
+      edit,
+    },
+    claude: {
+      allow: Array.from(claudeAllow).sort(),
+      deny: Array.from(claudeDeny).sort(),
+    },
+  };
+}
+
+export function buildCoupledNames(vessels, coupled = []) {
+  const inTreeNames = new Set(vessels.map((vessel) => vessel.name));
 
   const coupledNames = new Set();
   for (const pair of coupled) {
@@ -112,40 +149,59 @@ export function computeVesselPermissions(vessels, coupled = []) {
     coupledNames.add(right);
   }
 
+  return coupledNames;
+}
+
+/**
+ * Compute cross-vessel permissions as seen from a single vessel.
+ *
+ * @param {{name: string, target: string}} sourceVessel
+ * @param {Array<{name: string, target: string}>} vessels
+ * @param {Array<[string, string]>} [coupled=[]]
+ * @param {Set<string>|null} [precomputedCoupledNames=null]
+ * @returns {{ opencode: { external_directory: object, edit: object }, claude: { allow: string[], deny: string[] } }}
+ */
+export function computeVesselPermissionsForVessel(
+  sourceVessel,
+  vessels,
+  coupled = [],
+  precomputedCoupledNames = null,
+) {
+  const inTreeVessels = [...vessels];
+  const coupledNames = precomputedCoupledNames ?? buildCoupledNames(inTreeVessels, coupled);
+
   const opencodeExternal = new Set();
   const opencodeEditDeny = new Set();
   const claudeAllow = new Set();
   const claudeDeny = new Set();
 
-  for (const source of inTreeVessels) {
-    for (const target of inTreeVessels) {
-      if (source.name === target.name) {
-        continue;
+  for (const target of inTreeVessels) {
+    if (!sourceVessel || sourceVessel.name === target.name) {
+      continue;
+    }
+
+    const relative = normalizeGlob(path.relative(sourceVessel.target, target.target));
+    if (!relative) {
+      continue;
+    }
+
+    opencodeExternal.add(relative);
+    claudeAllow.add(`Read(${relative})`);
+
+    const writeCapabilities = [
+      `Edit(${relative})`,
+      `Write(${relative})`,
+      `MultiEdit(${relative})`,
+    ];
+
+    if (coupledNames.has(target.name)) {
+      for (const capability of writeCapabilities) {
+        claudeAllow.add(capability);
       }
-
-      const relative = normalizeGlob(path.relative(source.target, target.target));
-      if (!relative) {
-        continue;
-      }
-
-      opencodeExternal.add(relative);
-      claudeAllow.add(`Read(${relative})`);
-
-      const writeCapabilities = [
-        `Edit(${relative})`,
-        `Write(${relative})`,
-        `MultiEdit(${relative})`,
-      ];
-
-      if (coupledNames.has(target.name)) {
-        for (const capability of writeCapabilities) {
-          claudeAllow.add(capability);
-        }
-      } else {
-        opencodeEditDeny.add(relative);
-        for (const capability of writeCapabilities) {
-          claudeDeny.add(capability);
-        }
+    } else {
+      opencodeEditDeny.add(relative);
+      for (const capability of writeCapabilities) {
+        claudeDeny.add(capability);
       }
     }
   }

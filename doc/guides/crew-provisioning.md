@@ -42,6 +42,56 @@ Supported assistants:
 
 When `crew.coupled` is defined, `fleet crew muster` automatically injects cross-vessel permission entries into the OpenCode and Claude cargo config files (e.g. `opencode.json` and `claude-settings.json`). This enables AI assistants in one vessel to read and, for coupled pairs, write files in sibling vessel directories.
 
+**Two operating modes:**
+
+- **Config composition (recommended):** Place a `config/agents.json` baseline in the crew repo root. Fleet compiles it into per-vessel `opencode.json` and `claude-settings.json` files under `apps/<vessel>/config/`, merges vessel-level addons from `apps/<vessel>/config/agents.json`, and injects cross-vessel topology permissions — all in one `fleet crew muster` run. Enable by setting `crew.agents_md` to the crew repo root `AGENTS.md` path.
+- **Legacy injection (fallback):** If `config/agents.json` is absent or invalid, fleet falls back to reading the existing cargo files pointed to by `crew.cargo.opencode` and `crew.cargo.claude_settings`, then deep-merging topology permission entries into them directly. This is the pre-composition behavior and is preserved for backward compatibility.
+
+### Permission Baseline Format
+
+The `config/agents.json` file uses an abstract permission format compiled by fleet into assistant-specific configs. Supported top-level keys:
+
+| Key | Description | Accepted levels |
+|-----|-------------|-----------------|
+| `read` | File read patterns (path globs) | `allow`, `deny`, `ask` |
+| `edit` | File edit/write patterns (compiled to `Edit`/`Write`/`MultiEdit` in Claude) | `allow`, `deny`, `ask` |
+| `bash` | Bash command prefix patterns (trailing `*` only) | `allow`, `deny`, `ask` |
+| `external_directory` | External directory access patterns | `allow`, `deny` |
+
+Example org-level baseline (`config/agents.json`):
+
+```json
+{
+  "read": {
+    "*": "allow",
+    "*.env": "deny"
+  },
+  "edit": {
+    "*": "allow",
+    "*.env": "deny"
+  },
+  "bash": {
+    "git status*": "allow",
+    "git commit*": "allow",
+    "npm test*": "allow",
+    "curl*": "ask"
+  },
+  "webfetch": "allow"
+}
+```
+
+Example vessel addon (`apps/<vessel>/config/agents.json`):
+
+```json
+{
+  "bash": {
+    "curl*": "allow"
+  }
+}
+```
+
+The vessel addon is deep-merged on top of the org baseline (addon values win on conflicts). Fleet then compiles the merged result and injects cross-vessel topology permissions before writing the per-vessel config files.
+
 ### Read Access (Default)
 
 Every in-tree vessel gets read access to every sibling vessel via `external_directory` entries in `opencode.json` and `Read(...)` entries in `claude-settings.json`. No configuration is needed beyond having multiple vessels under the same fleet root.
@@ -67,9 +117,9 @@ Vessel targets must sit inside the fleet root directory tree (i.e. inside or bel
 
 ### Ordering and Deep-Merge
 
-`fleet crew muster` deep-merges generated permission entries into the existing cargo files. Existing entries (e.g. org-wide rules set by a baseline distribution script) are preserved; fleet-computed entries are added or union-deduplicated on top.
+**Config composition mode (recommended):** When `config/agents.json` is present in the crew repo, fleet owns the full compilation pipeline. Fleet reads the abstract baseline, applies per-vessel addons, compiles cross-vessel topology permissions, and writes the generated files to `apps/<vessel>/config/`. Do not run an external distribution script after `fleet crew muster` — it would overwrite the fleet-generated files and lose the topology entries.
 
-**Ordering:** Run your security baseline distribution script (e.g. `bin/distribute`) before `fleet crew muster`. Muster deep-merges entries into the existing cargo files; running muster first and then the baseline script will preserve muster's entries only if the baseline script also deep-merges.
+**Legacy injection mode (fallback):** When `config/agents.json` is absent or invalid, fleet falls back to injecting permissions directly into the cargo files specified by `crew.cargo.opencode` and `crew.cargo.claude_settings`. In this mode, run your security baseline distribution script (e.g. `bin/distribute`) before `fleet crew muster`. Muster deep-merges entries into the existing cargo files; running muster first and then the baseline script will preserve muster's entries only if the baseline script also deep-merges.
 
 ### Stale Entries
 
