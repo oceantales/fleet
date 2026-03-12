@@ -36,3 +36,7 @@ export function isPathInside(childPath, parentPath) {
   const resolvedParent = path.resolve(parentPath);
   return resolvedChild.startsWith(resolvedParent + path.sep) || resolvedChild === resolvedParent;
 }
+
+export function isInsideFleetRoot(vesselTarget, manifestDir) {
+  return isPathInside(vesselTarget, manifestDir);
+}

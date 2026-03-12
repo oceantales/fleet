@@ -134,12 +134,25 @@ crew:
   claude_md: crew/CLAUDE.md
   cargo:
     openspec: crew/cargo/openspec
+    opencode:
+      source: crew/config/opencode.json
+      target: opencode.json
+    claude_settings:
+      source: crew/config/claude-settings.json
+      target: .claude/settings.local.json
+  coupled:
+    - [core, dogwatch]
+    - [core, lanyard]
   logbooks:
     - doc/research
     - doc/reviews
 ```
 
 Crew paths resolve relative to the manifest that defines them. Vessel-level `crew:` entries merge with the fleet crew (vessel values take precedence). Included manifests can define their own fleet crew, which applies to vessels defined in that sub-fleet.
+
+`crew.coupled` declares vessel pairs that should keep write access to each other when Fleet injects cross-vessel permissions during `fleet crew muster`. By default, all vessels get read access to sibling vessel directories via generated `external_directory` permissions. Vessels that are not listed in any coupled pair are generated as read-only (`edit: deny`) in `opencode.json` and with `Edit`/`Write`/`MultiEdit` denies in `claude-settings.json`.
+
+For portable relative paths, keep vessel targets inside the same fleet directory tree. Muster warns when a vessel target sits outside its fleet root and skips that vessel for permission injection.
 
 `fleet crew init` side effects:
 

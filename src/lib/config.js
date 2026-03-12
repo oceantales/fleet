@@ -41,6 +41,7 @@ export class FleetConfigLoader {
     const manifestPath = await this.resolveRootManifest();
     this.rootManifestPath = path.resolve(manifestPath);
     await this.collectFromManifest(manifestPath, null);
+    this.pruneUnknownCoupledPairs();
     const vessels = Array.from(this.vesselMap.values());
     return {
       manifestPath,
@@ -265,6 +266,41 @@ export class FleetConfigLoader {
     });
   }
 
+  normalizeCoupled(value, contextLabel) {
+    if (value === undefined) {
+      return [];
+    }
+
+    if (!Array.isArray(value)) {
+      throw new FleetConfigError(`${contextLabel} must be an array of 2-element vessel name pairs.`);
+    }
+
+    return value.map((entry, i) => {
+      if (!Array.isArray(entry) || entry.length !== 2) {
+        throw new FleetConfigError(`${contextLabel}[${i}] must be a 2-element array of vessel names.`);
+      }
+
+      const [left, right] = entry;
+      if (typeof left !== 'string' || left.trim().length === 0) {
+        throw new FleetConfigError(`${contextLabel}[${i}][0] must be a non-empty vessel name string.`);
+      }
+      if (typeof right !== 'string' || right.trim().length === 0) {
+        throw new FleetConfigError(`${contextLabel}[${i}][1] must be a non-empty vessel name string.`);
+      }
+
+      const leftName = left.trim();
+      const rightName = right.trim();
+      this.assertSafeIdentifier(leftName, `${contextLabel}[${i}][0]`);
+      this.assertSafeIdentifier(rightName, `${contextLabel}[${i}][1]`);
+
+      if (leftName === rightName) {
+        throw new FleetConfigError(`${contextLabel}[${i}] must reference two distinct vessel names.`);
+      }
+
+      return [leftName, rightName];
+    });
+  }
+
   normalizeCargo(value, contextLabel) {
     if (value === undefined) {
       return {};
@@ -385,6 +421,7 @@ export class FleetConfigLoader {
         rawCrew.claude_md !== null ? this.resolveTargetPath(rawCrew.claude_md, manifestDir) : null,
       cargo: resolvedCargo,
       logbooks: [...rawCrew.logbooks],
+      coupled: rawCrew.coupled.map((entry) => [...entry]),
       blocks: rawCrew.blocks.map((block) => ({
         id: block.id,
         source: this.resolveTargetPath(block.source, manifestDir),
@@ -452,6 +489,7 @@ export class FleetConfigLoader {
               })(),
       cargo: this.normalizeCargo(crewConfig.cargo, `${contextLabel}.cargo`),
       logbooks: this.normalizeLogbooks(crewConfig.logbooks, `${contextLabel}.logbooks`),
+      coupled: this.normalizeCoupled(crewConfig.coupled, `${contextLabel}.coupled`),
       blocks: this.normalizeBlocks(crewConfig.blocks, `${contextLabel}.blocks`),
     };
   }
@@ -528,6 +566,9 @@ export class FleetConfigLoader {
     if (resolvedCrew.logbooks.length > 0) {
       vesselCrew.logbooks = resolvedCrew.logbooks;
     }
+    if (resolvedCrew.coupled.length > 0) {
+      vesselCrew.coupled = resolvedCrew.coupled;
+    }
     if (resolvedCrew.blocks.length > 0) {
       vesselCrew.blocks = resolvedCrew.blocks;
     }
@@ -584,6 +625,47 @@ export class FleetConfigLoader {
     }
 
     return path.resolve(baseDir, expanded);
+  }
+
+  pruneUnknownCoupledPairs() {
+    const knownVesselNames = new Set(Array.from(this.vesselMap.values(), (vessel) => vessel.name));
+    const processed = new Set();
+
+    const maybeProcess = (crew) => {
+      if (!crew || processed.has(crew) || !Array.isArray(crew.coupled) || crew.coupled.length === 0) {
+        return;
+      }
+      processed.add(crew);
+
+      const filtered = [];
+      for (const pair of crew.coupled) {
+        const [left, right] = pair;
+        const leftKnown = knownVesselNames.has(left);
+        const rightKnown = knownVesselNames.has(right);
+
+        if (!leftKnown) {
+          console.warn(`[warn] coupled pair references unknown vessel "${left}"`);
+        }
+        if (!rightKnown) {
+          console.warn(`[warn] coupled pair references unknown vessel "${right}"`);
+        }
+
+        if (leftKnown && rightKnown) {
+          filtered.push(pair);
+        }
+      }
+
+      crew.coupled = filtered;
+    };
+
+    maybeProcess(this.rootCrew);
+    for (const manifestCrew of this.manifestCrewMap.values()) {
+      maybeProcess(manifestCrew);
+    }
+    for (const vessel of this.vesselMap.values()) {
+      maybeProcess(vessel.fleetCrew);
+      maybeProcess(vessel.crew);
+    }
   }
 }
 

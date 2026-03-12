@@ -62,6 +62,27 @@ function mergeBlocksById(fleetBlocks, vesselBlocks) {
   return Array.from(byId.values());
 }
 
+function mergeCoupled(fleetCoupled = [], vesselCoupled = []) {
+  const merged = [];
+  const seen = new Set();
+
+  for (const pair of [...fleetCoupled, ...vesselCoupled]) {
+    if (!Array.isArray(pair) || pair.length !== 2) {
+      continue;
+    }
+    const [left, right] = pair;
+    const sorted = [left, right].sort();
+    const key = `${sorted[0]}\u0000${sorted[1]}`;
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    merged.push(sorted);
+  }
+
+  return merged;
+}
+
 export function parseAgentFileName(filename, assistants = []) {
   if (typeof filename !== 'string' || !filename.endsWith('.md')) {
     return null;
@@ -113,8 +134,9 @@ export function resolveCrewForVessel(fleetCrew, vesselCrew, assistants = []) {
     claude_md: vesselCrew?.claude_md ?? fleetCrew?.claude_md ?? null,
     cargo: mergeCargo(fleetCrew?.cargo, vesselCrew?.cargo),
     logbooks: mergeLogbooks(fleetLogbooks, vesselLogbooks),
+    coupled: mergeCoupled(fleetCrew?.coupled, vesselCrew?.coupled),
     blocks: mergeBlocksById(fleetBlocks, vesselBlocks),
   };
 }
 
-export { mergeCargo, mergeLogbooks };
+export { mergeCargo, mergeLogbooks, mergeCoupled };
