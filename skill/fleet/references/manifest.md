@@ -52,8 +52,8 @@ crew:                              # Optional: fleet-level crew config
     - doc/research
     - doc/reviews
   blocks:                          # Content blocks injected into AGENTS.md
-    - id: OPENSPEC                 # Block identifier for markers
-      source: crew/cargo/openspec  # Content source file
+    - id: SECURITY                 # Block identifier for markers
+      source: config/security.md   # Content source file (relative to manifest)
 
 vessels:                           # Required: list of managed repositories
   - name: api                      # Required: unique identifier

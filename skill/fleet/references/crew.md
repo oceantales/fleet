@@ -51,8 +51,8 @@ crew:
     - doc/research
     - doc/reviews
   blocks:
-    - id: OPENSPEC
-      source: crew/cargo/openspec
+    - id: SECURITY
+      source: config/security.md
 ```
 
 ### 3. Run Muster
@@ -136,6 +136,22 @@ Vessels not in any coupled group are generated as read-only:
 ### Path Constraints
 
 Vessel targets must sit inside the fleet root directory (the directory containing `.fleet.yml`). This ensures portable relative paths. Vessels outside the fleet root receive a warning and are excluded from permission injection.
+
+## Crew Repo `config/` Convention
+
+Crew repos follow a standard `config/` directory layout:
+
+| File | Purpose |
+|------|---------|
+| `config/agents.json` | Abstract permission baseline (compiled by fleet into assistant-specific configs) |
+| `config/security.md` | Security prose rules (injected into AGENTS.md via block markers) |
+| `config/opencode.json` | Generated OpenCode config (do not edit; overwritten by muster) |
+| `config/claude-settings.json` | Generated Claude config (do not edit; overwritten by muster) |
+| `apps/<vessel>/config/agents.json` | Optional per-vessel permission addons |
+| `apps/<vessel>/config/opencode.json` | Generated per-vessel OpenCode config |
+| `apps/<vessel>/config/claude-settings.json` | Generated per-vessel Claude config |
+
+This layout mirrors the convention used by superskills for distributing security baselines. The `config/agents.json` baseline is the single source of truth for tool-agnostic permission rules; `config/security.md` is the human-readable security prose injected into every vessel's AGENTS.md.
 
 ## Config Composition (Recommended)
 
@@ -230,16 +246,16 @@ Blocks inject content into AGENTS.md files using marker comments:
 ```yaml
 crew:
   blocks:
-    - id: OPENSPEC
-      source: crew/cargo/openspec
+    - id: SECURITY
+      source: config/security.md
 ```
 
 The source file content is injected between markers in the target AGENTS.md:
 
 ```markdown
-<!-- OPENSPEC:START -->
+<!-- SECURITY:START -->
 (injected content)
-<!-- OPENSPEC:END -->
+<!-- SECURITY:END -->
 ```
 
 Existing content between markers is replaced on each muster.

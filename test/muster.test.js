@@ -58,18 +58,18 @@ async function setupCrewSourcesWithBlocks(rootDir) {
   const agentsDir = path.join(crewRoot, 'agents');
   const commandsDir = path.join(crewRoot, 'commands');
   const skillsDir = path.join(crewRoot, 'skills');
-  const securityDir = path.join(crewRoot, 'security');
+  const configDir = path.join(crewRoot, 'config');
 
   await mkdir(agentsDir, { recursive: true });
   await mkdir(commandsDir, { recursive: true });
   await mkdir(path.join(skillsDir, 'review'), { recursive: true });
-  await mkdir(securityDir, { recursive: true });
+  await mkdir(configDir, { recursive: true });
 
   await writeFile(path.join(agentsDir, 'coder.md'), '# coder\n', 'utf8');
   await writeFile(path.join(commandsDir, 'check.md'), '# check\n', 'utf8');
   await writeFile(path.join(skillsDir, 'review', 'SKILL.md'), '# review\n', 'utf8');
   await writeFile(path.join(crewRoot, 'AGENTS.md'), '# org agents\n', 'utf8');
-  await writeFile(path.join(securityDir, 'AGENTS.md'), 'Security rules here.\n', 'utf8');
+  await writeFile(path.join(configDir, 'security.md'), 'Security rules here.\n', 'utf8');
 
   return {
     agentsDir,
@@ -77,7 +77,7 @@ async function setupCrewSourcesWithBlocks(rootDir) {
     skillsDir,
     crewRoot,
     agentsMd: path.join(crewRoot, 'AGENTS.md'),
-    securityMd: path.join(securityDir, 'AGENTS.md'),
+    securityMd: path.join(configDir, 'security.md'),
   };
 }
 

@@ -146,6 +146,9 @@ crew:
   logbooks:
     - doc/research
     - doc/reviews
+  blocks:
+    - id: SECURITY
+      source: config/security.md
 ```
 
 Crew repos should include `config/agents.json` as the abstract permission baseline (same syntax used by OpenCode permissions). During `fleet crew muster`, Fleet composes this baseline into per-vessel generated files:

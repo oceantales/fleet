@@ -463,7 +463,7 @@ describe('blocks config', () => {
         'crew:',
         '  blocks:',
         '    - id: SECURITY',
-        '      source: security/AGENTS.md',
+        '      source: config/security.md',
         'vessels:',
         '  - name: app',
         '    remote: git@example.com:app.git',
@@ -476,7 +476,7 @@ describe('blocks config', () => {
     assert.ok(Array.isArray(config.crew.blocks));
     assert.equal(config.crew.blocks.length, 1);
     assert.equal(config.crew.blocks[0].id, 'SECURITY');
-    assert.equal(config.crew.blocks[0].source, path.join(tempDir, 'security', 'AGENTS.md'));
+    assert.equal(config.crew.blocks[0].source, path.join(tempDir, 'config', 'security.md'));
   });
 
   it('rejects invalid block id (lowercase)', async () => {
@@ -487,7 +487,7 @@ describe('blocks config', () => {
         'crew:',
         '  blocks:',
         '    - id: security',
-        '      source: security/AGENTS.md',
+        '      source: config/security.md',
         'vessels:',
         '  - name: app',
         '    remote: git@example.com:app.git',
@@ -507,7 +507,7 @@ describe('blocks config', () => {
         'crew:',
         '  blocks:',
         '    - id: SEC-URITY',
-        '      source: security/AGENTS.md',
+        '      source: config/security.md',
         'vessels:',
         '  - name: app',
         '    remote: git@example.com:app.git',
@@ -547,15 +547,15 @@ describe('blocks config', () => {
         skills: [],
         cargo: {},
         logbooks: [],
-        blocks: [{ id: 'SECURITY', source: '/fleet/security/AGENTS.md' }],
+        blocks: [{ id: 'SECURITY', source: '/fleet/config/security.md' }],
       },
       {
-        blocks: [{ id: 'SECURITY', source: '/vessel/security/AGENTS.md' }],
+        blocks: [{ id: 'SECURITY', source: '/vessel/config/security.md' }],
       },
     );
 
     assert.equal(merged.blocks.length, 1);
-    assert.equal(merged.blocks[0].source, '/vessel/security/AGENTS.md');
+    assert.equal(merged.blocks[0].source, '/vessel/config/security.md');
   });
 
   it('fleet-level block without vessel override is inherited', () => {
@@ -567,14 +567,14 @@ describe('blocks config', () => {
         skills: [],
         cargo: {},
         logbooks: [],
-        blocks: [{ id: 'SECURITY', source: '/fleet/security/AGENTS.md' }],
+        blocks: [{ id: 'SECURITY', source: '/fleet/config/security.md' }],
       },
       {},
     );
 
     assert.equal(merged.blocks.length, 1);
     assert.equal(merged.blocks[0].id, 'SECURITY');
-    assert.equal(merged.blocks[0].source, '/fleet/security/AGENTS.md');
+    assert.equal(merged.blocks[0].source, '/fleet/config/security.md');
   });
 });
 
