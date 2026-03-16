@@ -862,6 +862,18 @@ export async function musterVessels(vessels, options = {}) {
 
   if (!composition.enabled) {
     await injectVesselPermissions(selected, fleetCrew, { dryRun, rootManifestPath }, summary);
+
+    // Hint: suggest setting agents_md if agents/AGENTS.md exists next to the manifest
+    // but agents_md is not configured at the fleet-level crew.
+    if (!fleetCrew?.agents_md && rootManifestPath) {
+      const conventionalAgentsMd = path.join(path.dirname(rootManifestPath), 'agents', 'AGENTS.md');
+      if (await pathExists(conventionalAgentsMd)) {
+        const relPath = path.relative(path.dirname(rootManifestPath), conventionalAgentsMd);
+        console.log(
+          `[info] config composition is disabled. Set agents_md: ${relPath} in your fleet-level crew to enable full compilation of config/agents.json into assistant configs.`,
+        );
+      }
+    }
   }
 
   for (const vessel of selected) {

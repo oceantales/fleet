@@ -1220,3 +1220,66 @@ test('block injection: idempotent on second run', async () => {
 
   assert.equal(contentAfterFirst, contentAfterSecond, 'Content should be identical after second run');
 });
+
+test('muster logs info hint when agents/AGENTS.md exists but agents_md is not configured', async () => {
+  const tempDir = await createTempDir('fleet-muster-hint-');
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+
+  // Create agents/AGENTS.md at the conventional location next to the manifest
+  const agentsMdPath = path.join(tempDir, 'agents', 'AGENTS.md');
+  await mkdir(path.dirname(agentsMdPath), { recursive: true });
+  await writeFile(agentsMdPath, '# agents\n', 'utf8');
+
+  // Fleet crew with no agents_md set
+  const fleetCrew = {
+    assistants: ['claude', 'opencode'],
+    agents: [],
+    commands: [],
+    skills: [],
+    agents_md: null,
+    claude_md: null,
+    cargo: {},
+    logbooks: [],
+  };
+
+  const manifestPath = path.join(tempDir, '.fleet.yml');
+  const { logs } = await captureOutput(() =>
+    musterVessels(
+      [{ name: 'api', target: vesselRoot, source: manifestPath }],
+      { fleetCrew, rootManifestPath: manifestPath },
+    ),
+  );
+
+  const hint = logs.find((line) => line.includes('[info]') && line.includes('agents_md'));
+  assert.ok(hint, 'should emit info hint mentioning agents_md');
+  assert.ok(hint.includes('agents/AGENTS.md'), 'hint should include the conventional path');
+});
+
+test('muster does not log agents_md hint when agents/AGENTS.md does not exist', async () => {
+  const tempDir = await createTempDir('fleet-muster-hint-');
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+
+  // No agents/AGENTS.md created
+
+  const fleetCrew = {
+    assistants: ['claude', 'opencode'],
+    agents: [],
+    commands: [],
+    skills: [],
+    agents_md: null,
+    claude_md: null,
+    cargo: {},
+    logbooks: [],
+  };
+
+  const manifestPath = path.join(tempDir, '.fleet.yml');
+  const { logs } = await captureOutput(() =>
+    musterVessels(
+      [{ name: 'api', target: vesselRoot, source: manifestPath }],
+      { fleetCrew, rootManifestPath: manifestPath },
+    ),
+  );
+
+  const hint = logs.find((line) => line.includes('[info]') && line.includes('agents_md'));
+  assert.equal(hint, undefined, 'should not emit info hint when conventional path does not exist');
+});
