@@ -335,6 +335,24 @@ async function composeVesselConfigs(vessels, fleetCrew, options, summary) {
     return { enabled: false, generatedCargoSources, plannedGeneratedSources };
   }
 
+  // Compile the baseline (without topology or per-vessel addons) into the
+  // root-level config/opencode.json and config/claude-settings.json.  These
+  // files serve as a human-readable reference and as fallback cargo sources
+  // when composition is later disabled or for vessels not yet acquired.
+  const baselineOpencode = compileToOpencode(baseAgents);
+  const baselineClaude = compileToClaude(baseAgents);
+  const rootOpencodePath = path.join(crewRepoRoot, 'config', 'opencode.json');
+  const rootClaudePath = path.join(crewRepoRoot, 'config', 'claude-settings.json');
+  if (dryRun) {
+    const relOc = path.relative(process.cwd(), rootOpencodePath);
+    const relCl = path.relative(process.cwd(), rootClaudePath);
+    console.log(`[dry-run] compile baseline -> ${relOc}`);
+    console.log(`[dry-run] compile baseline -> ${relCl}`);
+  } else {
+    await writeFile(rootOpencodePath, `${JSON.stringify(baselineOpencode, null, 2)}\n`, 'utf8');
+    await writeFile(rootClaudePath, `${JSON.stringify(baselineClaude, null, 2)}\n`, 'utf8');
+  }
+
   const inTreeVessels = resolveInTreeVessels(vessels, rootManifestPath);
   const inTreeNames = new Set(inTreeVessels.map((vessel) => vessel.name));
   const coupled = resolveCoupledPairs(inTreeVessels, fleetCrew);

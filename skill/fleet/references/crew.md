@@ -61,6 +61,7 @@ crew:
 fleet crew muster           # distribute to all vessels
 fleet crew muster api       # scope to a single vessel
 fleet crew muster --dry-run # preview without writing
+fleet crew muster --no-color # plain output for automation/agents
 ```
 
 ## Merge Rules
@@ -206,10 +207,11 @@ The addon is deep-merged on top of the org baseline (addon values win on conflic
 ### Compilation Pipeline
 
 1. Read org baseline from `config/agents.json`
-2. Merge vessel addon from `apps/<vessel>/config/agents.json` (if present)
-3. Compile abstract format into assistant-specific configs
-4. Inject cross-vessel read/write permissions based on topology and coupled groups
-5. Write generated files to `apps/<vessel>/config/opencode.json` and `apps/<vessel>/config/claude-settings.json`
+2. Compile baseline into root-level `config/opencode.json` and `config/claude-settings.json` (no topology, no addons)
+3. For each vessel: merge vessel addon from `apps/<vessel>/config/agents.json` (if present)
+4. Compile abstract format into assistant-specific configs
+5. Inject cross-vessel read/write permissions based on topology and coupled groups
+6. Write generated files to `apps/<vessel>/config/opencode.json` and `apps/<vessel>/config/claude-settings.json`
 
 Fleet locates the crew repo root via `dirname(crew.agents_md)` from the manifest.
 
@@ -217,8 +219,10 @@ Fleet locates the crew repo root via `dirname(crew.agents_md)` from the manifest
 
 | File | Purpose |
 |------|---------|
-| `apps/<vessel>/config/opencode.json` | OpenCode permission config |
-| `apps/<vessel>/config/claude-settings.json` | Claude Code settings |
+| `config/opencode.json` | Baseline OpenCode config (compiled from agents.json, no topology) |
+| `config/claude-settings.json` | Baseline Claude config (compiled from agents.json, no topology) |
+| `apps/<vessel>/config/opencode.json` | Per-vessel OpenCode config (baseline + addon + topology) |
+| `apps/<vessel>/config/claude-settings.json` | Per-vessel Claude config (baseline + addon + topology) |
 
 Do not manually edit generated files; they are overwritten on each muster.
 

@@ -737,6 +737,69 @@ test('muster composes per-vessel assistant configs from config/agents.json', asy
   );
 });
 
+test('muster composition writes baseline to root-level config/opencode.json and config/claude-settings.json', async () => {
+  const tempDir = await createTempDir('fleet-muster-compose-');
+  const source = await setupCrewSources(tempDir);
+  const coreRoot = await setupVesselRepo(tempDir, 'core');
+  const configDir = path.join(tempDir, 'crew', 'config');
+
+  await mkdir(configDir, { recursive: true });
+  await writeFile(
+    path.join(configDir, 'agents.json'),
+    JSON.stringify(
+      {
+        read: { '*': 'allow', '*.env': 'deny' },
+        edit: { '*': 'allow', '*.env': 'deny' },
+        bash: { 'git status*': 'allow', 'curl*': 'ask' },
+        webfetch: 'allow',
+        task: 'allow',
+      },
+      null,
+      2,
+    ) + '\n',
+    'utf8',
+  );
+
+  const fleetCrew = {
+    ...makeFleetCrew(source),
+    cargo: {
+      opencode: { source: path.join(configDir, 'opencode.json'), target: 'opencode.json' },
+      claude_settings: {
+        source: path.join(configDir, 'claude-settings.json'),
+        target: '.claude/settings.local.json',
+      },
+    },
+  };
+
+  await musterVessels(
+    [{ name: 'core', target: coreRoot, source: path.join(tempDir, '.fleet.yml') }],
+    { fleetCrew },
+  );
+
+  // Root-level config files should be compiled from baseline agents.json
+  const rootOpenCode = JSON.parse(await readFile(path.join(configDir, 'opencode.json'), 'utf8'));
+  const rootClaude = JSON.parse(await readFile(path.join(configDir, 'claude-settings.json'), 'utf8'));
+
+  // Verify baseline is fully expanded in root-level opencode.json
+  assert.equal(rootOpenCode.$schema, 'https://opencode.ai/config.json');
+  assert.deepEqual(rootOpenCode.permission.read, { '*': 'allow', '*.env': 'deny' });
+  assert.equal(rootOpenCode.permission.bash['git status*'], 'allow');
+  assert.equal(rootOpenCode.permission.bash['curl*'], 'ask');
+  assert.equal(rootOpenCode.permission.webfetch, 'allow');
+  assert.equal(rootOpenCode.permission.task, 'allow');
+
+  // Root-level should have NO topology entries (baseline only)
+  assert.equal(rootOpenCode.permission.external_directory, undefined);
+
+  // Verify baseline is fully expanded in root-level claude-settings.json
+  assert.ok(rootClaude.permissions.allow.includes('Bash(git status:*)'));
+  assert.ok(rootClaude.permissions.ask.includes('Bash(curl:*)'));
+  assert.ok(rootClaude.permissions.allow.includes('Read(./**/*.env.deny)') === false);
+  // No topology entries (no Edit/Write denies from sibling vessels)
+  const topologyDenies = rootClaude.permissions.deny.filter((entry) => /\.\.\/.+\/\*\*/.test(entry));
+  assert.deepEqual(topologyDenies, []);
+});
+
 test('muster falls back to shared cargo config when config/agents.json is missing', async () => {
   const tempDir = await createTempDir('fleet-muster-compose-');
   const source = await setupCrewSources(tempDir);
@@ -852,7 +915,10 @@ test('muster dry-run logs planned composition without writing per-vessel config 
     ),
   );
 
+  assert.ok(logs.some((line) => line.includes('[dry-run] compile baseline')));
   assert.ok(logs.some((line) => line.includes('[dry-run] compose core opencode')));
+  assert.equal(await pathExists(path.join(configDir, 'opencode.json')), false, 'root-level opencode.json should not be written in dry-run');
+  assert.equal(await pathExists(path.join(configDir, 'claude-settings.json')), false, 'root-level claude-settings.json should not be written in dry-run');
   assert.equal(await pathExists(path.join(tempDir, 'crew', 'apps', 'core', 'config', 'opencode.json')), false);
 });
 
