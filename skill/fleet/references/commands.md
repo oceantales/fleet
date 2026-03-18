@@ -200,13 +200,14 @@ Side effects:
 Distribute crew assets into vessel workspaces by creating relative symlinks.
 
 ```bash
-fleet crew muster [scope] [--dry-run]
-fleet muster [scope] [--dry-run]       # alias
+fleet crew muster [scope] [--dry-run] [--no-color]
+fleet muster [scope] [--dry-run] [--no-color]       # alias
 ```
 
 | Flag | Description |
 |------|-------------|
 | `--dry-run` | Preview planned symlink and config changes without writing |
+| `--no-color` | Disable colored muster output (recommended for automation/agents) |
 | `[scope]` | Vessel name, sub-fleet name, or manifest path to scope distribution |
 
 Muster performs:

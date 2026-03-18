@@ -333,15 +333,17 @@ test('fleet crew muster and fleet muster alias both route to muster', async () =
     ].join('\n'),
   );
 
-  const first = await execFileAsync(process.execPath, ['/home/t/fleet/src/cli.js', 'crew', 'muster', '--dry-run'], {
+  const first = await execFileAsync(process.execPath, ['/home/t/fleet/src/cli.js', 'crew', 'muster', '--dry-run', '--no-color'], {
     cwd: rootDir,
   });
-  const second = await execFileAsync(process.execPath, ['/home/t/fleet/src/cli.js', 'muster', '--dry-run'], {
+  const second = await execFileAsync(process.execPath, ['/home/t/fleet/src/cli.js', 'muster', '--dry-run', '--no-color'], {
     cwd: rootDir,
   });
 
   assert.match(first.stdout, /\[muster\]/);
   assert.match(second.stdout, /\[muster\]/);
+  assert.doesNotMatch(first.stdout, /\u001b\[/);
+  assert.doesNotMatch(second.stdout, /\u001b\[/);
 });
 
 test('end-to-end init then muster distributes crew files to vessel', async () => {

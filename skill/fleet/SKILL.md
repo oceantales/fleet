@@ -86,6 +86,7 @@ fleet push                          # Push branches ahead of origin
 fleet crew init                     # Scaffold agents vessel (first time)
 fleet crew muster                   # Distribute crew assets to all vessels
 fleet crew muster --dry-run         # Preview changes without writing
+fleet crew muster --no-color        # Plain output for automation/agents
 fleet status --crew                 # Verify crew state per vessel
 ```
 
