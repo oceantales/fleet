@@ -179,6 +179,56 @@ test('cleanBrokenSymlinks removes broken links', async () => {
   assert.equal(await pathExists(brokenPath), false);
 });
 
+test('muster cleans broken symlinks in removed-assistant directories', async () => {
+  const tempDir = await createTempDir('fleet-muster-test-');
+  const source = await setupCrewSources(tempDir);
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+
+  // Simulate a previously mustered assistant that is no longer configured.
+  // Create a broken symlink in .codex/agents/ (codex is NOT in the test assistants).
+  const codexAgentsDir = path.join(vesselRoot, '.codex', 'agents');
+  await mkdir(codexAgentsDir, { recursive: true });
+  const stalePath = path.join(codexAgentsDir, 'old-agent.md');
+  await symlink(path.join(tempDir, 'gone-source.md'), stalePath);
+
+  const fleetCrew = makeFleetCrew(source); // assistants: ['claude', 'opencode']
+  const summary = await musterVessels(
+    [{ name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
+    { fleetCrew },
+  );
+
+  assert.equal(await pathExists(stalePath), false, 'broken symlink in removed assistant dir should be cleaned');
+  assert.ok(summary.removed > 0, 'summary should count the removed broken symlink');
+});
+
+test('muster cleans broken symlinks in cargo target parent directories', async () => {
+  const tempDir = await createTempDir('fleet-muster-test-');
+  const source = await setupCrewSources(tempDir);
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+
+  // Create a broken symlink in a subdirectory that matches a cargo target path.
+  const subDir = path.join(vesselRoot, 'config');
+  await mkdir(subDir, { recursive: true });
+  const staleCargo = path.join(subDir, 'old-settings.json');
+  await symlink(path.join(tempDir, 'vanished.json'), staleCargo);
+
+  const fleetCrew = {
+    ...makeFleetCrew(source),
+    cargo: {
+      ...makeFleetCrew(source).cargo,
+      extra: { source: path.join(source.agentsDir, 'coder.md'), target: 'config/extra.json' },
+    },
+  };
+
+  const summary = await musterVessels(
+    [{ name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
+    { fleetCrew },
+  );
+
+  assert.equal(await pathExists(staleCargo), false, 'broken symlink in cargo target dir should be cleaned');
+  assert.ok(summary.removed > 0, 'summary should count the removed broken symlink');
+});
+
 test('muster preserves existing regular files at targets', async () => {
   const tempDir = await createTempDir('fleet-muster-test-');
   const source = await setupCrewSources(tempDir);

@@ -596,13 +596,38 @@ async function distributeSkills(vessel, crew, summary, dryRun) {
   }
 }
 
-async function cleanVesselBrokenLinks(vessel, assistants, dryRun, summary) {
-  const cleanupDirs = [vessel.target];
-  for (const assistant of assistants) {
-    cleanupDirs.push(path.join(vessel.target, `.${assistant}`));
-    cleanupDirs.push(path.join(vessel.target, `.${assistant}`, 'agents'));
-    cleanupDirs.push(path.join(vessel.target, `.${assistant}`, 'commands'));
-    cleanupDirs.push(path.join(vessel.target, `.${assistant}`, 'skills'));
+// All assistant names that fleet has ever supported.  Scanning every name
+// (not just the currently configured ones) ensures that stale symlinks left
+// behind after an assistant is removed from the manifest are cleaned up.
+const ALL_KNOWN_ASSISTANTS = ['claude', 'opencode', 'codex', 'gemini'];
+
+async function cleanVesselBrokenLinks(vessel, crew, dryRun, summary) {
+  const seen = new Set();
+  const cleanupDirs = [];
+  const addDir = (dir) => {
+    if (!seen.has(dir)) {
+      seen.add(dir);
+      cleanupDirs.push(dir);
+    }
+  };
+
+  addDir(vessel.target);
+
+  for (const assistant of ALL_KNOWN_ASSISTANTS) {
+    addDir(path.join(vessel.target, `.${assistant}`));
+    addDir(path.join(vessel.target, `.${assistant}`, 'agents'));
+    addDir(path.join(vessel.target, `.${assistant}`, 'commands'));
+    addDir(path.join(vessel.target, `.${assistant}`, 'skills'));
+  }
+
+  // Include parent directories of cargo targets so broken cargo symlinks
+  // (e.g. after a cargo entry is removed or its target path changes) are
+  // cleaned up even when they live in non-assistant subdirectories.
+  for (const cargoEntry of Object.values(crew.cargo || {})) {
+    const cargoTarget = cargoEntry.target ?? cargoEntry;
+    if (typeof cargoTarget === 'string') {
+      addDir(path.dirname(path.join(vessel.target, cargoTarget)));
+    }
   }
 
   for (const cleanupDir of cleanupDirs) {
@@ -772,7 +797,7 @@ export async function musterVessel(vessel, fleetCrew, options = {}) {
 
   const crew = resolveCrewForVessel(vessel.fleetCrew ?? fleetCrew, vessel.crew);
 
-  await cleanVesselBrokenLinks(vessel, crew.assistants, dryRun, summary);
+  await cleanVesselBrokenLinks(vessel, crew, dryRun, summary);
   await distributeAgents(vessel, crew, summary, dryRun);
   await distributeCommands(vessel, crew, summary, dryRun);
   await distributeSkills(vessel, crew, summary, dryRun);
