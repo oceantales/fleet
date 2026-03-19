@@ -48,6 +48,49 @@ async function setupVesselRepo(rootDir, vesselName) {
   return vesselRoot;
 }
 
+async function setupCrewInitConventionalSources(rootDir, vesselName) {
+  const crewRoot = path.join(rootDir, 'agents');
+  const sharedAgentsDir = path.join(crewRoot, 'agents');
+  const sharedCommandsDir = path.join(crewRoot, 'commands');
+  const sharedSkillsDir = path.join(crewRoot, 'skills');
+  const vesselAppRoot = path.join(crewRoot, 'apps', vesselName);
+  const appAgentsDir = path.join(vesselAppRoot, 'agents');
+  const appCommandsDir = path.join(vesselAppRoot, 'commands');
+  const appSkillsDir = path.join(vesselAppRoot, 'skills');
+
+  await mkdir(sharedAgentsDir, { recursive: true });
+  await mkdir(sharedCommandsDir, { recursive: true });
+  await mkdir(path.join(sharedSkillsDir, 'review'), { recursive: true });
+  await mkdir(path.join(appSkillsDir, 'review'), { recursive: true });
+  await mkdir(appAgentsDir, { recursive: true });
+  await mkdir(appCommandsDir, { recursive: true });
+
+  await writeFile(path.join(sharedAgentsDir, 'policy.md'), '# shared policy\n', 'utf8');
+  await writeFile(path.join(sharedCommandsDir, 'check.md'), '# shared check\n', 'utf8');
+  await writeFile(path.join(sharedSkillsDir, 'review', 'SKILL.md'), '# shared review\n', 'utf8');
+
+  await writeFile(path.join(appAgentsDir, 'policy.md'), '# app policy\n', 'utf8');
+  await writeFile(path.join(appCommandsDir, 'check.md'), '# app check\n', 'utf8');
+  await writeFile(path.join(appSkillsDir, 'review', 'SKILL.md'), '# app review\n', 'utf8');
+  await writeFile(path.join(vesselAppRoot, 'AGENTS.md'), '# app agents\n', 'utf8');
+
+  await writeFile(path.join(crewRoot, 'AGENTS.md'), '# fleet agents\n', 'utf8');
+  await writeFile(path.join(crewRoot, 'CLAUDE.md'), '# fleet claude\n', 'utf8');
+
+  return {
+    crewRoot,
+    sharedAgentsDir,
+    sharedCommandsDir,
+    sharedSkillsDir,
+    appAgentsDir,
+    appCommandsDir,
+    appSkillsDir,
+    appAgentsMd: path.join(vesselAppRoot, 'AGENTS.md'),
+    fleetAgentsMd: path.join(crewRoot, 'AGENTS.md'),
+    fleetClaudeMd: path.join(crewRoot, 'CLAUDE.md'),
+  };
+}
+
 /**
  * Set up a crew repo where agents_md lives at <crewRoot>/AGENTS.md so that
  * crewRepoRoot = dirname(agents_md) = crewRoot, and injection targets
@@ -141,6 +184,73 @@ test('muster creates symlinks for agents, commands, skills, root files, and carg
   await assertSymlinkTarget(path.join(vesselRoot, 'AGENTS.md'), source.agentsMd);
   await assertSymlinkTarget(path.join(vesselRoot, 'CLAUDE.md'), source.claudeMd);
   await assertSymlinkTarget(path.join(vesselRoot, 'openspec'), source.cargoOpenSpec);
+});
+
+test('muster applies crew-init vessel conventions when vessel crew is missing', async () => {
+  const tempDir = await createTempDir('fleet-muster-convention-');
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+  const source = await setupCrewInitConventionalSources(tempDir, 'api');
+
+  const fleetCrew = {
+    assistants: ['claude'],
+    agents: [source.sharedAgentsDir],
+    commands: [source.sharedCommandsDir],
+    skills: [source.sharedSkillsDir],
+    agents_md: source.fleetAgentsMd,
+    claude_md: source.fleetClaudeMd,
+    cargo: {},
+    logbooks: [],
+  };
+
+  await musterVessels(
+    [{ name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
+    { fleetCrew, rootManifestPath: path.join(tempDir, '.fleet.yml') },
+  );
+
+  await assertSymlinkTarget(path.join(vesselRoot, '.claude', 'agents', 'policy.md'), path.join(source.appAgentsDir, 'policy.md'));
+  await assertSymlinkTarget(path.join(vesselRoot, '.claude', 'commands', 'check.md'), path.join(source.appCommandsDir, 'check.md'));
+  await assertSymlinkTarget(path.join(vesselRoot, '.claude', 'skills', 'review'), path.join(source.appSkillsDir, 'review'));
+  await assertSymlinkTarget(path.join(vesselRoot, 'AGENTS.md'), source.appAgentsMd);
+});
+
+test('muster fills missing vessel crew keys with crew-init vessel conventions', async () => {
+  const tempDir = await createTempDir('fleet-muster-convention-');
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+  const source = await setupCrewInitConventionalSources(tempDir, 'api');
+
+  const vesselSpecificAgentsDir = path.join(tempDir, 'custom-agent-overrides');
+  await mkdir(vesselSpecificAgentsDir, { recursive: true });
+  await writeFile(path.join(vesselSpecificAgentsDir, 'policy.md'), '# override policy\n', 'utf8');
+
+  const fleetCrew = {
+    assistants: ['claude'],
+    agents: [source.sharedAgentsDir],
+    commands: [source.sharedCommandsDir],
+    skills: [source.sharedSkillsDir],
+    agents_md: source.fleetAgentsMd,
+    claude_md: source.fleetClaudeMd,
+    cargo: {},
+    logbooks: [],
+  };
+
+  await musterVessels(
+    [
+      {
+        name: 'api',
+        target: vesselRoot,
+        source: path.join(tempDir, '.fleet.yml'),
+        crew: {
+          agents: [vesselSpecificAgentsDir],
+        },
+      },
+    ],
+    { fleetCrew, rootManifestPath: path.join(tempDir, '.fleet.yml') },
+  );
+
+  await assertSymlinkTarget(path.join(vesselRoot, '.claude', 'agents', 'policy.md'), path.join(vesselSpecificAgentsDir, 'policy.md'));
+  await assertSymlinkTarget(path.join(vesselRoot, '.claude', 'commands', 'check.md'), path.join(source.appCommandsDir, 'check.md'));
+  await assertSymlinkTarget(path.join(vesselRoot, '.claude', 'skills', 'review'), path.join(source.appSkillsDir, 'review'));
+  await assertSymlinkTarget(path.join(vesselRoot, 'AGENTS.md'), source.appAgentsMd);
 });
 
 test('git exclude adds entries once without duplicates', async () => {
