@@ -128,6 +128,7 @@ The optional scope argument accepts a vessel name, sub-fleet name, or manifest p
 | Flag | Description |
 |------|-------------|
 | `-a, --all` | Show every vessel, even clean and in-sync ones |
+| `-v, --verbose` | Add target-directory and remote-URL detail lines per vessel |
 | `-c, --colors` | Force color output (default: auto-detect TTY) |
 | `--deep` | Expand sub-fleets into grouped vessel listings |
 | `--show-rebase` | Include rebase guidance vs origin/main |
@@ -138,6 +139,7 @@ The optional scope argument accepts a vessel name, sub-fleet name, or manifest p
 ```bash
 fleet status                           # vessels needing attention
 fleet status -a                        # all vessels
+fleet status -v                        # include target/remote details
 fleet status api                       # single vessel
 fleet status platform                  # scope to sub-fleet
 fleet status --deep -a                 # full tree view

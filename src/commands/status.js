@@ -329,6 +329,7 @@ export async function reportStatus(
   {
     showAll = false,
     showRebase = false,
+    verbose = false,
     deep = false,
     forceColors = false,
     rootManifestPath,
@@ -391,6 +392,7 @@ export async function reportStatus(
     entries: scopedEntries,
     showAll,
     showRebase,
+    verbose,
     deep,
     styles,
     cwd,
@@ -555,6 +557,7 @@ export function formatFleetStatusLines({
   entries,
   showAll,
   showRebase,
+  verbose = false,
   showCrew = false,
   deep,
   styles = createStyles(),
@@ -612,10 +615,12 @@ export function formatFleetStatusLines({
 
           if (entry.status === 'missing') {
             lines.push(`  - ${formatMissingLine(entry.vessel, styles)}`);
+            lines.push(...renderVerboseLines({ vessel: entry.vessel, indent: '  - ', verbose }));
             continue;
           }
           if (entry.status === 'error') {
             lines.push(`  - ${styles.bold(entry.vessel.name)}: ${styles.red(`failed to read status - ${entry.error}`)}`);
+            lines.push(...renderVerboseLines({ vessel: entry.vessel, indent: '  - ', verbose }));
             continue;
           }
 
@@ -629,6 +634,7 @@ export function formatFleetStatusLines({
           });
           const renderedLine = backlogOptions ? applyBacklogSuffix(baseLine, entry) : baseLine;
           lines.push(`  - ${renderedLine}`);
+          lines.push(...renderVerboseLines({ vessel: entry.vessel, indent: '  - ', verbose }));
           lines.push(
             ...renderBacklogLines({
               entry,
@@ -648,10 +654,12 @@ export function formatFleetStatusLines({
 
         if (entry.status === 'missing') {
           lines.push(formatMissingLine(entry.vessel, styles));
+          lines.push(...renderVerboseLines({ vessel: entry.vessel, verbose }));
           continue;
         }
         if (entry.status === 'error') {
           lines.push(`${styles.bold(entry.vessel.name)}: ${styles.red(`failed to read status - ${entry.error}`)}`);
+          lines.push(...renderVerboseLines({ vessel: entry.vessel, verbose }));
           continue;
         }
 
@@ -665,6 +673,7 @@ export function formatFleetStatusLines({
         });
         const renderedLine = backlogOptions ? applyBacklogSuffix(baseLine, entry) : baseLine;
         lines.push(renderedLine);
+        lines.push(...renderVerboseLines({ vessel: entry.vessel, verbose }));
         lines.push(
           ...renderBacklogLines({
             entry,
@@ -845,6 +854,18 @@ function makeBacklogIndent(indent) {
   if (!indent) return '    ';
   const spacesOnly = indent.replace(/\S/g, ' ');
   return `${spacesOnly}    `;
+}
+
+function renderVerboseLines({ vessel, indent = '', verbose = false }) {
+  if (!verbose) {
+    return [];
+  }
+
+  const detailsIndent = makeBacklogIndent(indent);
+  return [
+    `${detailsIndent}target: ${vessel.target ?? '<unknown>'}`,
+    `${detailsIndent}remote: ${vessel.remote ?? '<unknown>'}`,
+  ];
 }
 
 async function defaultBacklogFetcher(vessel) {

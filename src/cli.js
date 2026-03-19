@@ -142,7 +142,7 @@ function printUsage(topic) {
     return;
   }
 
-  console.log(`Fleet CLI\n\nUsage:\n  fleet <command> [options]\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  acquire         Acquire a vessel or include a sub-fleet (.fleet.yml)\n  abandon         Remove a vessel (adrift or scuttle)\n  checkout        Clone all missing vessels to their target paths\n  crew            Manage coding assistant crew (init, muster)\n  muster          Alias for \"crew muster\"\n  logbooks        List logbook berths or search across them\n  status          Show branch and git status per vessel (flags: -a|--all, --show-rebase, --backlog, --crew)\n  update          Rebase clean vessels onto their origin branch\n  push            Push clean branches that are ahead of origin\n  vessel          Vessel operations (flag, backlog, reanchor, transfer)\n  version         Print the installed Fleet version\n\nUse \"fleet help <command>\" for detailed examples and flags.`);
+  console.log(`Fleet CLI\n\nUsage:\n  fleet <command> [options]\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  acquire         Acquire a vessel or include a sub-fleet (.fleet.yml)\n  abandon         Remove a vessel (adrift or scuttle)\n  checkout        Clone all missing vessels to their target paths\n  crew            Manage coding assistant crew (init, muster)\n  muster          Alias for \"crew muster\"\n  logbooks        List logbook berths or search across them\n  status          Show branch and git status per vessel (flags: -a|--all, -v|--verbose, --show-rebase, --backlog, --crew)\n  update          Rebase clean vessels onto their origin branch\n  push            Push clean branches that are ahead of origin\n  vessel          Vessel operations (flag, backlog, reanchor, transfer)\n  version         Print the installed Fleet version\n\nUse \"fleet help <command>\" for detailed examples and flags.`);
 }
 
 function printCommandUsage(command) {
@@ -344,6 +344,7 @@ Description:
 
 Options:
   -a, --all        Show every vessel/fleet, even if clean and in sync.
+  -v, --verbose    Add target and remote lines for each vessel.
   --crew           Append crew muster state and logbook counts.
   --show-rebase    Include rebase guidance vs origin/main.
   --deep           Expand fleets into grouped vessel listings.
@@ -932,6 +933,7 @@ async function main() {
       const statusArgs = commandArgs;
       let showAll = false;
       let showRebase = false;
+      let verbose = false;
       let deep = false;
       let forceColors = false;
       let showCrew = false;
@@ -941,6 +943,8 @@ async function main() {
       for (const arg of statusArgs) {
         if (arg === '-a' || arg === '--all') {
           showAll = true;
+        } else if (arg === '-v' || arg === '--verbose') {
+          verbose = true;
         } else if (arg === '-c' || arg === '--colors') {
           forceColors = true;
         } else if (arg === '--show-rebase') {
@@ -997,6 +1001,7 @@ async function main() {
       await reportStatus(statusFleet.vessels, {
         showAll,
         showRebase,
+        verbose,
         deep,
         forceColors,
         showCrew,

@@ -69,6 +69,7 @@ fleet version
    fleet version       # Print the CLI version and exit
    fleet checkout      # Clone missing vessels into their configured targets
    fleet status        # Actionable status summary per vessel (-a for all vessels)
+   fleet status -v     # Add vessel berth path and remote URL lines
    fleet status lib    # Limit status to a vessel/sub-fleet/manifest path
    fleet status --deep # Group by sub-fleet and expand tree (use -a to show clean fleets)
    fleet status --backlog      # Show backlog tasks under each vessel (or set FLEET_STATUS_BACKLOG=true)
@@ -94,6 +95,7 @@ By default Fleet looks for `.fleet.yml` in the current directory. If not found, 
 - `fleet checkout` — clones all vessels that are not yet present at their configured targets.
 - `fleet status [vessel|sub-fleet|path]` — prints bold, color-coded lines for each vessel that needs attention (missing, dirty, out-of-sync). Optionally supply a vessel name, include name, or manifest path (directory or `.fleet.yml`) to scope the report to that fleet (descendants included).
   - `-a, --all` — show every vessel, even if clean and in sync.
+  - `-v, --verbose` — print each vessel's target directory and remote URL on separate lines.
   - `-c, --colors` — force color output (default: auto).
   - `--deep` — expand sub-fleets into grouped vessel listings.
   - `--show-rebase` — include rebase guidance vs origin/main.

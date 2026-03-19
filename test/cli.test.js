@@ -96,6 +96,11 @@ test('fleet crew init --help shows crew-init usage', { concurrency: false }, asy
   assert.match(output, /default: agents/);
 });
 
+test('fleet status help includes verbose flag', { concurrency: false }, async () => {
+  const output = await runCliWithArgs(['status', '--help']);
+  assert.match(output, /-v, --verbose\s+Add target and remote lines for each vessel\./);
+});
+
 test('fleet acquire --fleet accepts positional directory path', { concurrency: false }, async () => {
   const tempDir = await mkdtemp(path.join(os.tmpdir(), 'fleet-cli-'));
   const baseDir = path.join(tempDir, 'base');
