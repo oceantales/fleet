@@ -84,6 +84,11 @@ export function deepMergePermissions(existing = {}, computed = {}) {
  * @param {Array<{name: string, target: string}>} vessels - In-tree vessel list.
  * @param {Array<[string, string]>} [coupled=[]] - Pairs of vessel names that
  *   may write to each other. All other vessels are generated as read-only.
+ *
+ * OpenCode topology entries are emitted as both source-relative and absolute
+ * globs so permissions still match when tool calls set `workdir` to either
+ * form.
+ *
  * @returns {{ opencode: { external_directory: object, edit: object }, claude: { allow: string[], deny: string[] } }}
  */
 export function computeVesselPermissions(vessels, coupled = []) {
@@ -181,28 +186,42 @@ export function computeVesselPermissionsForVessel(
     }
 
     const relative = normalizeGlob(path.relative(sourceVessel.target, target.target));
-    if (!relative) {
+    const absolute = normalizeGlob(path.resolve(target.target));
+    if (!relative && !absolute) {
       continue;
     }
 
-    opencodeExternal.add(relative);
-    claudeAllow.add(`Read(${relative})`);
+    if (relative) {
+      opencodeExternal.add(relative);
+    }
+    if (absolute) {
+      opencodeExternal.add(absolute);
+    }
 
-    const writeCapabilities = [
-      `Edit(${relative})`,
-      `Write(${relative})`,
-      `MultiEdit(${relative})`,
-    ];
+    const isCoupled = coupledNames.has(target.name);
+    if (relative) {
+      claudeAllow.add(`Read(${relative})`);
 
-    if (coupledNames.has(target.name)) {
-      for (const capability of writeCapabilities) {
-        claudeAllow.add(capability);
+      const writeCapabilities = [
+        `Edit(${relative})`,
+        `Write(${relative})`,
+        `MultiEdit(${relative})`,
+      ];
+
+      if (isCoupled) {
+        for (const capability of writeCapabilities) {
+          claudeAllow.add(capability);
+        }
+      } else {
+        opencodeEditDeny.add(relative);
+        for (const capability of writeCapabilities) {
+          claudeDeny.add(capability);
+        }
       }
-    } else {
-      opencodeEditDeny.add(relative);
-      for (const capability of writeCapabilities) {
-        claudeDeny.add(capability);
-      }
+    }
+
+    if (!isCoupled && absolute) {
+      opencodeEditDeny.add(absolute);
     }
   }
 

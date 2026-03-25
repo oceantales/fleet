@@ -16,11 +16,15 @@ test('computeVesselPermissions grants sibling read access and denies non-coupled
   const permissions = computeVesselPermissions(vessels, [['core', 'dogwatch']]);
 
   assert.deepEqual(permissions.opencode.external_directory, {
+    '/fleet/apps/ci/**': 'allow',
+    '/fleet/apps/core/**': 'allow',
+    '/fleet/apps/dogwatch/**': 'allow',
     '../ci/**': 'allow',
     '../core/**': 'allow',
     '../dogwatch/**': 'allow',
   });
   assert.deepEqual(permissions.opencode.edit, {
+    '/fleet/apps/ci/**': 'deny',
     '../ci/**': 'deny',
   });
 });
@@ -33,6 +37,8 @@ test('computeVesselPermissions denies edit for all vessels when coupled is absen
 
   const permissions = computeVesselPermissions(vessels, []);
   assert.deepEqual(permissions.opencode.edit, {
+    '/fleet/apps/core/**': 'deny',
+    '/fleet/apps/dogwatch/**': 'deny',
     '../core/**': 'deny',
     '../dogwatch/**': 'deny',
   });
@@ -53,10 +59,14 @@ test('caller pre-filters outlier vessels before passing to computeVesselPermissi
 
   const permissions = computeVesselPermissions(inTreeVessels, []);
   assert.deepEqual(permissions.opencode.external_directory, {
+    '/fleet/apps/core/**': 'allow',
+    '/fleet/apps/dogwatch/**': 'allow',
     '../core/**': 'allow',
     '../dogwatch/**': 'allow',
   });
   assert.deepEqual(permissions.opencode.edit, {
+    '/fleet/apps/core/**': 'deny',
+    '/fleet/apps/dogwatch/**': 'deny',
     '../core/**': 'deny',
     '../dogwatch/**': 'deny',
   });
@@ -70,7 +80,9 @@ test('computeVesselPermissions computes relative paths for non-standard layouts'
 
   const permissions = computeVesselPermissions(vessels, []);
   assert.equal(permissions.opencode.external_directory['../../**'], 'allow');
+  assert.equal(permissions.opencode.external_directory['/fleet/**'], 'allow');
   assert.equal(permissions.opencode.external_directory['apps/core/**'], 'allow');
+  assert.equal(permissions.opencode.external_directory['/fleet/apps/core/**'], 'allow');
 });
 
 test('computeVesselPermissions outputs Claude allow/deny entries', () => {
@@ -88,7 +100,7 @@ test('computeVesselPermissions outputs Claude allow/deny entries', () => {
   assert.ok(permissions.claude.deny.includes('MultiEdit(../ci/**)'));
 });
 
-test('computeVesselPermissionsForVessel emits only source-relative topology', () => {
+test('computeVesselPermissionsForVessel emits relative and absolute OpenCode topology', () => {
   const vessels = [
     { name: 'core', target: '/fleet/apps/core' },
     { name: 'dogwatch', target: '/fleet/apps/dogwatch' },
@@ -96,9 +108,11 @@ test('computeVesselPermissionsForVessel emits only source-relative topology', ()
 
   const permissions = computeVesselPermissionsForVessel(vessels[0], vessels, []);
   assert.deepEqual(permissions.opencode.external_directory, {
+    '/fleet/apps/dogwatch/**': 'allow',
     '../dogwatch/**': 'allow',
   });
   assert.deepEqual(permissions.opencode.edit, {
+    '/fleet/apps/dogwatch/**': 'deny',
     '../dogwatch/**': 'deny',
   });
 });

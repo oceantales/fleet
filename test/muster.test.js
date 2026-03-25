@@ -575,9 +575,14 @@ test('muster injects vessel permissions into opencode and claude cargo configs',
   assert.equal(opencode.permission.external_directory['../core/**'], 'allow');
   assert.equal(opencode.permission.external_directory['../dogwatch/**'], 'allow');
   assert.equal(opencode.permission.external_directory['../ci/**'], 'allow');
+  assert.equal(opencode.permission.external_directory[`${coreRoot}/**`], 'allow');
+  assert.equal(opencode.permission.external_directory[`${dogwatchRoot}/**`], 'allow');
+  assert.equal(opencode.permission.external_directory[`${ciRoot}/**`], 'allow');
   assert.equal(opencode.permission.edit['*'], 'allow');
   assert.equal(opencode.permission.edit['../ci/**'], 'deny');
+  assert.equal(opencode.permission.edit[`${ciRoot}/**`], 'deny');
   assert.equal(opencode.permission.edit['../core/**'], undefined);
+  assert.equal(opencode.permission.edit[`${coreRoot}/**`], undefined);
 
   assert.ok(claude.permissions.allow.includes('Read(../core/**)'));
   assert.ok(claude.permissions.allow.includes('Edit(../dogwatch/**)'));
@@ -727,6 +732,7 @@ test('muster warns and excludes outlier vessels from permission injection', asyn
   assert.ok(warns.some((line) => line.includes('outside fleet root')));
   // In-tree vessels appear in the permission map
   assert.equal(opencode.permission.external_directory['../dogwatch/**'], 'allow');
+  assert.equal(opencode.permission.external_directory[`${dogwatchRoot}/**`], 'allow');
   // Outlier vessel path does not appear in external_directory
   assert.ok(!('../../outside-fleet-vessel/**' in opencode.permission.external_directory));
   assert.equal(await pathExists(path.join(outlierTarget, '.claude', 'agents', 'coder.md')), true);
@@ -806,6 +812,8 @@ test('muster respects vessel-level coupled pairs for permission injection', asyn
   // Both vessels are in-tree and coupled: neither should have an edit deny entry
   assert.equal(opencode.permission.edit['../core/**'], undefined);
   assert.equal(opencode.permission.edit['../dogwatch/**'], undefined);
+  assert.equal(opencode.permission.edit[`${coreRoot}/**`], undefined);
+  assert.equal(opencode.permission.edit[`${dogwatchRoot}/**`], undefined);
   // Write capabilities should be allowed for both in Claude config
   assert.ok(claude.permissions.allow.includes('Edit(../core/**)'));
   assert.ok(claude.permissions.allow.includes('Edit(../dogwatch/**)'));
@@ -875,6 +883,7 @@ test('muster composes per-vessel assistant configs from config/agents.json', asy
   assert.equal(coreOpenCode.permission.bash['curl*'], 'allow');
   assert.equal(dogwatchOpenCode.permission.bash['curl*'], 'ask');
   assert.equal(coreOpenCode.permission.external_directory['../dogwatch/**'], 'allow');
+  assert.equal(coreOpenCode.permission.external_directory[`${dogwatchRoot}/**`], 'allow');
   assert.equal(coreOpenCode.permission.external_directory['../core/**'], undefined);
   assert.ok(coreClaude.permissions.allow.includes('Bash(curl:*)'));
 
