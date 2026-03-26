@@ -15,7 +15,7 @@ import { injectBlock, buildStub } from '../lib/blocks.js';
 import { isInsideFleetRoot, pathExists } from '../lib/manifest.js';
 import { compileToClaude, compileToOpencode, mergeAgentsJson } from '../lib/config-compiler.js';
 import {
-  buildCoupledNames,
+  buildCoupledMap,
   computeVesselPermissions,
   computeVesselPermissionsForVessel,
   deepMergePermissions,
@@ -487,8 +487,8 @@ async function composeVesselConfigs(vessels, fleetCrew, options, summary) {
   // them, so they get a compiled baseline without cross-vessel permissions.
   // This matches the current design: out-of-tree vessels still need consistent
   // baseline config files; only topology (which requires relative paths) is skipped.
-  // Pre-compute coupled names once for all vessels (avoids O(N²) rebuild per vessel).
-  const precomputedCoupledNames = buildCoupledNames(inTreeVessels, coupled);
+  // Pre-compute coupled map once for all vessels (avoids O(N²) rebuild per vessel).
+  const precomputedCoupledMap = buildCoupledMap(inTreeVessels, coupled);
 
   for (const vessel of vessels) {
     // Path-traversal guard: vessel.name must not escape the apps/ directory.
@@ -526,7 +526,7 @@ async function composeVesselConfigs(vessels, fleetCrew, options, summary) {
         vessel,
         inTreeVessels,
         coupled,
-        precomputedCoupledNames,
+        precomputedCoupledMap,
       );
       summary.topology_permissions_injected +=
         countObjectEntries(topology.opencode.external_directory) + countObjectEntries(topology.opencode.edit);

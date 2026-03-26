@@ -93,7 +93,7 @@ export function deepMergePermissions(existing = {}, computed = {}) {
  */
 export function computeVesselPermissions(vessels, coupled = []) {
   const inTreeVessels = [...vessels];
-  const coupledNames = buildCoupledNames(inTreeVessels, coupled);
+  const coupledMap = buildCoupledMap(inTreeVessels, coupled);
 
   const opencodeExternal = new Set();
   const opencodeEditDeny = new Set();
@@ -101,7 +101,7 @@ export function computeVesselPermissions(vessels, coupled = []) {
   const claudeDeny = new Set();
 
   for (const source of inTreeVessels) {
-    const permissions = computeVesselPermissionsForVessel(source, inTreeVessels, coupled, coupledNames);
+    const permissions = computeVesselPermissionsForVessel(source, inTreeVessels, coupled, coupledMap);
     for (const entry of Object.keys(permissions.opencode.external_directory || {})) {
       opencodeExternal.add(entry);
     }
@@ -138,10 +138,21 @@ export function computeVesselPermissions(vessels, coupled = []) {
   };
 }
 
-export function buildCoupledNames(vessels, coupled = []) {
+/**
+ * Build a per-vessel adjacency map from the coupled pairs.
+ *
+ * Returns a Map where each key is a vessel name and its value is a Set of
+ * vessel names it is coupled with. Only pairs where both members are in the
+ * provided vessel list are included.
+ *
+ * @param {Array<{name: string}>} vessels - In-tree vessel list.
+ * @param {Array<[string, string]>} [coupled=[]] - Expanded coupled pairs.
+ * @returns {Map<string, Set<string>>}
+ */
+export function buildCoupledMap(vessels, coupled = []) {
   const inTreeNames = new Set(vessels.map((vessel) => vessel.name));
 
-  const coupledNames = new Set();
+  const coupledMap = new Map();
   for (const pair of coupled) {
     if (!Array.isArray(pair) || pair.length !== 2) {
       continue;
@@ -150,11 +161,17 @@ export function buildCoupledNames(vessels, coupled = []) {
     if (!inTreeNames.has(left) || !inTreeNames.has(right)) {
       continue;
     }
-    coupledNames.add(left);
-    coupledNames.add(right);
+    if (!coupledMap.has(left)) {
+      coupledMap.set(left, new Set());
+    }
+    if (!coupledMap.has(right)) {
+      coupledMap.set(right, new Set());
+    }
+    coupledMap.get(left).add(right);
+    coupledMap.get(right).add(left);
   }
 
-  return coupledNames;
+  return coupledMap;
 }
 
 /**
@@ -163,17 +180,17 @@ export function buildCoupledNames(vessels, coupled = []) {
  * @param {{name: string, target: string}} sourceVessel
  * @param {Array<{name: string, target: string}>} vessels
  * @param {Array<[string, string]>} [coupled=[]]
- * @param {Set<string>|null} [precomputedCoupledNames=null]
+ * @param {Map<string, Set<string>>|null} [precomputedCoupledMap=null]
  * @returns {{ opencode: { external_directory: object, edit: object }, claude: { allow: string[], deny: string[] } }}
  */
 export function computeVesselPermissionsForVessel(
   sourceVessel,
   vessels,
   coupled = [],
-  precomputedCoupledNames = null,
+  precomputedCoupledMap = null,
 ) {
   const inTreeVessels = [...vessels];
-  const coupledNames = precomputedCoupledNames ?? buildCoupledNames(inTreeVessels, coupled);
+  const coupledMap = precomputedCoupledMap ?? buildCoupledMap(inTreeVessels, coupled);
 
   const opencodeExternal = new Set();
   const opencodeEditDeny = new Set();
@@ -198,7 +215,7 @@ export function computeVesselPermissionsForVessel(
       opencodeExternal.add(absolute);
     }
 
-    const isCoupled = coupledNames.has(target.name);
+    const isCoupled = coupledMap.get(sourceVessel.name)?.has(target.name) ?? false;
     if (relative) {
       claudeAllow.add(`Read(${relative})`);
 

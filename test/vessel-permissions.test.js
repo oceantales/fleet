@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   computeVesselPermissions,
   computeVesselPermissionsForVessel,
+  buildCoupledMap,
   deepMergePermissions,
 } from '../src/lib/vessel-permissions.js';
 
@@ -23,9 +24,18 @@ test('computeVesselPermissions grants sibling read access and denies non-coupled
     '../core/**': 'allow',
     '../dogwatch/**': 'allow',
   });
+  // Aggregated view: ci is denied from core+dogwatch, core+dogwatch are denied
+  // from ci (which is not coupled with them). The aggregated union is lossy —
+  // a vessel can appear in both allow and deny when different source vessels
+  // disagree. Per-vessel configs (computeVesselPermissionsForVessel) are
+  // authoritative; this aggregated function is used for the shared cargo file.
   assert.deepEqual(permissions.opencode.edit, {
     '/fleet/apps/ci/**': 'deny',
+    '/fleet/apps/core/**': 'deny',
+    '/fleet/apps/dogwatch/**': 'deny',
     '../ci/**': 'deny',
+    '../core/**': 'deny',
+    '../dogwatch/**': 'deny',
   });
 });
 
@@ -133,6 +143,97 @@ test('deepMergePermissions overwrites scalar with object when types differ', () 
   const computed = { foo: { nested: true } };
   const merged = deepMergePermissions(existing, computed);
   assert.deepEqual(merged.foo, { nested: true });
+});
+
+test('buildCoupledMap returns per-vessel adjacency sets', () => {
+  const vessels = [
+    { name: 'core', target: '/fleet/apps/core' },
+    { name: 'agents', target: '/fleet/apps/agents' },
+    { name: 'lanyard', target: '/fleet/apps/lanyard' },
+    { name: 'dogwatch', target: '/fleet/apps/dogwatch' },
+  ];
+
+  const coupled = [
+    ['core', 'agents'],
+    ['core', 'lanyard'],
+    ['core', 'dogwatch'],
+  ];
+
+  const map = buildCoupledMap(vessels, coupled);
+  assert.ok(map.get('core').has('agents'));
+  assert.ok(map.get('core').has('lanyard'));
+  assert.ok(map.get('core').has('dogwatch'));
+  assert.ok(map.get('agents').has('core'));
+  // agents should NOT be coupled with lanyard or dogwatch
+  assert.ok(!map.get('agents').has('lanyard'));
+  assert.ok(!map.get('agents').has('dogwatch'));
+  assert.ok(!map.get('lanyard').has('agents'));
+  assert.ok(!map.get('dogwatch').has('agents'));
+});
+
+test('coupled groups do not leak access across groups', () => {
+  // Regression test: previously all coupled names were flattened into a single
+  // Set, so membership in ANY group granted write access from ALL vessels.
+  const vessels = [
+    { name: 'hawser-server', target: '/fleet/apps/hawser-server' },
+    { name: 'agents', target: '/fleet/apps/agents' },
+    { name: 'core', target: '/fleet/apps/core' },
+    { name: 'lanyard', target: '/fleet/apps/lanyard' },
+    { name: 'dogwatch', target: '/fleet/apps/dogwatch' },
+  ];
+
+  // Group 1: hawser-server + agents + core  (produces pairs: hawser-server/agents, hawser-server/core, agents/core)
+  // Group 2: core + lanyard               (produces pairs: core/lanyard)
+  // Group 3: core + dogwatch             (produces pairs: core/dogwatch)
+  const coupled = [
+    ['hawser-server', 'agents'],
+    ['hawser-server', 'core'],
+    ['agents', 'core'],
+    ['core', 'lanyard'],
+    ['core', 'dogwatch'],
+  ];
+
+  // lanyard's perspective: should have write to core only, NOT to agents
+  const lanyardPerms = computeVesselPermissionsForVessel(
+    vessels[3], // lanyard
+    vessels,
+    coupled,
+  );
+  assert.ok(
+    lanyardPerms.claude.allow.includes('Edit(../core/**)'),
+    'lanyard should have write access to core (same group)',
+  );
+  assert.ok(
+    lanyardPerms.claude.deny.includes('Edit(../agents/**)'),
+    'lanyard must NOT have write access to agents (different group)',
+  );
+  assert.ok(
+    lanyardPerms.claude.deny.includes('Edit(../hawser-server/**)'),
+    'lanyard must NOT have write access to hawser-server (different group)',
+  );
+
+  // agents' perspective: should have write to hawser-server and core, NOT to lanyard/dogwatch
+  const agentsPerms = computeVesselPermissionsForVessel(
+    vessels[1], // agents
+    vessels,
+    coupled,
+  );
+  assert.ok(
+    agentsPerms.claude.allow.includes('Edit(../hawser-server/**)'),
+    'agents should have write access to hawser-server (same group)',
+  );
+  assert.ok(
+    agentsPerms.claude.allow.includes('Edit(../core/**)'),
+    'agents should have write access to core (same group)',
+  );
+  assert.ok(
+    agentsPerms.claude.deny.includes('Edit(../lanyard/**)'),
+    'agents must NOT have write access to lanyard (different group)',
+  );
+  assert.ok(
+    agentsPerms.claude.deny.includes('Edit(../dogwatch/**)'),
+    'agents must NOT have write access to dogwatch (different group)',
+  );
 });
 
 test('deepMergePermissions merges objects and union-deduplicates arrays', () => {
