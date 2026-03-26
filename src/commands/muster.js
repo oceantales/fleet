@@ -19,6 +19,7 @@ import {
   computeVesselPermissions,
   computeVesselPermissionsForVessel,
   deepMergePermissions,
+  filterTopologyWithExplicitAllows,
 } from '../lib/vessel-permissions.js';
 import { scopeVessels } from './status.js';
 
@@ -522,12 +523,16 @@ async function composeVesselConfigs(vessels, fleetCrew, options, summary) {
     let claudeConfig = compileToClaude(mergedAgents);
 
     if (inTreeNames.has(vessel.name)) {
-      const topology = computeVesselPermissionsForVessel(
+      const rawTopology = computeVesselPermissionsForVessel(
         vessel,
         inTreeVessels,
         coupled,
         precomputedCoupledMap,
       );
+      // Per-app explicit allows suppress topology denies for the same pattern,
+      // so vessels can opt into write access to specific siblings without
+      // requiring a coupled declaration.
+      const topology = filterTopologyWithExplicitAllows(rawTopology, mergedAgents, vessel.target);
       summary.topology_permissions_injected +=
         countObjectEntries(topology.opencode.external_directory) + countObjectEntries(topology.opencode.edit);
       opencodeConfig = deepMergePermissions(opencodeConfig, { permission: topology.opencode });

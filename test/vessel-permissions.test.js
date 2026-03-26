@@ -5,6 +5,7 @@ import {
   computeVesselPermissionsForVessel,
   buildCoupledMap,
   deepMergePermissions,
+  filterTopologyWithExplicitAllows,
 } from '../src/lib/vessel-permissions.js';
 
 test('computeVesselPermissions grants sibling read access and denies non-coupled edits', () => {
@@ -265,4 +266,88 @@ test('deepMergePermissions merges objects and union-deduplicates arrays', () => 
     '~/.config/opencode/skills/**': 'allow',
     '../core/**': 'allow',
   });
+});
+
+// filterTopologyWithExplicitAllows tests
+
+test('filterTopologyWithExplicitAllows suppresses topology edit deny when per-app allows same pattern', () => {
+  const topology = {
+    opencode: {
+      external_directory: { '../agents/**': 'allow', '/fleet/apps/agents/**': 'allow' },
+      edit: { '../agents/**': 'deny', '/fleet/apps/agents/**': 'deny', '../ci/**': 'deny', '/fleet/apps/ci/**': 'deny' },
+    },
+    claude: {
+      allow: ['Read(../agents/**)', 'Read(../ci/**)'],
+      deny: ['Edit(../agents/**)', 'Write(../agents/**)', 'MultiEdit(../agents/**)', 'Edit(../ci/**)', 'Write(../ci/**)', 'MultiEdit(../ci/**)'],
+    },
+  };
+
+  const mergedAgents = {
+    edit: { '../agents/**': 'allow' },
+  };
+
+  const filtered = filterTopologyWithExplicitAllows(topology, mergedAgents, '/fleet/apps/lanyard');
+
+  // The ../agents/** deny should be removed (both relative and absolute)
+  assert.equal(filtered.opencode.edit['../agents/**'], undefined);
+  assert.equal(filtered.opencode.edit['/fleet/apps/agents/**'], undefined);
+
+  // The ../ci/** deny should remain (not overridden by per-app allow)
+  assert.equal(filtered.opencode.edit['../ci/**'], 'deny');
+  assert.equal(filtered.opencode.edit['/fleet/apps/ci/**'], 'deny');
+
+  // external_directory entries should be untouched
+  assert.equal(filtered.opencode.external_directory['../agents/**'], 'allow');
+  assert.equal(filtered.opencode.external_directory['/fleet/apps/agents/**'], 'allow');
+
+  // Claude deny entries for agents should be removed
+  assert.ok(!filtered.claude.deny.includes('Edit(../agents/**)'));
+  assert.ok(!filtered.claude.deny.includes('Write(../agents/**)'));
+  assert.ok(!filtered.claude.deny.includes('MultiEdit(../agents/**)'));
+
+  // Claude deny entries for ci should remain
+  assert.ok(filtered.claude.deny.includes('Edit(../ci/**)'));
+  assert.ok(filtered.claude.deny.includes('Write(../ci/**)'));
+
+  // Claude allow entries should be untouched
+  assert.ok(filtered.claude.allow.includes('Read(../agents/**)'));
+});
+
+test('filterTopologyWithExplicitAllows returns topology unchanged when no explicit allows exist', () => {
+  const topology = {
+    opencode: {
+      external_directory: { '../agents/**': 'allow' },
+      edit: { '../agents/**': 'deny' },
+    },
+    claude: {
+      allow: ['Read(../agents/**)'],
+      deny: ['Edit(../agents/**)', 'Write(../agents/**)', 'MultiEdit(../agents/**)'],
+    },
+  };
+
+  // No edit allows — only denies
+  const mergedAgents = { edit: { '*.env': 'deny' } };
+  const filtered = filterTopologyWithExplicitAllows(topology, mergedAgents, '/fleet/apps/lanyard');
+  assert.equal(filtered, topology, 'should return the same object reference when nothing to filter');
+});
+
+test('filterTopologyWithExplicitAllows does not mutate the original topology', () => {
+  const topology = {
+    opencode: {
+      external_directory: { '../agents/**': 'allow' },
+      edit: { '../agents/**': 'deny', '/fleet/apps/agents/**': 'deny' },
+    },
+    claude: {
+      allow: ['Read(../agents/**)'],
+      deny: ['Edit(../agents/**)', 'Write(../agents/**)'],
+    },
+  };
+
+  const mergedAgents = { edit: { '../agents/**': 'allow' } };
+  filterTopologyWithExplicitAllows(topology, mergedAgents, '/fleet/apps/lanyard');
+
+  // Original topology must be untouched
+  assert.equal(topology.opencode.edit['../agents/**'], 'deny');
+  assert.equal(topology.opencode.edit['/fleet/apps/agents/**'], 'deny');
+  assert.ok(topology.claude.deny.includes('Edit(../agents/**)'));
 });

@@ -75,6 +75,87 @@ export function deepMergePermissions(existing = {}, computed = {}) {
 }
 
 /**
+ * Filter topology deny entries that conflict with explicit per-app allows.
+ *
+ * When a per-app agents.json (merged with the org baseline) explicitly sets a
+ * pattern to `"allow"` under `edit`, that intentional override should suppress
+ * the corresponding topology deny — giving vessels the ability to opt into
+ * write access to specific siblings without requiring a coupled declaration.
+ *
+ * For OpenCode, both relative (`../sibling/**`) and resolved absolute forms are
+ * removed from `topology.opencode.edit`.  For Claude, the matching
+ * `Edit(…)`, `Write(…)`, and `MultiEdit(…)` entries are removed from
+ * `topology.claude.deny`.
+ *
+ * @param {object} topology  - Output of `computeVesselPermissionsForVessel`.
+ * @param {object} mergedAgents - The merged agents.json (baseline + per-app addon).
+ * @param {string} [vesselTarget] - The source vessel's target directory (used to
+ *   resolve relative → absolute paths for OpenCode matching).
+ * @returns {object} A shallow-cloned topology with conflicting denies removed.
+ */
+export function filterTopologyWithExplicitAllows(topology, mergedAgents, vesselTarget) {
+  if (!isPlainObject(mergedAgents) || !isPlainObject(topology)) {
+    return topology;
+  }
+
+  // Collect explicitly allowed edit patterns from the merged agents config.
+  const allowedEditPatterns = new Set();
+  if (isPlainObject(mergedAgents.edit)) {
+    for (const [pattern, level] of Object.entries(mergedAgents.edit)) {
+      if (!isSafeKey(pattern) || level !== 'allow') {
+        continue;
+      }
+      allowedEditPatterns.add(pattern);
+
+      // If the pattern is a relative sibling glob (../path/**), also resolve
+      // the absolute form so the OpenCode absolute deny entry is suppressed too.
+      if (vesselTarget && pattern.startsWith('../') && pattern.endsWith('/**')) {
+        const basePath = pattern.slice(0, -3); // strip /**
+        const absolute = path.resolve(vesselTarget, basePath);
+        allowedEditPatterns.add(`${absolute}/**`);
+      }
+    }
+  }
+
+  if (allowedEditPatterns.size === 0) {
+    return topology;
+  }
+
+  // Clone topology to avoid mutation of the original.
+  const filtered = {
+    opencode: {
+      external_directory: { ...topology.opencode.external_directory },
+      edit: { ...topology.opencode.edit },
+    },
+    claude: {
+      allow: [...topology.claude.allow],
+      deny: [...topology.claude.deny],
+    },
+  };
+
+  // Remove OpenCode edit deny entries for explicitly allowed patterns.
+  for (const pattern of allowedEditPatterns) {
+    delete filtered.opencode.edit[pattern];
+  }
+
+  // Remove Claude deny entries for explicitly allowed edit patterns.
+  // Topology Claude denies use the form: Edit(../path/**), Write(../path/**), MultiEdit(../path/**).
+  const claudeCapabilities = ['Edit', 'Write', 'MultiEdit'];
+  filtered.claude.deny = filtered.claude.deny.filter((entry) => {
+    for (const pattern of allowedEditPatterns) {
+      for (const cap of claudeCapabilities) {
+        if (entry === `${cap}(${pattern})`) {
+          return false;
+        }
+      }
+    }
+    return true;
+  });
+
+  return filtered;
+}
+
+/**
  * Compute cross-vessel read/write permission entries for a set of vessels.
  *
  * Callers are expected to pre-filter the vessel list to in-tree vessels only

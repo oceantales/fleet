@@ -910,6 +910,111 @@ test('muster composes per-vessel assistant configs from config/agents.json', asy
   );
 });
 
+test('muster per-app explicit edit allow suppresses topology deny for that sibling', async () => {
+  // When a per-app agents.json (addon) explicitly allows edit for a sibling
+  // path, the topology deny for that same path should be suppressed — letting
+  // vessels opt into write access without a coupled declaration.
+  const tempDir = await createTempDir('fleet-muster-override-');
+  const source = await setupCrewSources(tempDir);
+  const coreRoot = await setupVesselRepo(tempDir, 'core');
+  const agentsRoot = await setupVesselRepo(tempDir, 'agents');
+  const lanyardRoot = await setupVesselRepo(tempDir, 'lanyard');
+  const configDir = path.join(tempDir, 'crew', 'config');
+
+  await mkdir(configDir, { recursive: true });
+  await writeFile(
+    path.join(configDir, 'agents.json'),
+    JSON.stringify(
+      {
+        read: { '*': 'allow' },
+        edit: { '*': 'allow' },
+        bash: { 'git status*': 'allow' },
+      },
+      null,
+      2,
+    ) + '\n',
+    'utf8',
+  );
+
+  // lanyard's per-app addon: explicitly allow editing ../agents/**
+  const lanyardAddonDir = path.join(tempDir, 'crew', 'apps', 'lanyard', 'config');
+  await mkdir(lanyardAddonDir, { recursive: true });
+  await writeFile(
+    path.join(lanyardAddonDir, 'agents.json'),
+    JSON.stringify({ edit: { '../agents/**': 'allow' } }, null, 2) + '\n',
+    'utf8',
+  );
+
+  const fleetCrew = {
+    ...makeFleetCrew(source),
+    cargo: {
+      opencode: { source: path.join(configDir, 'opencode.json'), target: 'opencode.json' },
+      claude_settings: { source: path.join(configDir, 'claude-settings.json'), target: '.claude/settings.local.json' },
+    },
+    // No coupled declaration — lanyard is NOT coupled with agents
+    coupled: [],
+  };
+
+  await musterVessels(
+    [
+      { name: 'core', target: coreRoot, source: path.join(tempDir, '.fleet.yml') },
+      { name: 'agents', target: agentsRoot, source: path.join(tempDir, '.fleet.yml') },
+      { name: 'lanyard', target: lanyardRoot, source: path.join(tempDir, '.fleet.yml') },
+    ],
+    { fleetCrew },
+  );
+
+  const lanyardOpenCode = JSON.parse(
+    await readFile(path.join(tempDir, 'crew', 'apps', 'lanyard', 'config', 'opencode.json'), 'utf8'),
+  );
+  const lanyardClaude = JSON.parse(
+    await readFile(path.join(tempDir, 'crew', 'apps', 'lanyard', 'config', 'claude-settings.json'), 'utf8'),
+  );
+
+  // lanyard should NOT have a deny for ../agents/** (per-app allow overrides topology)
+  assert.equal(
+    lanyardOpenCode.permission.edit['../agents/**'],
+    'allow',
+    'lanyard should have explicit allow for ../agents/** from per-app agents.json',
+  );
+  assert.equal(
+    lanyardOpenCode.permission.edit[`${agentsRoot}/**`],
+    undefined,
+    'absolute agents path should not be denied either',
+  );
+
+  // lanyard should still deny core (no per-app override for core)
+  assert.equal(lanyardOpenCode.permission.edit['../core/**'], 'deny');
+  assert.equal(lanyardOpenCode.permission.edit[`${coreRoot}/**`], 'deny');
+
+  // Claude: agents deny entries should be suppressed
+  assert.ok(
+    !lanyardClaude.permissions.deny.includes('Edit(../agents/**)'),
+    'lanyard Claude config should NOT deny Edit(../agents/**)',
+  );
+  assert.ok(
+    !lanyardClaude.permissions.deny.includes('Write(../agents/**)'),
+    'lanyard Claude config should NOT deny Write(../agents/**)',
+  );
+  assert.ok(
+    !lanyardClaude.permissions.deny.includes('MultiEdit(../agents/**)'),
+    'lanyard Claude config should NOT deny MultiEdit(../agents/**)',
+  );
+
+  // Claude: core deny entries should remain
+  assert.ok(
+    lanyardClaude.permissions.deny.includes('Edit(../core/**)'),
+    'lanyard Claude config should still deny Edit(../core/**)',
+  );
+
+  // core should still have topology denies for agents and lanyard (no per-app override)
+  const coreOpenCode = JSON.parse(
+    await readFile(path.join(tempDir, 'crew', 'apps', 'core', 'config', 'opencode.json'), 'utf8'),
+  );
+  assert.equal(coreOpenCode.permission.edit['../agents/**'], 'deny');
+  assert.equal(coreOpenCode.permission.edit['../lanyard/**'], 'deny');
+});
+
 test('muster composition writes baseline to root-level config/opencode.json and config/claude-settings.json', async () => {
   const tempDir = await createTempDir('fleet-muster-compose-');
   const source = await setupCrewSources(tempDir);
