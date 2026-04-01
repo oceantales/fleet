@@ -381,7 +381,7 @@ export async function reportStatus(
 
       entries.push({ vessel, summary, backlog: backlogDetails, crew: crewInfo });
     } catch (error) {
-      entries.push({ vessel, error: error.message });
+      entries.push({ vessel, status: 'error', error: error.message });
     }
   }
 
@@ -521,6 +521,12 @@ function isDescendantManifest(source, ancestorManifest) {
   return sourceDir === ancestorDir || sourceDir.startsWith(ancestorDir + path.sep);
 }
 
+function getEntryStatus(entry) {
+  if (entry.status) return entry.status;
+  if (entry.error || !entry.summary) return 'error';
+  return 'ok';
+}
+
 function makeFleetLabel(manifestPath, cwd, styles, fleetName) {
   if (fleetName) {
     return styles.bold(fleetName);
@@ -532,7 +538,9 @@ function makeFleetLabel(manifestPath, cwd, styles, fleetName) {
 
 export { resolveManifestPath };
 
-function vesselNeedsAttention({ status, summary }, { showRebase }) {
+function vesselNeedsAttention(entry, { showRebase }) {
+  const status = getEntryStatus(entry);
+  const summary = entry.summary;
   if (status === 'missing' || status === 'error') return true;
   if (!summary) return false;
   const syncState = summary.sync ?? { isInSync: true };
@@ -542,8 +550,9 @@ function vesselNeedsAttention({ status, summary }, { showRebase }) {
 }
 
 function describeAttention(entry, styles, { showRebase }) {
-  if (entry.status === 'missing') return styles.red('missing');
-  if (entry.status === 'error') return styles.red('error');
+  const status = getEntryStatus(entry);
+  if (status === 'missing') return styles.red('missing');
+  if (status === 'error') return styles.red('error');
   const summary = entry.summary;
   const syncState = summary.sync ?? { isInSync: true };
   if (!summary.isClean) return styles.yellow('dirty');
@@ -613,12 +622,14 @@ export function formatFleetStatusLines({
           const needs = vesselNeedsAttention(entry, { showRebase });
           if (!showAll && !needs) continue;
 
-          if (entry.status === 'missing') {
+          const status = getEntryStatus(entry);
+
+          if (status === 'missing') {
             lines.push(`  - ${formatMissingLine(entry.vessel, styles)}`);
             lines.push(...renderVerboseLines({ vessel: entry.vessel, indent: '  - ', verbose }));
             continue;
           }
-          if (entry.status === 'error') {
+          if (status === 'error') {
             lines.push(`  - ${styles.bold(entry.vessel.name)}: ${styles.red(`failed to read status - ${entry.error}`)}`);
             lines.push(...renderVerboseLines({ vessel: entry.vessel, indent: '  - ', verbose }));
             continue;
@@ -652,12 +663,14 @@ export function formatFleetStatusLines({
         const needs = vesselNeedsAttention(entry, { showRebase });
         if (!showAll && !needs) continue;
 
-        if (entry.status === 'missing') {
+        const status = getEntryStatus(entry);
+
+        if (status === 'missing') {
           lines.push(formatMissingLine(entry.vessel, styles));
           lines.push(...renderVerboseLines({ vessel: entry.vessel, verbose }));
           continue;
         }
-        if (entry.status === 'error') {
+        if (status === 'error') {
           lines.push(`${styles.bold(entry.vessel.name)}: ${styles.red(`failed to read status - ${entry.error}`)}`);
           lines.push(...renderVerboseLines({ vessel: entry.vessel, verbose }));
           continue;

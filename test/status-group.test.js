@@ -144,6 +144,24 @@ test('missing sub-fleet shows attention with counts', () => {
   assert(lines.some((l) => l.includes('missing')));
 });
 
+test('entries with error fallback to error status without crashing', () => {
+  const entries = [
+    mkEntry({ name: 'api', source: '/work/.fleet.yml', error: 'not a git repository' }),
+  ];
+
+  const lines = formatFleetStatusLines({
+    entries,
+    showAll: true,
+    showRebase: false,
+    deep: false,
+    styles,
+    cwd,
+    rootManifestPath: '/work/.fleet.yml',
+  });
+
+  assert.equal(lines[0], 'api: failed to read status - not a git repository');
+});
+
 test('root fleet stays detailed while subfolder fleets aggregate', () => {
   const entries = [
     mkEntry({ name: 'root-app', source: '/work/.fleet.yml', summary: { isClean: false, sync: { isInSync: true }, branch: 'main', unstaged: 1, staged: 0 } }),
