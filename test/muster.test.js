@@ -253,6 +253,42 @@ test('muster fills missing vessel crew keys with crew-init vessel conventions', 
   await assertSymlinkTarget(path.join(vesselRoot, 'AGENTS.md'), source.appAgentsMd);
 });
 
+test('muster distributes fleet-level-only skills even when vessel-level skills dir exists', async () => {
+  // Regression: mergeSkillsByDirectoryName used path.basename() as the dedup key, so
+  // apps/agents/skills/ and apps/agents/apps/api/skills/ both resolved to "skills" and
+  // the vessel entry silently dropped the entire fleet-level source directory.  Skills
+  // that only exist in the fleet-level dir (like a newly-added "clog" skill) were never
+  // symlinked.
+  const tempDir = await createTempDir('fleet-muster-fleet-only-skill-');
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+  const source = await setupCrewInitConventionalSources(tempDir, 'api');
+
+  // Add a fleet-level-only skill ("clog") that is NOT present in the vessel app skills dir.
+  await mkdir(path.join(source.sharedSkillsDir, 'clog'), { recursive: true });
+  await writeFile(path.join(source.sharedSkillsDir, 'clog', 'SKILL.md'), '# clog skill\n', 'utf8');
+
+  const fleetCrew = {
+    assistants: ['claude'],
+    agents: [source.sharedAgentsDir],
+    commands: [source.sharedCommandsDir],
+    skills: [source.sharedSkillsDir],
+    agents_md: source.fleetAgentsMd,
+    claude_md: source.fleetClaudeMd,
+    cargo: {},
+    logbooks: [],
+  };
+
+  await musterVessels(
+    [{ name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
+    { fleetCrew, rootManifestPath: path.join(tempDir, '.fleet.yml') },
+  );
+
+  // Vessel-level "review" skill still wins (vessel takes precedence over fleet).
+  await assertSymlinkTarget(path.join(vesselRoot, '.claude', 'skills', 'review'), path.join(source.appSkillsDir, 'review'));
+  // Fleet-level-only "clog" skill must also be distributed.
+  await assertSymlinkTarget(path.join(vesselRoot, '.claude', 'skills', 'clog'), path.join(source.sharedSkillsDir, 'clog'));
+});
+
 test('git exclude adds entries once without duplicates', async () => {
   const tempDir = await createTempDir('fleet-muster-test-');
   const source = await setupCrewSources(tempDir);

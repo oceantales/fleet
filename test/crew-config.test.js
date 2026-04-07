@@ -628,7 +628,7 @@ describe('crew resolution utilities', () => {
       '/fleet/agents/shared',
     ]);
     assert.deepEqual(merged.commands, ['/vessel/commands', '/fleet/commands']);
-    assert.deepEqual(merged.skills, ['/vessel/skills/review', '/fleet/skills/qa', '/vessel/skills/dev']);
+    assert.deepEqual(merged.skills, ['/vessel/skills/review', '/vessel/skills/dev', '/fleet/skills/review', '/fleet/skills/qa']);
     assert.deepEqual(merged.cargo, {
       openspec: { source: '/vessel/openspec', target: 'openspec' },
       backlog: { source: '/fleet/backlog', target: 'backlog' },

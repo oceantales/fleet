@@ -26,17 +26,10 @@ function mergePathListsWithPrecedence(fleetList, vesselList) {
 }
 
 function mergeSkillsByDirectoryName(fleetSkills, vesselSkills) {
-  const byDirectoryName = new Map();
-
-  for (const skillPath of fleetSkills) {
-    byDirectoryName.set(path.basename(skillPath), skillPath);
-  }
-
-  for (const skillPath of vesselSkills) {
-    byDirectoryName.set(path.basename(skillPath), skillPath);
-  }
-
-  return Array.from(byDirectoryName.values());
+  // Merge by exact path, preserving vessel-first order so that distributeSkills'
+  // claimedTargets set gives vessel-level skills precedence over fleet-level skills
+  // when both source directories contain a skill with the same name.
+  return mergePathListsWithPrecedence(fleetSkills, vesselSkills);
 }
 
 function mergeCargo(fleetCargo = {}, vesselCargo = {}) {
