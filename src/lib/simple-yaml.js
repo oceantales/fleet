@@ -137,15 +137,21 @@ export function parseSimpleYaml(content) {
     const parentEntry = stack[stack.length - 1];
     const parentValue = parentEntry.value;
 
-    if (content.startsWith('- ')) {
+    if (content.startsWith('- ') || content === '-') {
       if (!Array.isArray(parentValue)) {
         throw new SimpleYamlError('List item found but parent is not an array.');
       }
-      const rest = content.slice(2).trim();
+      const rest = content === '-' ? '' : content.slice(2).trim();
       if (rest === '') {
-        const newItem = {};
-        parentValue.push(newItem);
-        stack.push({ level, value: newItem, type: 'object' });
+        let container;
+        const nextToken = tokens[i + 1];
+        if (nextToken && nextToken.level > level && (nextToken.content.startsWith('- ') || nextToken.content === '-')) {
+          container = [];
+        } else {
+          container = {};
+        }
+        parentValue.push(container);
+        stack.push({ level, value: container, type: Array.isArray(container) ? 'array' : 'object' });
         continue;
       }
 
@@ -177,7 +183,7 @@ export function parseSimpleYaml(content) {
     if (isContainer) {
       let container;
       const nextToken = tokens[i + 1];
-      if (nextToken && nextToken.level > level && nextToken.content.startsWith('- ')) {
+      if (nextToken && nextToken.level > level && (nextToken.content.startsWith('- ') || nextToken.content === '-')) {
         container = [];
       } else {
         container = {};

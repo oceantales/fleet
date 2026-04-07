@@ -329,6 +329,7 @@ export async function reportStatus(
   {
     showAll = false,
     showRebase = false,
+    verbose = false,
     deep = false,
     forceColors = false,
     rootManifestPath,
@@ -380,7 +381,7 @@ export async function reportStatus(
 
       entries.push({ vessel, summary, backlog: backlogDetails, crew: crewInfo });
     } catch (error) {
-      entries.push({ vessel, error: error.message });
+      entries.push({ vessel, status: 'error', error: error.message });
     }
   }
 
@@ -391,6 +392,7 @@ export async function reportStatus(
     entries: scopedEntries,
     showAll,
     showRebase,
+    verbose,
     deep,
     styles,
     cwd,
@@ -519,6 +521,12 @@ function isDescendantManifest(source, ancestorManifest) {
   return sourceDir === ancestorDir || sourceDir.startsWith(ancestorDir + path.sep);
 }
 
+function getEntryStatus(entry) {
+  if (entry.status) return entry.status;
+  if (entry.error || !entry.summary) return 'error';
+  return 'ok';
+}
+
 function makeFleetLabel(manifestPath, cwd, styles, fleetName) {
   if (fleetName) {
     return styles.bold(fleetName);
@@ -530,7 +538,9 @@ function makeFleetLabel(manifestPath, cwd, styles, fleetName) {
 
 export { resolveManifestPath };
 
-function vesselNeedsAttention({ status, summary }, { showRebase }) {
+function vesselNeedsAttention(entry, { showRebase }) {
+  const status = getEntryStatus(entry);
+  const summary = entry.summary;
   if (status === 'missing' || status === 'error') return true;
   if (!summary) return false;
   const syncState = summary.sync ?? { isInSync: true };
@@ -540,8 +550,9 @@ function vesselNeedsAttention({ status, summary }, { showRebase }) {
 }
 
 function describeAttention(entry, styles, { showRebase }) {
-  if (entry.status === 'missing') return styles.red('missing');
-  if (entry.status === 'error') return styles.red('error');
+  const status = getEntryStatus(entry);
+  if (status === 'missing') return styles.red('missing');
+  if (status === 'error') return styles.red('error');
   const summary = entry.summary;
   const syncState = summary.sync ?? { isInSync: true };
   if (!summary.isClean) return styles.yellow('dirty');
@@ -555,6 +566,7 @@ export function formatFleetStatusLines({
   entries,
   showAll,
   showRebase,
+  verbose = false,
   showCrew = false,
   deep,
   styles = createStyles(),
@@ -610,12 +622,16 @@ export function formatFleetStatusLines({
           const needs = vesselNeedsAttention(entry, { showRebase });
           if (!showAll && !needs) continue;
 
-          if (entry.status === 'missing') {
+          const status = getEntryStatus(entry);
+
+          if (status === 'missing') {
             lines.push(`  - ${formatMissingLine(entry.vessel, styles)}`);
+            lines.push(...renderVerboseLines({ vessel: entry.vessel, indent: '  - ', verbose }));
             continue;
           }
-          if (entry.status === 'error') {
+          if (status === 'error') {
             lines.push(`  - ${styles.bold(entry.vessel.name)}: ${styles.red(`failed to read status - ${entry.error}`)}`);
+            lines.push(...renderVerboseLines({ vessel: entry.vessel, indent: '  - ', verbose }));
             continue;
           }
 
@@ -629,6 +645,7 @@ export function formatFleetStatusLines({
           });
           const renderedLine = backlogOptions ? applyBacklogSuffix(baseLine, entry) : baseLine;
           lines.push(`  - ${renderedLine}`);
+          lines.push(...renderVerboseLines({ vessel: entry.vessel, indent: '  - ', verbose }));
           lines.push(
             ...renderBacklogLines({
               entry,
@@ -646,12 +663,16 @@ export function formatFleetStatusLines({
         const needs = vesselNeedsAttention(entry, { showRebase });
         if (!showAll && !needs) continue;
 
-        if (entry.status === 'missing') {
+        const status = getEntryStatus(entry);
+
+        if (status === 'missing') {
           lines.push(formatMissingLine(entry.vessel, styles));
+          lines.push(...renderVerboseLines({ vessel: entry.vessel, verbose }));
           continue;
         }
-        if (entry.status === 'error') {
+        if (status === 'error') {
           lines.push(`${styles.bold(entry.vessel.name)}: ${styles.red(`failed to read status - ${entry.error}`)}`);
+          lines.push(...renderVerboseLines({ vessel: entry.vessel, verbose }));
           continue;
         }
 
@@ -665,6 +686,7 @@ export function formatFleetStatusLines({
         });
         const renderedLine = backlogOptions ? applyBacklogSuffix(baseLine, entry) : baseLine;
         lines.push(renderedLine);
+        lines.push(...renderVerboseLines({ vessel: entry.vessel, verbose }));
         lines.push(
           ...renderBacklogLines({
             entry,
@@ -845,6 +867,18 @@ function makeBacklogIndent(indent) {
   if (!indent) return '    ';
   const spacesOnly = indent.replace(/\S/g, ' ');
   return `${spacesOnly}    `;
+}
+
+function renderVerboseLines({ vessel, indent = '', verbose = false }) {
+  if (!verbose) {
+    return [];
+  }
+
+  const detailsIndent = makeBacklogIndent(indent);
+  return [
+    `${detailsIndent}target: ${vessel.target ?? '<unknown>'}`,
+    `${detailsIndent}remote: ${vessel.remote ?? '<unknown>'}`,
+  ];
 }
 
 async function defaultBacklogFetcher(vessel) {

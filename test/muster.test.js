@@ -48,6 +48,49 @@ async function setupVesselRepo(rootDir, vesselName) {
   return vesselRoot;
 }
 
+async function setupCrewInitConventionalSources(rootDir, vesselName) {
+  const crewRoot = path.join(rootDir, 'agents');
+  const sharedAgentsDir = path.join(crewRoot, 'agents');
+  const sharedCommandsDir = path.join(crewRoot, 'commands');
+  const sharedSkillsDir = path.join(crewRoot, 'skills');
+  const vesselAppRoot = path.join(crewRoot, 'apps', vesselName);
+  const appAgentsDir = path.join(vesselAppRoot, 'agents');
+  const appCommandsDir = path.join(vesselAppRoot, 'commands');
+  const appSkillsDir = path.join(vesselAppRoot, 'skills');
+
+  await mkdir(sharedAgentsDir, { recursive: true });
+  await mkdir(sharedCommandsDir, { recursive: true });
+  await mkdir(path.join(sharedSkillsDir, 'review'), { recursive: true });
+  await mkdir(path.join(appSkillsDir, 'review'), { recursive: true });
+  await mkdir(appAgentsDir, { recursive: true });
+  await mkdir(appCommandsDir, { recursive: true });
+
+  await writeFile(path.join(sharedAgentsDir, 'policy.md'), '# shared policy\n', 'utf8');
+  await writeFile(path.join(sharedCommandsDir, 'check.md'), '# shared check\n', 'utf8');
+  await writeFile(path.join(sharedSkillsDir, 'review', 'SKILL.md'), '# shared review\n', 'utf8');
+
+  await writeFile(path.join(appAgentsDir, 'policy.md'), '# app policy\n', 'utf8');
+  await writeFile(path.join(appCommandsDir, 'check.md'), '# app check\n', 'utf8');
+  await writeFile(path.join(appSkillsDir, 'review', 'SKILL.md'), '# app review\n', 'utf8');
+  await writeFile(path.join(vesselAppRoot, 'AGENTS.md'), '# app agents\n', 'utf8');
+
+  await writeFile(path.join(crewRoot, 'AGENTS.md'), '# fleet agents\n', 'utf8');
+  await writeFile(path.join(crewRoot, 'CLAUDE.md'), '# fleet claude\n', 'utf8');
+
+  return {
+    crewRoot,
+    sharedAgentsDir,
+    sharedCommandsDir,
+    sharedSkillsDir,
+    appAgentsDir,
+    appCommandsDir,
+    appSkillsDir,
+    appAgentsMd: path.join(vesselAppRoot, 'AGENTS.md'),
+    fleetAgentsMd: path.join(crewRoot, 'AGENTS.md'),
+    fleetClaudeMd: path.join(crewRoot, 'CLAUDE.md'),
+  };
+}
+
 /**
  * Set up a crew repo where agents_md lives at <crewRoot>/AGENTS.md so that
  * crewRepoRoot = dirname(agents_md) = crewRoot, and injection targets
@@ -58,18 +101,18 @@ async function setupCrewSourcesWithBlocks(rootDir) {
   const agentsDir = path.join(crewRoot, 'agents');
   const commandsDir = path.join(crewRoot, 'commands');
   const skillsDir = path.join(crewRoot, 'skills');
-  const securityDir = path.join(crewRoot, 'security');
+  const configDir = path.join(crewRoot, 'config');
 
   await mkdir(agentsDir, { recursive: true });
   await mkdir(commandsDir, { recursive: true });
   await mkdir(path.join(skillsDir, 'review'), { recursive: true });
-  await mkdir(securityDir, { recursive: true });
+  await mkdir(configDir, { recursive: true });
 
   await writeFile(path.join(agentsDir, 'coder.md'), '# coder\n', 'utf8');
   await writeFile(path.join(commandsDir, 'check.md'), '# check\n', 'utf8');
   await writeFile(path.join(skillsDir, 'review', 'SKILL.md'), '# review\n', 'utf8');
   await writeFile(path.join(crewRoot, 'AGENTS.md'), '# org agents\n', 'utf8');
-  await writeFile(path.join(securityDir, 'AGENTS.md'), 'Security rules here.\n', 'utf8');
+  await writeFile(path.join(configDir, 'security.md'), 'Security rules here.\n', 'utf8');
 
   return {
     agentsDir,
@@ -77,7 +120,7 @@ async function setupCrewSourcesWithBlocks(rootDir) {
     skillsDir,
     crewRoot,
     agentsMd: path.join(crewRoot, 'AGENTS.md'),
-    securityMd: path.join(securityDir, 'AGENTS.md'),
+    securityMd: path.join(configDir, 'security.md'),
   };
 }
 
@@ -143,6 +186,109 @@ test('muster creates symlinks for agents, commands, skills, root files, and carg
   await assertSymlinkTarget(path.join(vesselRoot, 'openspec'), source.cargoOpenSpec);
 });
 
+test('muster applies crew-init vessel conventions when vessel crew is missing', async () => {
+  const tempDir = await createTempDir('fleet-muster-convention-');
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+  const source = await setupCrewInitConventionalSources(tempDir, 'api');
+
+  const fleetCrew = {
+    assistants: ['claude'],
+    agents: [source.sharedAgentsDir],
+    commands: [source.sharedCommandsDir],
+    skills: [source.sharedSkillsDir],
+    agents_md: source.fleetAgentsMd,
+    claude_md: source.fleetClaudeMd,
+    cargo: {},
+    logbooks: [],
+  };
+
+  await musterVessels(
+    [{ name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
+    { fleetCrew, rootManifestPath: path.join(tempDir, '.fleet.yml') },
+  );
+
+  await assertSymlinkTarget(path.join(vesselRoot, '.claude', 'agents', 'policy.md'), path.join(source.appAgentsDir, 'policy.md'));
+  await assertSymlinkTarget(path.join(vesselRoot, '.claude', 'commands', 'check.md'), path.join(source.appCommandsDir, 'check.md'));
+  await assertSymlinkTarget(path.join(vesselRoot, '.claude', 'skills', 'review'), path.join(source.appSkillsDir, 'review'));
+  await assertSymlinkTarget(path.join(vesselRoot, 'AGENTS.md'), source.appAgentsMd);
+});
+
+test('muster fills missing vessel crew keys with crew-init vessel conventions', async () => {
+  const tempDir = await createTempDir('fleet-muster-convention-');
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+  const source = await setupCrewInitConventionalSources(tempDir, 'api');
+
+  const vesselSpecificAgentsDir = path.join(tempDir, 'custom-agent-overrides');
+  await mkdir(vesselSpecificAgentsDir, { recursive: true });
+  await writeFile(path.join(vesselSpecificAgentsDir, 'policy.md'), '# override policy\n', 'utf8');
+
+  const fleetCrew = {
+    assistants: ['claude'],
+    agents: [source.sharedAgentsDir],
+    commands: [source.sharedCommandsDir],
+    skills: [source.sharedSkillsDir],
+    agents_md: source.fleetAgentsMd,
+    claude_md: source.fleetClaudeMd,
+    cargo: {},
+    logbooks: [],
+  };
+
+  await musterVessels(
+    [
+      {
+        name: 'api',
+        target: vesselRoot,
+        source: path.join(tempDir, '.fleet.yml'),
+        crew: {
+          agents: [vesselSpecificAgentsDir],
+        },
+      },
+    ],
+    { fleetCrew, rootManifestPath: path.join(tempDir, '.fleet.yml') },
+  );
+
+  await assertSymlinkTarget(path.join(vesselRoot, '.claude', 'agents', 'policy.md'), path.join(vesselSpecificAgentsDir, 'policy.md'));
+  await assertSymlinkTarget(path.join(vesselRoot, '.claude', 'commands', 'check.md'), path.join(source.appCommandsDir, 'check.md'));
+  await assertSymlinkTarget(path.join(vesselRoot, '.claude', 'skills', 'review'), path.join(source.appSkillsDir, 'review'));
+  await assertSymlinkTarget(path.join(vesselRoot, 'AGENTS.md'), source.appAgentsMd);
+});
+
+test('muster distributes fleet-level-only skills even when vessel-level skills dir exists', async () => {
+  // Regression: mergeSkillsByDirectoryName used path.basename() as the dedup key, so
+  // apps/agents/skills/ and apps/agents/apps/api/skills/ both resolved to "skills" and
+  // the vessel entry silently dropped the entire fleet-level source directory.  Skills
+  // that only exist in the fleet-level dir (like a newly-added "clog" skill) were never
+  // symlinked.
+  const tempDir = await createTempDir('fleet-muster-fleet-only-skill-');
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+  const source = await setupCrewInitConventionalSources(tempDir, 'api');
+
+  // Add a fleet-level-only skill ("clog") that is NOT present in the vessel app skills dir.
+  await mkdir(path.join(source.sharedSkillsDir, 'clog'), { recursive: true });
+  await writeFile(path.join(source.sharedSkillsDir, 'clog', 'SKILL.md'), '# clog skill\n', 'utf8');
+
+  const fleetCrew = {
+    assistants: ['claude'],
+    agents: [source.sharedAgentsDir],
+    commands: [source.sharedCommandsDir],
+    skills: [source.sharedSkillsDir],
+    agents_md: source.fleetAgentsMd,
+    claude_md: source.fleetClaudeMd,
+    cargo: {},
+    logbooks: [],
+  };
+
+  await musterVessels(
+    [{ name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
+    { fleetCrew, rootManifestPath: path.join(tempDir, '.fleet.yml') },
+  );
+
+  // Vessel-level "review" skill still wins (vessel takes precedence over fleet).
+  await assertSymlinkTarget(path.join(vesselRoot, '.claude', 'skills', 'review'), path.join(source.appSkillsDir, 'review'));
+  // Fleet-level-only "clog" skill must also be distributed.
+  await assertSymlinkTarget(path.join(vesselRoot, '.claude', 'skills', 'clog'), path.join(source.sharedSkillsDir, 'clog'));
+});
+
 test('git exclude adds entries once without duplicates', async () => {
   const tempDir = await createTempDir('fleet-muster-test-');
   const source = await setupCrewSources(tempDir);
@@ -177,6 +323,56 @@ test('cleanBrokenSymlinks removes broken links', async () => {
   const removed = await cleanBrokenSymlinks(brokenDir);
   assert.deepEqual(removed, [brokenPath]);
   assert.equal(await pathExists(brokenPath), false);
+});
+
+test('muster cleans broken symlinks in removed-assistant directories', async () => {
+  const tempDir = await createTempDir('fleet-muster-test-');
+  const source = await setupCrewSources(tempDir);
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+
+  // Simulate a previously mustered assistant that is no longer configured.
+  // Create a broken symlink in .codex/agents/ (codex is NOT in the test assistants).
+  const codexAgentsDir = path.join(vesselRoot, '.codex', 'agents');
+  await mkdir(codexAgentsDir, { recursive: true });
+  const stalePath = path.join(codexAgentsDir, 'old-agent.md');
+  await symlink(path.join(tempDir, 'gone-source.md'), stalePath);
+
+  const fleetCrew = makeFleetCrew(source); // assistants: ['claude', 'opencode']
+  const summary = await musterVessels(
+    [{ name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
+    { fleetCrew },
+  );
+
+  assert.equal(await pathExists(stalePath), false, 'broken symlink in removed assistant dir should be cleaned');
+  assert.ok(summary.removed > 0, 'summary should count the removed broken symlink');
+});
+
+test('muster cleans broken symlinks in cargo target parent directories', async () => {
+  const tempDir = await createTempDir('fleet-muster-test-');
+  const source = await setupCrewSources(tempDir);
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+
+  // Create a broken symlink in a subdirectory that matches a cargo target path.
+  const subDir = path.join(vesselRoot, 'config');
+  await mkdir(subDir, { recursive: true });
+  const staleCargo = path.join(subDir, 'old-settings.json');
+  await symlink(path.join(tempDir, 'vanished.json'), staleCargo);
+
+  const fleetCrew = {
+    ...makeFleetCrew(source),
+    cargo: {
+      ...makeFleetCrew(source).cargo,
+      extra: { source: path.join(source.agentsDir, 'coder.md'), target: 'config/extra.json' },
+    },
+  };
+
+  const summary = await musterVessels(
+    [{ name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
+    { fleetCrew },
+  );
+
+  assert.equal(await pathExists(staleCargo), false, 'broken symlink in cargo target dir should be cleaned');
+  assert.ok(summary.removed > 0, 'summary should count the removed broken symlink');
 });
 
 test('muster preserves existing regular files at targets', async () => {
@@ -415,9 +611,18 @@ test('muster injects vessel permissions into opencode and claude cargo configs',
   assert.equal(opencode.permission.external_directory['../core/**'], 'allow');
   assert.equal(opencode.permission.external_directory['../dogwatch/**'], 'allow');
   assert.equal(opencode.permission.external_directory['../ci/**'], 'allow');
+  assert.equal(opencode.permission.external_directory[`${coreRoot}/**`], 'allow');
+  assert.equal(opencode.permission.external_directory[`${dogwatchRoot}/**`], 'allow');
+  assert.equal(opencode.permission.external_directory[`${ciRoot}/**`], 'allow');
   assert.equal(opencode.permission.edit['*'], 'allow');
   assert.equal(opencode.permission.edit['../ci/**'], 'deny');
-  assert.equal(opencode.permission.edit['../core/**'], undefined);
+  assert.equal(opencode.permission.edit[`${ciRoot}/**`], 'deny');
+  // In the aggregated view, core and dogwatch also appear as deny because ci
+  // (which is not coupled with them) contributes deny entries for them.
+  // The per-vessel configs (generated by computeVesselPermissionsForVessel)
+  // are the authoritative source — this shared cargo file is inherently lossy.
+  assert.equal(opencode.permission.edit['../core/**'], 'deny');
+  assert.equal(opencode.permission.edit[`${coreRoot}/**`], 'deny');
 
   assert.ok(claude.permissions.allow.includes('Read(../core/**)'));
   assert.ok(claude.permissions.allow.includes('Edit(../dogwatch/**)'));
@@ -567,6 +772,7 @@ test('muster warns and excludes outlier vessels from permission injection', asyn
   assert.ok(warns.some((line) => line.includes('outside fleet root')));
   // In-tree vessels appear in the permission map
   assert.equal(opencode.permission.external_directory['../dogwatch/**'], 'allow');
+  assert.equal(opencode.permission.external_directory[`${dogwatchRoot}/**`], 'allow');
   // Outlier vessel path does not appear in external_directory
   assert.ok(!('../../outside-fleet-vessel/**' in opencode.permission.external_directory));
   assert.equal(await pathExists(path.join(outlierTarget, '.claude', 'agents', 'coder.md')), true);
@@ -646,6 +852,8 @@ test('muster respects vessel-level coupled pairs for permission injection', asyn
   // Both vessels are in-tree and coupled: neither should have an edit deny entry
   assert.equal(opencode.permission.edit['../core/**'], undefined);
   assert.equal(opencode.permission.edit['../dogwatch/**'], undefined);
+  assert.equal(opencode.permission.edit[`${coreRoot}/**`], undefined);
+  assert.equal(opencode.permission.edit[`${dogwatchRoot}/**`], undefined);
   // Write capabilities should be allowed for both in Claude config
   assert.ok(claude.permissions.allow.includes('Edit(../core/**)'));
   assert.ok(claude.permissions.allow.includes('Edit(../dogwatch/**)'));
@@ -715,6 +923,7 @@ test('muster composes per-vessel assistant configs from config/agents.json', asy
   assert.equal(coreOpenCode.permission.bash['curl*'], 'allow');
   assert.equal(dogwatchOpenCode.permission.bash['curl*'], 'ask');
   assert.equal(coreOpenCode.permission.external_directory['../dogwatch/**'], 'allow');
+  assert.equal(coreOpenCode.permission.external_directory[`${dogwatchRoot}/**`], 'allow');
   assert.equal(coreOpenCode.permission.external_directory['../core/**'], undefined);
   assert.ok(coreClaude.permissions.allow.includes('Bash(curl:*)'));
 
@@ -735,6 +944,174 @@ test('muster composes per-vessel assistant configs from config/agents.json', asy
     path.join(dogwatchRoot, 'opencode.json'),
     path.join(tempDir, 'crew', 'apps', 'dogwatch', 'config', 'opencode.json'),
   );
+});
+
+test('muster per-app explicit edit allow suppresses topology deny for that sibling', async () => {
+  // When a per-app agents.json (addon) explicitly allows edit for a sibling
+  // path, the topology deny for that same path should be suppressed — letting
+  // vessels opt into write access without a coupled declaration.
+  const tempDir = await createTempDir('fleet-muster-override-');
+  const source = await setupCrewSources(tempDir);
+  const coreRoot = await setupVesselRepo(tempDir, 'core');
+  const agentsRoot = await setupVesselRepo(tempDir, 'agents');
+  const lanyardRoot = await setupVesselRepo(tempDir, 'lanyard');
+  const configDir = path.join(tempDir, 'crew', 'config');
+
+  await mkdir(configDir, { recursive: true });
+  await writeFile(
+    path.join(configDir, 'agents.json'),
+    JSON.stringify(
+      {
+        read: { '*': 'allow' },
+        edit: { '*': 'allow' },
+        bash: { 'git status*': 'allow' },
+      },
+      null,
+      2,
+    ) + '\n',
+    'utf8',
+  );
+
+  // lanyard's per-app addon: explicitly allow editing ../agents/**
+  const lanyardAddonDir = path.join(tempDir, 'crew', 'apps', 'lanyard', 'config');
+  await mkdir(lanyardAddonDir, { recursive: true });
+  await writeFile(
+    path.join(lanyardAddonDir, 'agents.json'),
+    JSON.stringify({ edit: { '../agents/**': 'allow' } }, null, 2) + '\n',
+    'utf8',
+  );
+
+  const fleetCrew = {
+    ...makeFleetCrew(source),
+    cargo: {
+      opencode: { source: path.join(configDir, 'opencode.json'), target: 'opencode.json' },
+      claude_settings: { source: path.join(configDir, 'claude-settings.json'), target: '.claude/settings.local.json' },
+    },
+    // No coupled declaration — lanyard is NOT coupled with agents
+    coupled: [],
+  };
+
+  await musterVessels(
+    [
+      { name: 'core', target: coreRoot, source: path.join(tempDir, '.fleet.yml') },
+      { name: 'agents', target: agentsRoot, source: path.join(tempDir, '.fleet.yml') },
+      { name: 'lanyard', target: lanyardRoot, source: path.join(tempDir, '.fleet.yml') },
+    ],
+    { fleetCrew },
+  );
+
+  const lanyardOpenCode = JSON.parse(
+    await readFile(path.join(tempDir, 'crew', 'apps', 'lanyard', 'config', 'opencode.json'), 'utf8'),
+  );
+  const lanyardClaude = JSON.parse(
+    await readFile(path.join(tempDir, 'crew', 'apps', 'lanyard', 'config', 'claude-settings.json'), 'utf8'),
+  );
+
+  // lanyard should NOT have a deny for ../agents/** (per-app allow overrides topology)
+  assert.equal(
+    lanyardOpenCode.permission.edit['../agents/**'],
+    'allow',
+    'lanyard should have explicit allow for ../agents/** from per-app agents.json',
+  );
+  assert.equal(
+    lanyardOpenCode.permission.edit[`${agentsRoot}/**`],
+    undefined,
+    'absolute agents path should not be denied either',
+  );
+
+  // lanyard should still deny core (no per-app override for core)
+  assert.equal(lanyardOpenCode.permission.edit['../core/**'], 'deny');
+  assert.equal(lanyardOpenCode.permission.edit[`${coreRoot}/**`], 'deny');
+
+  // Claude: agents deny entries should be suppressed
+  assert.ok(
+    !lanyardClaude.permissions.deny.includes('Edit(../agents/**)'),
+    'lanyard Claude config should NOT deny Edit(../agents/**)',
+  );
+  assert.ok(
+    !lanyardClaude.permissions.deny.includes('Write(../agents/**)'),
+    'lanyard Claude config should NOT deny Write(../agents/**)',
+  );
+  assert.ok(
+    !lanyardClaude.permissions.deny.includes('MultiEdit(../agents/**)'),
+    'lanyard Claude config should NOT deny MultiEdit(../agents/**)',
+  );
+
+  // Claude: core deny entries should remain
+  assert.ok(
+    lanyardClaude.permissions.deny.includes('Edit(../core/**)'),
+    'lanyard Claude config should still deny Edit(../core/**)',
+  );
+
+  // core should still have topology denies for agents and lanyard (no per-app override)
+  const coreOpenCode = JSON.parse(
+    await readFile(path.join(tempDir, 'crew', 'apps', 'core', 'config', 'opencode.json'), 'utf8'),
+  );
+  assert.equal(coreOpenCode.permission.edit['../agents/**'], 'deny');
+  assert.equal(coreOpenCode.permission.edit['../lanyard/**'], 'deny');
+});
+
+test('muster composition writes baseline to root-level config/opencode.json and config/claude-settings.json', async () => {
+  const tempDir = await createTempDir('fleet-muster-compose-');
+  const source = await setupCrewSources(tempDir);
+  const coreRoot = await setupVesselRepo(tempDir, 'core');
+  const configDir = path.join(tempDir, 'crew', 'config');
+
+  await mkdir(configDir, { recursive: true });
+  await writeFile(
+    path.join(configDir, 'agents.json'),
+    JSON.stringify(
+      {
+        read: { '*': 'allow', '*.env': 'deny' },
+        edit: { '*': 'allow', '*.env': 'deny' },
+        bash: { 'git status*': 'allow', 'curl*': 'ask' },
+        webfetch: 'allow',
+        task: 'allow',
+      },
+      null,
+      2,
+    ) + '\n',
+    'utf8',
+  );
+
+  const fleetCrew = {
+    ...makeFleetCrew(source),
+    cargo: {
+      opencode: { source: path.join(configDir, 'opencode.json'), target: 'opencode.json' },
+      claude_settings: {
+        source: path.join(configDir, 'claude-settings.json'),
+        target: '.claude/settings.local.json',
+      },
+    },
+  };
+
+  await musterVessels(
+    [{ name: 'core', target: coreRoot, source: path.join(tempDir, '.fleet.yml') }],
+    { fleetCrew },
+  );
+
+  // Root-level config files should be compiled from baseline agents.json
+  const rootOpenCode = JSON.parse(await readFile(path.join(configDir, 'opencode.json'), 'utf8'));
+  const rootClaude = JSON.parse(await readFile(path.join(configDir, 'claude-settings.json'), 'utf8'));
+
+  // Verify baseline is fully expanded in root-level opencode.json
+  assert.equal(rootOpenCode.$schema, 'https://opencode.ai/config.json');
+  assert.deepEqual(rootOpenCode.permission.read, { '*': 'allow', '*.env': 'deny' });
+  assert.equal(rootOpenCode.permission.bash['git status*'], 'allow');
+  assert.equal(rootOpenCode.permission.bash['curl*'], 'ask');
+  assert.equal(rootOpenCode.permission.webfetch, 'allow');
+  assert.equal(rootOpenCode.permission.task, 'allow');
+
+  // Root-level should have NO topology entries (baseline only)
+  assert.equal(rootOpenCode.permission.external_directory, undefined);
+
+  // Verify baseline is fully expanded in root-level claude-settings.json
+  assert.ok(rootClaude.permissions.allow.includes('Bash(git status:*)'));
+  assert.ok(rootClaude.permissions.ask.includes('Bash(curl:*)'));
+  assert.ok(rootClaude.permissions.allow.includes('Read(./**/*.env.deny)') === false);
+  // No topology entries (no Edit/Write denies from sibling vessels)
+  const topologyDenies = rootClaude.permissions.deny.filter((entry) => /\.\.\/.+\/\*\*/.test(entry));
+  assert.deepEqual(topologyDenies, []);
 });
 
 test('muster falls back to shared cargo config when config/agents.json is missing', async () => {
@@ -852,7 +1229,10 @@ test('muster dry-run logs planned composition without writing per-vessel config 
     ),
   );
 
+  assert.ok(logs.some((line) => line.includes('[dry-run] compile baseline')));
   assert.ok(logs.some((line) => line.includes('[dry-run] compose core opencode')));
+  assert.equal(await pathExists(path.join(configDir, 'opencode.json')), false, 'root-level opencode.json should not be written in dry-run');
+  assert.equal(await pathExists(path.join(configDir, 'claude-settings.json')), false, 'root-level claude-settings.json should not be written in dry-run');
   assert.equal(await pathExists(path.join(tempDir, 'crew', 'apps', 'core', 'config', 'opencode.json')), false);
 });
 
@@ -1219,4 +1599,67 @@ test('block injection: idempotent on second run', async () => {
   const contentAfterSecond = await readFile(vesselAgentsMd, 'utf8');
 
   assert.equal(contentAfterFirst, contentAfterSecond, 'Content should be identical after second run');
+});
+
+test('muster logs info hint when agents/AGENTS.md exists but agents_md is not configured', async () => {
+  const tempDir = await createTempDir('fleet-muster-hint-');
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+
+  // Create agents/AGENTS.md at the conventional location next to the manifest
+  const agentsMdPath = path.join(tempDir, 'agents', 'AGENTS.md');
+  await mkdir(path.dirname(agentsMdPath), { recursive: true });
+  await writeFile(agentsMdPath, '# agents\n', 'utf8');
+
+  // Fleet crew with no agents_md set
+  const fleetCrew = {
+    assistants: ['claude', 'opencode'],
+    agents: [],
+    commands: [],
+    skills: [],
+    agents_md: null,
+    claude_md: null,
+    cargo: {},
+    logbooks: [],
+  };
+
+  const manifestPath = path.join(tempDir, '.fleet.yml');
+  const { logs } = await captureOutput(() =>
+    musterVessels(
+      [{ name: 'api', target: vesselRoot, source: manifestPath }],
+      { fleetCrew, rootManifestPath: manifestPath },
+    ),
+  );
+
+  const hint = logs.find((line) => line.includes('[info]') && line.includes('agents_md'));
+  assert.ok(hint, 'should emit info hint mentioning agents_md');
+  assert.ok(hint.includes('agents/AGENTS.md'), 'hint should include the conventional path');
+});
+
+test('muster does not log agents_md hint when agents/AGENTS.md does not exist', async () => {
+  const tempDir = await createTempDir('fleet-muster-hint-');
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+
+  // No agents/AGENTS.md created
+
+  const fleetCrew = {
+    assistants: ['claude', 'opencode'],
+    agents: [],
+    commands: [],
+    skills: [],
+    agents_md: null,
+    claude_md: null,
+    cargo: {},
+    logbooks: [],
+  };
+
+  const manifestPath = path.join(tempDir, '.fleet.yml');
+  const { logs } = await captureOutput(() =>
+    musterVessels(
+      [{ name: 'api', target: vesselRoot, source: manifestPath }],
+      { fleetCrew, rootManifestPath: manifestPath },
+    ),
+  );
+
+  const hint = logs.find((line) => line.includes('[info]') && line.includes('agents_md'));
+  assert.equal(hint, undefined, 'should not emit info hint when conventional path does not exist');
 });

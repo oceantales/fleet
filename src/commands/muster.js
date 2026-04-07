@@ -15,10 +15,11 @@ import { injectBlock, buildStub } from '../lib/blocks.js';
 import { isInsideFleetRoot, pathExists } from '../lib/manifest.js';
 import { compileToClaude, compileToOpencode, mergeAgentsJson } from '../lib/config-compiler.js';
 import {
-  buildCoupledNames,
+  buildCoupledMap,
   computeVesselPermissions,
   computeVesselPermissionsForVessel,
   deepMergePermissions,
+  filterTopologyWithExplicitAllows,
 } from '../lib/vessel-permissions.js';
 import { scopeVessels } from './status.js';
 
@@ -197,6 +198,130 @@ function resolveCoupledPairs(vessels, fleetCrew) {
   return coupled;
 }
 
+function toCrewPathList(value) {
+  if (Array.isArray(value)) {
+    return value;
+  }
+  if (typeof value === 'string' && value.trim().length > 0) {
+    return [value.trim()];
+  }
+  return [];
+}
+
+function deriveCrewRootFromConfiguredPaths(crewContext) {
+  if (!crewContext || typeof crewContext !== 'object') {
+    return null;
+  }
+
+  if (typeof crewContext.agents_md === 'string' && crewContext.agents_md.trim().length > 0) {
+    return path.dirname(crewContext.agents_md);
+  }
+
+  const directoryConventions = [
+    ['agents', 'agents'],
+    ['commands', 'commands'],
+    ['skills', 'skills'],
+  ];
+  for (const [key, expectedLeaf] of directoryConventions) {
+    const firstPath = toCrewPathList(crewContext[key])[0];
+    if (typeof firstPath !== 'string') {
+      continue;
+    }
+    const normalizedPath = firstPath.replace(/[\\/]+$/, '');
+    if (path.basename(normalizedPath) === expectedLeaf) {
+      return path.dirname(normalizedPath);
+    }
+  }
+
+  if (typeof crewContext.claude_md === 'string' && crewContext.claude_md.trim().length > 0) {
+    const normalizedPath = crewContext.claude_md.replace(/[\\/]+$/, '');
+    if (path.basename(normalizedPath) === 'CLAUDE.md') {
+      return path.dirname(normalizedPath);
+    }
+  }
+
+  for (const cargoEntry of Object.values(crewContext.cargo || {})) {
+    const cargoSource = cargoEntry?.source ?? cargoEntry;
+    if (typeof cargoSource !== 'string' || cargoSource.trim().length === 0) {
+      continue;
+    }
+
+    const normalizedSource = cargoSource.replace(/[\\/]+$/, '');
+    if (path.basename(path.dirname(normalizedSource)) !== 'config') {
+      continue;
+    }
+    if (!['opencode.json', 'claude-settings.json'].includes(path.basename(normalizedSource))) {
+      continue;
+    }
+    return path.dirname(path.dirname(normalizedSource));
+  }
+
+  return null;
+}
+
+async function resolveConventionalCrewRoot(vessel, crewContext, rootManifestPath = null) {
+  const fromConfiguredPaths = deriveCrewRootFromConfiguredPaths(crewContext);
+  if (fromConfiguredPaths) {
+    return fromConfiguredPaths;
+  }
+
+  const candidates = [];
+  if (vessel.source) {
+    candidates.push(path.join(path.dirname(vessel.source), 'agents'));
+  }
+  if (rootManifestPath) {
+    candidates.push(path.join(path.dirname(rootManifestPath), 'agents'));
+  }
+
+  const seen = new Set();
+  for (const candidate of candidates) {
+    if (seen.has(candidate)) {
+      continue;
+    }
+    seen.add(candidate);
+    if (await pathExists(candidate)) {
+      return candidate;
+    }
+  }
+
+  return null;
+}
+
+async function applyCrewInitVesselConventions(vessel, fleetCrew, rootManifestPath = null) {
+  const crewRoot = await resolveConventionalCrewRoot(vessel, fleetCrew, rootManifestPath);
+  if (!crewRoot) {
+    return vessel.crew;
+  }
+
+  if (!(await pathExists(path.join(crewRoot, 'apps')))) {
+    return vessel.crew;
+  }
+
+  if (vessel.target && path.resolve(vessel.target) === path.resolve(crewRoot)) {
+    return vessel.crew;
+  }
+
+  const vesselCrew =
+    vessel.crew && typeof vessel.crew === 'object' && !Array.isArray(vessel.crew)
+      ? { ...vessel.crew }
+      : {};
+
+  if (vesselCrew.agents === undefined) {
+    vesselCrew.agents = [path.join(crewRoot, 'apps', vessel.name, 'agents')];
+  }
+  if (vesselCrew.commands === undefined) {
+    vesselCrew.commands = [path.join(crewRoot, 'apps', vessel.name, 'commands')];
+  }
+  if (vesselCrew.skills === undefined) {
+    vesselCrew.skills = [path.join(crewRoot, 'apps', vessel.name, 'skills')];
+  }
+  if (vesselCrew.agents_md === undefined) {
+    vesselCrew.agents_md = path.join(crewRoot, 'apps', vessel.name, 'AGENTS.md');
+  }
+
+  return vesselCrew;
+}
+
 /**
  * Inject computed cross-vessel permissions into OpenCode and Claude cargo config files.
  *
@@ -335,6 +460,24 @@ async function composeVesselConfigs(vessels, fleetCrew, options, summary) {
     return { enabled: false, generatedCargoSources, plannedGeneratedSources };
   }
 
+  // Compile the baseline (without topology or per-vessel addons) into the
+  // root-level config/opencode.json and config/claude-settings.json.  These
+  // files serve as a human-readable reference and as fallback cargo sources
+  // when composition is later disabled or for vessels not yet acquired.
+  const baselineOpencode = compileToOpencode(baseAgents);
+  const baselineClaude = compileToClaude(baseAgents);
+  const rootOpencodePath = path.join(crewRepoRoot, 'config', 'opencode.json');
+  const rootClaudePath = path.join(crewRepoRoot, 'config', 'claude-settings.json');
+  if (dryRun) {
+    const relOc = path.relative(process.cwd(), rootOpencodePath);
+    const relCl = path.relative(process.cwd(), rootClaudePath);
+    console.log(`[dry-run] compile baseline -> ${relOc}`);
+    console.log(`[dry-run] compile baseline -> ${relCl}`);
+  } else {
+    await writeFile(rootOpencodePath, `${JSON.stringify(baselineOpencode, null, 2)}\n`, 'utf8');
+    await writeFile(rootClaudePath, `${JSON.stringify(baselineClaude, null, 2)}\n`, 'utf8');
+  }
+
   const inTreeVessels = resolveInTreeVessels(vessels, rootManifestPath);
   const inTreeNames = new Set(inTreeVessels.map((vessel) => vessel.name));
   const coupled = resolveCoupledPairs(inTreeVessels, fleetCrew);
@@ -345,8 +488,8 @@ async function composeVesselConfigs(vessels, fleetCrew, options, summary) {
   // them, so they get a compiled baseline without cross-vessel permissions.
   // This matches the current design: out-of-tree vessels still need consistent
   // baseline config files; only topology (which requires relative paths) is skipped.
-  // Pre-compute coupled names once for all vessels (avoids O(N²) rebuild per vessel).
-  const precomputedCoupledNames = buildCoupledNames(inTreeVessels, coupled);
+  // Pre-compute coupled map once for all vessels (avoids O(N²) rebuild per vessel).
+  const precomputedCoupledMap = buildCoupledMap(inTreeVessels, coupled);
 
   for (const vessel of vessels) {
     // Path-traversal guard: vessel.name must not escape the apps/ directory.
@@ -380,12 +523,16 @@ async function composeVesselConfigs(vessels, fleetCrew, options, summary) {
     let claudeConfig = compileToClaude(mergedAgents);
 
     if (inTreeNames.has(vessel.name)) {
-      const topology = computeVesselPermissionsForVessel(
+      const rawTopology = computeVesselPermissionsForVessel(
         vessel,
         inTreeVessels,
         coupled,
-        precomputedCoupledNames,
+        precomputedCoupledMap,
       );
+      // Per-app explicit allows suppress topology denies for the same pattern,
+      // so vessels can opt into write access to specific siblings without
+      // requiring a coupled declaration.
+      const topology = filterTopologyWithExplicitAllows(rawTopology, mergedAgents, vessel.target);
       summary.topology_permissions_injected +=
         countObjectEntries(topology.opencode.external_directory) + countObjectEntries(topology.opencode.edit);
       opencodeConfig = deepMergePermissions(opencodeConfig, { permission: topology.opencode });
@@ -578,13 +725,38 @@ async function distributeSkills(vessel, crew, summary, dryRun) {
   }
 }
 
-async function cleanVesselBrokenLinks(vessel, assistants, dryRun, summary) {
-  const cleanupDirs = [vessel.target];
-  for (const assistant of assistants) {
-    cleanupDirs.push(path.join(vessel.target, `.${assistant}`));
-    cleanupDirs.push(path.join(vessel.target, `.${assistant}`, 'agents'));
-    cleanupDirs.push(path.join(vessel.target, `.${assistant}`, 'commands'));
-    cleanupDirs.push(path.join(vessel.target, `.${assistant}`, 'skills'));
+// All assistant names that fleet has ever supported.  Scanning every name
+// (not just the currently configured ones) ensures that stale symlinks left
+// behind after an assistant is removed from the manifest are cleaned up.
+const ALL_KNOWN_ASSISTANTS = ['claude', 'opencode', 'codex', 'gemini'];
+
+async function cleanVesselBrokenLinks(vessel, crew, dryRun, summary) {
+  const seen = new Set();
+  const cleanupDirs = [];
+  const addDir = (dir) => {
+    if (!seen.has(dir)) {
+      seen.add(dir);
+      cleanupDirs.push(dir);
+    }
+  };
+
+  addDir(vessel.target);
+
+  for (const assistant of ALL_KNOWN_ASSISTANTS) {
+    addDir(path.join(vessel.target, `.${assistant}`));
+    addDir(path.join(vessel.target, `.${assistant}`, 'agents'));
+    addDir(path.join(vessel.target, `.${assistant}`, 'commands'));
+    addDir(path.join(vessel.target, `.${assistant}`, 'skills'));
+  }
+
+  // Include parent directories of cargo targets so broken cargo symlinks
+  // (e.g. after a cargo entry is removed or its target path changes) are
+  // cleaned up even when they live in non-assistant subdirectories.
+  for (const cargoEntry of Object.values(crew.cargo || {})) {
+    const cargoTarget = cargoEntry.target ?? cargoEntry;
+    if (typeof cargoTarget === 'string') {
+      addDir(path.dirname(path.join(vessel.target, cargoTarget)));
+    }
   }
 
   for (const cleanupDir of cleanupDirs) {
@@ -733,6 +905,7 @@ export async function musterVessel(vessel, fleetCrew, options = {}) {
     dryRun = false,
     composedCargoSources = null,
     plannedGeneratedSources = null,
+    rootManifestPath = null,
   } = options;
   const summary = {
     created: 0,
@@ -752,9 +925,15 @@ export async function musterVessel(vessel, fleetCrew, options = {}) {
     return summary;
   }
 
-  const crew = resolveCrewForVessel(vessel.fleetCrew ?? fleetCrew, vessel.crew);
+  const fleetCrewContext = vessel.fleetCrew ?? fleetCrew;
+  const effectiveVesselCrew = await applyCrewInitVesselConventions(
+    vessel,
+    fleetCrewContext,
+    rootManifestPath,
+  );
+  const crew = resolveCrewForVessel(fleetCrewContext, effectiveVesselCrew);
 
-  await cleanVesselBrokenLinks(vessel, crew.assistants, dryRun, summary);
+  await cleanVesselBrokenLinks(vessel, crew, dryRun, summary);
   await distributeAgents(vessel, crew, summary, dryRun);
   await distributeCommands(vessel, crew, summary, dryRun);
   await distributeSkills(vessel, crew, summary, dryRun);
@@ -862,6 +1041,18 @@ export async function musterVessels(vessels, options = {}) {
 
   if (!composition.enabled) {
     await injectVesselPermissions(selected, fleetCrew, { dryRun, rootManifestPath }, summary);
+
+    // Hint: suggest setting agents_md if agents/AGENTS.md exists next to the manifest
+    // but agents_md is not configured at the fleet-level crew.
+    if (!fleetCrew?.agents_md && rootManifestPath) {
+      const conventionalAgentsMd = path.join(path.dirname(rootManifestPath), 'agents', 'AGENTS.md');
+      if (await pathExists(conventionalAgentsMd)) {
+        const relPath = path.relative(path.dirname(rootManifestPath), conventionalAgentsMd);
+        console.log(
+          `[info] config composition is disabled. Set agents_md: ${relPath} in your fleet-level crew to enable full compilation of config/agents.json into assistant configs.`,
+        );
+      }
+    }
   }
 
   for (const vessel of selected) {
@@ -869,6 +1060,7 @@ export async function musterVessels(vessels, options = {}) {
       dryRun,
       composedCargoSources: composition.generatedCargoSources.get(vessel.name) ?? null,
       plannedGeneratedSources: composition.plannedGeneratedSources,
+      rootManifestPath,
     });
     mergeSummary(summary, vesselSummary);
   }

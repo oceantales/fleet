@@ -75,6 +75,87 @@ export function deepMergePermissions(existing = {}, computed = {}) {
 }
 
 /**
+ * Filter topology deny entries that conflict with explicit per-app allows.
+ *
+ * When a per-app agents.json (merged with the org baseline) explicitly sets a
+ * pattern to `"allow"` under `edit`, that intentional override should suppress
+ * the corresponding topology deny — giving vessels the ability to opt into
+ * write access to specific siblings without requiring a coupled declaration.
+ *
+ * For OpenCode, both relative (`../sibling/**`) and resolved absolute forms are
+ * removed from `topology.opencode.edit`.  For Claude, the matching
+ * `Edit(…)`, `Write(…)`, and `MultiEdit(…)` entries are removed from
+ * `topology.claude.deny`.
+ *
+ * @param {object} topology  - Output of `computeVesselPermissionsForVessel`.
+ * @param {object} mergedAgents - The merged agents.json (baseline + per-app addon).
+ * @param {string} [vesselTarget] - The source vessel's target directory (used to
+ *   resolve relative → absolute paths for OpenCode matching).
+ * @returns {object} A shallow-cloned topology with conflicting denies removed.
+ */
+export function filterTopologyWithExplicitAllows(topology, mergedAgents, vesselTarget) {
+  if (!isPlainObject(mergedAgents) || !isPlainObject(topology)) {
+    return topology;
+  }
+
+  // Collect explicitly allowed edit patterns from the merged agents config.
+  const allowedEditPatterns = new Set();
+  if (isPlainObject(mergedAgents.edit)) {
+    for (const [pattern, level] of Object.entries(mergedAgents.edit)) {
+      if (!isSafeKey(pattern) || level !== 'allow') {
+        continue;
+      }
+      allowedEditPatterns.add(pattern);
+
+      // If the pattern is a relative sibling glob (../path/**), also resolve
+      // the absolute form so the OpenCode absolute deny entry is suppressed too.
+      if (vesselTarget && pattern.startsWith('../') && pattern.endsWith('/**')) {
+        const basePath = pattern.slice(0, -3); // strip /**
+        const absolute = path.resolve(vesselTarget, basePath);
+        allowedEditPatterns.add(`${absolute}/**`);
+      }
+    }
+  }
+
+  if (allowedEditPatterns.size === 0) {
+    return topology;
+  }
+
+  // Clone topology to avoid mutation of the original.
+  const filtered = {
+    opencode: {
+      external_directory: { ...topology.opencode.external_directory },
+      edit: { ...topology.opencode.edit },
+    },
+    claude: {
+      allow: [...topology.claude.allow],
+      deny: [...topology.claude.deny],
+    },
+  };
+
+  // Remove OpenCode edit deny entries for explicitly allowed patterns.
+  for (const pattern of allowedEditPatterns) {
+    delete filtered.opencode.edit[pattern];
+  }
+
+  // Remove Claude deny entries for explicitly allowed edit patterns.
+  // Topology Claude denies use the form: Edit(../path/**), Write(../path/**), MultiEdit(../path/**).
+  const claudeCapabilities = ['Edit', 'Write', 'MultiEdit'];
+  filtered.claude.deny = filtered.claude.deny.filter((entry) => {
+    for (const pattern of allowedEditPatterns) {
+      for (const cap of claudeCapabilities) {
+        if (entry === `${cap}(${pattern})`) {
+          return false;
+        }
+      }
+    }
+    return true;
+  });
+
+  return filtered;
+}
+
+/**
  * Compute cross-vessel read/write permission entries for a set of vessels.
  *
  * Callers are expected to pre-filter the vessel list to in-tree vessels only
@@ -84,11 +165,16 @@ export function deepMergePermissions(existing = {}, computed = {}) {
  * @param {Array<{name: string, target: string}>} vessels - In-tree vessel list.
  * @param {Array<[string, string]>} [coupled=[]] - Pairs of vessel names that
  *   may write to each other. All other vessels are generated as read-only.
+ *
+ * OpenCode topology entries are emitted as both source-relative and absolute
+ * globs so permissions still match when tool calls set `workdir` to either
+ * form.
+ *
  * @returns {{ opencode: { external_directory: object, edit: object }, claude: { allow: string[], deny: string[] } }}
  */
 export function computeVesselPermissions(vessels, coupled = []) {
   const inTreeVessels = [...vessels];
-  const coupledNames = buildCoupledNames(inTreeVessels, coupled);
+  const coupledMap = buildCoupledMap(inTreeVessels, coupled);
 
   const opencodeExternal = new Set();
   const opencodeEditDeny = new Set();
@@ -96,7 +182,7 @@ export function computeVesselPermissions(vessels, coupled = []) {
   const claudeDeny = new Set();
 
   for (const source of inTreeVessels) {
-    const permissions = computeVesselPermissionsForVessel(source, inTreeVessels, coupled, coupledNames);
+    const permissions = computeVesselPermissionsForVessel(source, inTreeVessels, coupled, coupledMap);
     for (const entry of Object.keys(permissions.opencode.external_directory || {})) {
       opencodeExternal.add(entry);
     }
@@ -133,10 +219,21 @@ export function computeVesselPermissions(vessels, coupled = []) {
   };
 }
 
-export function buildCoupledNames(vessels, coupled = []) {
+/**
+ * Build a per-vessel adjacency map from the coupled pairs.
+ *
+ * Returns a Map where each key is a vessel name and its value is a Set of
+ * vessel names it is coupled with. Only pairs where both members are in the
+ * provided vessel list are included.
+ *
+ * @param {Array<{name: string}>} vessels - In-tree vessel list.
+ * @param {Array<[string, string]>} [coupled=[]] - Expanded coupled pairs.
+ * @returns {Map<string, Set<string>>}
+ */
+export function buildCoupledMap(vessels, coupled = []) {
   const inTreeNames = new Set(vessels.map((vessel) => vessel.name));
 
-  const coupledNames = new Set();
+  const coupledMap = new Map();
   for (const pair of coupled) {
     if (!Array.isArray(pair) || pair.length !== 2) {
       continue;
@@ -145,11 +242,17 @@ export function buildCoupledNames(vessels, coupled = []) {
     if (!inTreeNames.has(left) || !inTreeNames.has(right)) {
       continue;
     }
-    coupledNames.add(left);
-    coupledNames.add(right);
+    if (!coupledMap.has(left)) {
+      coupledMap.set(left, new Set());
+    }
+    if (!coupledMap.has(right)) {
+      coupledMap.set(right, new Set());
+    }
+    coupledMap.get(left).add(right);
+    coupledMap.get(right).add(left);
   }
 
-  return coupledNames;
+  return coupledMap;
 }
 
 /**
@@ -158,17 +261,17 @@ export function buildCoupledNames(vessels, coupled = []) {
  * @param {{name: string, target: string}} sourceVessel
  * @param {Array<{name: string, target: string}>} vessels
  * @param {Array<[string, string]>} [coupled=[]]
- * @param {Set<string>|null} [precomputedCoupledNames=null]
+ * @param {Map<string, Set<string>>|null} [precomputedCoupledMap=null]
  * @returns {{ opencode: { external_directory: object, edit: object }, claude: { allow: string[], deny: string[] } }}
  */
 export function computeVesselPermissionsForVessel(
   sourceVessel,
   vessels,
   coupled = [],
-  precomputedCoupledNames = null,
+  precomputedCoupledMap = null,
 ) {
   const inTreeVessels = [...vessels];
-  const coupledNames = precomputedCoupledNames ?? buildCoupledNames(inTreeVessels, coupled);
+  const coupledMap = precomputedCoupledMap ?? buildCoupledMap(inTreeVessels, coupled);
 
   const opencodeExternal = new Set();
   const opencodeEditDeny = new Set();
@@ -181,28 +284,42 @@ export function computeVesselPermissionsForVessel(
     }
 
     const relative = normalizeGlob(path.relative(sourceVessel.target, target.target));
-    if (!relative) {
+    const absolute = normalizeGlob(path.resolve(target.target));
+    if (!relative && !absolute) {
       continue;
     }
 
-    opencodeExternal.add(relative);
-    claudeAllow.add(`Read(${relative})`);
+    if (relative) {
+      opencodeExternal.add(relative);
+    }
+    if (absolute) {
+      opencodeExternal.add(absolute);
+    }
 
-    const writeCapabilities = [
-      `Edit(${relative})`,
-      `Write(${relative})`,
-      `MultiEdit(${relative})`,
-    ];
+    const isCoupled = coupledMap.get(sourceVessel.name)?.has(target.name) ?? false;
+    if (relative) {
+      claudeAllow.add(`Read(${relative})`);
 
-    if (coupledNames.has(target.name)) {
-      for (const capability of writeCapabilities) {
-        claudeAllow.add(capability);
+      const writeCapabilities = [
+        `Edit(${relative})`,
+        `Write(${relative})`,
+        `MultiEdit(${relative})`,
+      ];
+
+      if (isCoupled) {
+        for (const capability of writeCapabilities) {
+          claudeAllow.add(capability);
+        }
+      } else {
+        opencodeEditDeny.add(relative);
+        for (const capability of writeCapabilities) {
+          claudeDeny.add(capability);
+        }
       }
-    } else {
-      opencodeEditDeny.add(relative);
-      for (const capability of writeCapabilities) {
-        claudeDeny.add(capability);
-      }
+    }
+
+    if (!isCoupled && absolute) {
+      opencodeEditDeny.add(absolute);
     }
   }
 

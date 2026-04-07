@@ -1,6 +1,7 @@
 import process from 'process';
 import { createRequire } from 'module';
 import path from 'path';
+import { format } from 'node:util';
 import { access } from 'fs/promises';
 import os from 'os';
 import dotenv from 'dotenv';
@@ -63,12 +64,85 @@ function parseCacheTtl(envValue) {
   return 8;
 }
 
+function createMusterStyles() {
+  const disabled = !process.stdout.isTTY || 'NO_COLOR' in process.env;
+  const wrap = (open, close) => (text) => (disabled ? text : `\u001b[${open}m${text}\u001b[${close}m`);
+
+  return {
+    yellow: wrap(33, 39),
+    red: wrap(31, 39),
+    cyan: wrap(36, 39),
+    green: wrap(32, 39),
+    dim: wrap(2, 22),
+    bold: wrap(1, 22),
+  };
+}
+
+function colorizeMusterLine(line, styles) {
+  if (line.startsWith('[warn]')) {
+    return styles.yellow(line);
+  }
+  if (line.startsWith('[error]')) {
+    return styles.red(line);
+  }
+  if (line.startsWith('[block]')) {
+    return styles.cyan(line);
+  }
+  if (line.startsWith('[muster]')) {
+    return styles.bold(styles.green(line));
+  }
+  if (line.startsWith('[skip]')) {
+    return styles.dim(line);
+  }
+  if (line.startsWith('[dry-run]')) {
+    return styles.cyan(line);
+  }
+
+  return line;
+}
+
+function colorizeMusterMessage(message, styles) {
+  return String(message)
+    .split('\n')
+    .map((line) => colorizeMusterLine(line, styles))
+    .join('\n');
+}
+
+async function withMusterColors(enabled, action) {
+  if (!enabled) {
+    return action();
+  }
+
+  const styles = createMusterStyles();
+  const originalLog = console.log;
+  const originalWarn = console.warn;
+  const originalError = console.error;
+
+  const wrapConsole = (original) =>
+    (...args) => {
+      const message = format(...args);
+      original(colorizeMusterMessage(message, styles));
+    };
+
+  console.log = wrapConsole(originalLog);
+  console.warn = wrapConsole(originalWarn);
+  console.error = wrapConsole(originalError);
+
+  try {
+    return await action();
+  } finally {
+    console.log = originalLog;
+    console.warn = originalWarn;
+    console.error = originalError;
+  }
+}
+
 function printUsage(topic) {
   if (topic && printCommandUsage(topic)) {
     return;
   }
 
-  console.log(`Fleet CLI\n\nUsage:\n  fleet <command> [options]\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  acquire         Acquire a vessel or include a sub-fleet (.fleet.yml)\n  abandon         Remove a vessel (adrift or scuttle)\n  checkout        Clone all missing vessels to their target paths\n  crew            Manage coding assistant crew (init, muster)\n  muster          Alias for \"crew muster\"\n  logbooks        List logbook berths or search across them\n  status          Show branch and git status per vessel (flags: -a|--all, --show-rebase, --backlog, --crew)\n  update          Rebase clean vessels onto their origin branch\n  push            Push clean branches that are ahead of origin\n  vessel          Vessel operations (flag, backlog, reanchor, transfer)\n  version         Print the installed Fleet version\n\nUse \"fleet help <command>\" for detailed examples and flags.`);
+  console.log(`Fleet CLI\n\nUsage:\n  fleet <command> [options]\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  acquire         Acquire a vessel or include a sub-fleet (.fleet.yml)\n  abandon         Remove a vessel (adrift or scuttle)\n  checkout        Clone all missing vessels to their target paths\n  crew            Manage coding assistant crew (init, muster)\n  muster          Alias for \"crew muster\"\n  logbooks        List logbook berths or search across them\n  status          Show branch and git status per vessel (flags: -a|--all, -v|--verbose, --show-rebase, --backlog, --crew)\n  update          Rebase clean vessels onto their origin branch\n  push            Push clean branches that are ahead of origin\n  vessel          Vessel operations (flag, backlog, reanchor, transfer)\n  version         Print the installed Fleet version\n\nUse \"fleet help <command>\" for detailed examples and flags.`);
 }
 
 function printCommandUsage(command) {
@@ -152,7 +226,7 @@ Options:
     }
     case 'muster': {
       console.log(`Usage:
-  fleet muster [vessel|sub-fleet|path] [--dry-run]
+  fleet muster [vessel|sub-fleet|path] [--dry-run] [--no-color]
 
 Description:
   Alias for \"fleet crew muster\". Distribute crew files into vessel
@@ -160,6 +234,7 @@ Description:
 
 Options:
   --dry-run      Show planned symlink and exclude changes without writing
+  --no-color     Disable colored muster output
   -h, --help    Show this help message`);
       return true;
     }
@@ -194,13 +269,14 @@ Options:
     }
     case 'crew muster': {
       console.log(`Usage:
-  fleet crew muster [vessel|sub-fleet|path] [--dry-run]
+  fleet crew muster [vessel|sub-fleet|path] [--dry-run] [--no-color]
 
 Description:
   Distribute crew files into vessel workspaces by creating relative symlinks.
 
 Options:
   --dry-run      Show planned symlink and exclude changes without writing
+  --no-color     Disable colored muster output
   -h, --help    Show this help message`);
       return true;
     }
@@ -268,6 +344,7 @@ Description:
 
 Options:
   -a, --all        Show every vessel/fleet, even if clean and in sync.
+  -v, --verbose    Add target and remote lines for each vessel.
   --crew           Append crew muster state and logbook counts.
   --show-rebase    Include rebase guidance vs origin/main.
   --deep           Expand fleets into grouped vessel listings.
@@ -399,11 +476,14 @@ async function main() {
 
   async function runMusterFromArgs(args) {
     let dryRun = false;
+    let noColor = false;
     let targetArg = null;
 
     for (const arg of args) {
       if (arg === '--dry-run') {
         dryRun = true;
+      } else if (arg === '--no-color') {
+        noColor = true;
       } else if (!arg.startsWith('-') && targetArg === null) {
         targetArg = arg;
       } else {
@@ -413,13 +493,15 @@ async function main() {
       }
     }
 
-    await musterVessels(vessels, {
-      dryRun,
-      scope: targetArg,
-      fleetCrew: fleet.crew,
-      manifestGraph: fleet.manifestGraph,
-      rootManifestPath: fleet.manifestPath,
-    });
+    await withMusterColors(!noColor, () =>
+      musterVessels(vessels, {
+        dryRun,
+        scope: targetArg,
+        fleetCrew: fleet.crew,
+        manifestGraph: fleet.manifestGraph,
+        rootManifestPath: fleet.manifestPath,
+      }),
+    );
   }
 
   switch (normalizedCommand) {
@@ -851,6 +933,7 @@ async function main() {
       const statusArgs = commandArgs;
       let showAll = false;
       let showRebase = false;
+      let verbose = false;
       let deep = false;
       let forceColors = false;
       let showCrew = false;
@@ -860,6 +943,8 @@ async function main() {
       for (const arg of statusArgs) {
         if (arg === '-a' || arg === '--all') {
           showAll = true;
+        } else if (arg === '-v' || arg === '--verbose') {
+          verbose = true;
         } else if (arg === '-c' || arg === '--colors') {
           forceColors = true;
         } else if (arg === '--show-rebase') {
@@ -916,6 +1001,7 @@ async function main() {
       await reportStatus(statusFleet.vessels, {
         showAll,
         showRebase,
+        verbose,
         deep,
         forceColors,
         showCrew,
