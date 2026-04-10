@@ -124,27 +124,36 @@ export function mergeAgentsJson(base = {}, addon = {}) {
 /**
  * Compile an agents.json object into an OpenCode config file structure.
  *
- * All top-level keys from agentsJson are placed verbatim under the `permission`
- * key. Forbidden keys are dropped. The result includes the OpenCode JSON schema
- * URL under `$schema`.
+ * Most top-level keys from agentsJson are placed under the `permission` key.
+ * Keys in OPENCODE_TOPLEVEL_KEYS (`agent`, `model`) are passed through to the
+ * top level of the output alongside `$schema`, allowing non-permission OpenCode
+ * config (e.g. agent model overrides) to be managed via agents.json.
+ * Forbidden keys are dropped.
  *
  * @param {object} [agentsJson={}] - Merged agents.json content.
- * @returns {{ $schema: string, permission: object }} OpenCode config object.
+ * @returns {{ $schema: string, agent?: object, model?: string, permission: object }} OpenCode config object.
  */
 export function compileToOpencode(agentsJson = {}) {
   const permission = {};
+  const OPENCODE_TOPLEVEL_KEYS = new Set(['agent', 'model']);
+  const toplevel = {};
 
   if (isPlainObject(agentsJson)) {
     for (const [key, value] of Object.entries(agentsJson)) {
       if (!isSafeKey(key)) {
         continue;
       }
-      permission[key] = cloneValue(value);
+      if (OPENCODE_TOPLEVEL_KEYS.has(key)) {
+        toplevel[key] = cloneValue(value);
+      } else {
+        permission[key] = cloneValue(value);
+      }
     }
   }
 
   return {
     $schema: 'https://opencode.ai/config.json',
+    ...toplevel,
     permission,
   };
 }
