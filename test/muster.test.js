@@ -312,6 +312,38 @@ test('git exclude adds entries once without duplicates', async () => {
   assert.ok(entries.includes('AGENTS.md'));
 });
 
+test('crew.excludes entries are added to .git/info/exclude on muster', async () => {
+  const tempDir = await createTempDir('fleet-muster-test-');
+  const source = await setupCrewSources(tempDir);
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+  const fleetCrew = {
+    ...makeFleetCrew(source),
+    excludes: ['.opencode/package-lock.json', 'tmp/generated.log'],
+  };
+  const vessel = { name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') };
+
+  await musterVessels([vessel], { fleetCrew });
+
+  const exclude = await readFile(path.join(vesselRoot, '.git', 'info', 'exclude'), 'utf8');
+  const entries = exclude
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+
+  assert.ok(entries.includes('.opencode/package-lock.json'), 'fleet exclude entry must appear');
+  assert.ok(entries.includes('tmp/generated.log'), 'second fleet exclude entry must appear');
+
+  // Running muster a second time must not duplicate the entries.
+  await musterVessels([vessel], { fleetCrew });
+  const exclude2 = await readFile(path.join(vesselRoot, '.git', 'info', 'exclude'), 'utf8');
+  const entries2 = exclude2
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  const unique = new Set(entries2);
+  assert.equal(entries2.length, unique.size, 'entries must not be duplicated on repeated muster');
+});
+
 test('cleanBrokenSymlinks removes broken links', async () => {
   const tempDir = await createTempDir('fleet-muster-test-');
   const vesselRoot = await setupVesselRepo(tempDir, 'api');

@@ -985,6 +985,10 @@ export async function musterVessel(vessel, fleetCrew, options = {}) {
     });
   }
 
+  for (const excludePattern of crew.excludes ?? []) {
+    await addToGitExclude(vessel.target, excludePattern, dryRun);
+  }
+
   return summary;
 }
 

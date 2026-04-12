@@ -440,6 +440,7 @@ export class FleetConfigLoader {
         id: block.id,
         source: this.resolveTargetPath(block.source, manifestDir),
       })),
+      excludes: [...rawCrew.excludes],
     };
   }
 
@@ -466,6 +467,21 @@ export class FleetConfigLoader {
         );
       }
     }
+  }
+
+  normalizeExcludes(value, contextLabel) {
+    if (value === undefined || value === null) {
+      return [];
+    }
+    if (!Array.isArray(value)) {
+      throw new FleetConfigError(`${contextLabel} must be an array of strings.`);
+    }
+    return value.map((entry, i) => {
+      if (typeof entry !== 'string' || entry.trim().length === 0) {
+        throw new FleetConfigError(`${contextLabel}[${i}] must be a non-empty string.`);
+      }
+      return entry.trim();
+    });
   }
 
   normalizeCrewRaw(crewConfig, { contextLabel, defaultAssistants }) {
@@ -505,6 +521,7 @@ export class FleetConfigLoader {
       logbooks: this.normalizeLogbooks(crewConfig.logbooks, `${contextLabel}.logbooks`),
       coupled: this.normalizeCoupled(crewConfig.coupled, `${contextLabel}.coupled`),
       blocks: this.normalizeBlocks(crewConfig.blocks, `${contextLabel}.blocks`),
+      excludes: this.normalizeExcludes(crewConfig.excludes, `${contextLabel}.excludes`),
     };
   }
 

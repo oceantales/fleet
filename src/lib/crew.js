@@ -101,6 +101,10 @@ export function parseAgentFileName(filename, assistants = []) {
   return { baseName, assistant: null, unknownAssistant: possibleAssistant };
 }
 
+function mergeExcludes(fleetExcludes = [], vesselExcludes = []) {
+  return Array.from(new Set([...fleetExcludes, ...vesselExcludes]));
+}
+
 export function resolveCrewForVessel(fleetCrew, vesselCrew, assistants = []) {
   const effectiveAssistants =
     assistants.length > 0
@@ -117,6 +121,8 @@ export function resolveCrewForVessel(fleetCrew, vesselCrew, assistants = []) {
   const vesselLogbooks = toArray(vesselCrew?.logbooks);
   const fleetBlocks = Array.isArray(fleetCrew?.blocks) ? fleetCrew.blocks : [];
   const vesselBlocks = Array.isArray(vesselCrew?.blocks) ? vesselCrew.blocks : [];
+  const fleetExcludes = Array.isArray(fleetCrew?.excludes) ? fleetCrew.excludes : [];
+  const vesselExcludes = Array.isArray(vesselCrew?.excludes) ? vesselCrew.excludes : [];
 
   return {
     assistants: effectiveAssistants,
@@ -129,6 +135,7 @@ export function resolveCrewForVessel(fleetCrew, vesselCrew, assistants = []) {
     logbooks: mergeLogbooks(fleetLogbooks, vesselLogbooks),
     coupled: mergeCoupled(fleetCrew?.coupled, vesselCrew?.coupled),
     blocks: mergeBlocksById(fleetBlocks, vesselBlocks),
+    excludes: mergeExcludes(fleetExcludes, vesselExcludes),
   };
 }
 
