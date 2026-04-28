@@ -119,6 +119,40 @@ test('mergeAgentsJson handles empty or missing addon gracefully', () => {
   assert.deepEqual(mergeAgentsJson(base, {}), base);
 });
 
+// lsp passthrough — OpenCode top-level key
+
+test('compileToOpencode places lsp block at root, not under permission', () => {
+  const lspConfig = {
+    'german-lint': {
+      command: 'uv',
+      args: ['run', '--with', 'pygls>=2.0', 'skills/german/scripts/german_lint.py', '--lsp'],
+    },
+  };
+  const compiled = compileToOpencode({
+    read: { '*.env': 'deny' },
+    lsp: lspConfig,
+  });
+
+  assert.deepEqual(compiled.lsp, lspConfig);
+  assert.equal(Object.prototype.hasOwnProperty.call(compiled.permission, 'lsp'), false);
+});
+
+test('compileToOpencode without lsp produces no lsp key at root', () => {
+  const compiled = compileToOpencode({ read: { '*': 'allow' } });
+  assert.equal(Object.prototype.hasOwnProperty.call(compiled, 'lsp'), false);
+});
+
+test('compileToClaude ignores lsp key (no LSP concept in Claude)', () => {
+  const compiled = compileToClaude({
+    lsp: { 'my-lsp': { command: 'lsp-server' } },
+    bash: { 'git status*': 'allow' },
+  });
+
+  assert.ok(compiled.permissions.allow.includes('Bash(git status:*)'));
+  assert.equal(compiled.permissions.allow.some((e) => e.includes('lsp')), false);
+  assert.equal(compiled.permissions.deny.some((e) => e.includes('lsp')), false);
+});
+
 // toClaudePathPattern — tested via compileToClaude read rules
 
 test('toClaudePathPattern: ./ prefix is kept as-is', () => {

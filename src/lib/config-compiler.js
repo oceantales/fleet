@@ -125,17 +125,19 @@ export function mergeAgentsJson(base = {}, addon = {}) {
  * Compile an agents.json object into an OpenCode config file structure.
  *
  * Most top-level keys from agentsJson are placed under the `permission` key.
- * Keys in OPENCODE_TOPLEVEL_KEYS (`agent`, `model`) are passed through to the
- * top level of the output alongside `$schema`, allowing non-permission OpenCode
- * config (e.g. agent model overrides) to be managed via agents.json.
+ * Keys in OPENCODE_TOPLEVEL_KEYS (`agent`, `model`, `lsp`) are passed through
+ * to the top level of the output alongside `$schema`, allowing non-permission
+ * OpenCode config (e.g. agent model overrides, LSP server definitions) to be
+ * managed via agents.json. These keys are OpenCode-specific and are not
+ * translated into Claude config by `compileToClaude`.
  * Forbidden keys are dropped.
  *
  * @param {object} [agentsJson={}] - Merged agents.json content.
- * @returns {{ $schema: string, agent?: object, model?: string, permission: object }} OpenCode config object.
+ * @returns {{ $schema: string, agent?: object, model?: string, lsp?: object, permission: object }} OpenCode config object.
  */
 export function compileToOpencode(agentsJson = {}) {
   const permission = {};
-  const OPENCODE_TOPLEVEL_KEYS = new Set(['agent', 'model']);
+  const OPENCODE_TOPLEVEL_KEYS = new Set(['agent', 'model', 'lsp']);
   const toplevel = {};
 
   if (isPlainObject(agentsJson)) {
