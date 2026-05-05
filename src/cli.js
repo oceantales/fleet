@@ -142,7 +142,7 @@ function printUsage(topic) {
     return;
   }
 
-  console.log(`Fleet CLI\n\nUsage:\n  fleet <command> [options]\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  acquire         Acquire a vessel or include a sub-fleet (.fleet.yml)\n  abandon         Remove a vessel (adrift or scuttle)\n  checkout        Clone all missing vessels to their target paths\n  crew            Manage coding assistant crew (init, muster)\n  muster          Alias for \"crew muster\"\n  logbooks        List logbook berths or search across them\n  status          Show branch and git status per vessel (flags: -a|--all, -v|--verbose, --show-rebase, --backlog, --crew)\n  update          Rebase clean vessels onto their origin branch\n  push            Push clean branches that are ahead of origin\n  vessel          Vessel operations (flag, backlog, reanchor, transfer)\n  version         Print the installed Fleet version\n\nUse \"fleet help <command>\" for detailed examples and flags.`);
+  console.log(`Fleet CLI\n\nUsage:\n  fleet <command> [options]\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  acquire         Acquire a vessel or include a sub-fleet (.fleet.yml)\n  abandon         Remove a vessel (adrift or scuttle)\n  checkout        Clone all missing vessels to their target paths\n  crew            Manage coding assistant crew (init, muster)\n  muster          Alias for \"crew muster\"\n  logbooks        Manage and search agent logbooks (research, reviews, etc.)\n  status          Show branch and git status per vessel (flags: -a|--all, -v|--verbose, --show-rebase, --backlog, --crew)\n  update          Rebase clean vessels onto their origin branch\n  push            Push clean branches that are ahead of origin\n  vessel          Vessel operations (flag, backlog, reanchor, transfer)\n  version         Print the installed Fleet version\n\nUse \"fleet help <command>\" for detailed examples and flags.`);
 }
 
 function printCommandUsage(command) {
@@ -152,7 +152,8 @@ function printCommandUsage(command) {
   fleet init
 
 Description:
-  Scaffold a commented .fleet.yml in the current directory.
+  Scaffold a commented .fleet.yml in the current directory. This is the first
+  step in establishing a new fleet manifest to manage multiple repositories.
 
 Options:
   -h, --help    Show this help message`);
@@ -163,8 +164,10 @@ Options:
   fleet abandon <vessel> [--scuttle|--adrift] [-y|--yes]
 
 Description:
-  Remove a vessel from the manifest. Default is adrift (keep files). Use
-  --scuttle to also delete the target directory (prompts unless -y is given).
+  Remove a vessel from the manifest. Default is adrift (keep files). This
+  de-registers a project from the fleet's management without necessarily
+  deleting the source code. Use --scuttle to also delete the target directory
+  (prompts unless -y is given).
 
 Options:
   --adrift        Remove from manifest only (default)
@@ -182,9 +185,13 @@ Options:
   fleet acquire --launch <name> [target] [--provider gitlab|github] [--org <org>] [--local-only] [--private|--public]
 
 Description:
-  Acquire a vessel from a remote hub or existing vessel berth. The target path
-  is relative to the manifest directory and the vessel name is automatically
-  appended (e.g., acquire remote.git apps/ creates target apps/vessel-name).
+  Acquire a vessel from a remote hub or existing vessel berth. This brings
+  existing projects under Fleet's management, or initializes new ones with
+  --launch. Vessels can be individual repositories or entire sub-fleets.
+
+  The target path is relative to the manifest directory and the vessel name is
+  automatically appended (e.g., acquire remote.git apps/ creates target
+  apps/vessel-name).
 
   Supplying a .fleet.yml file automatically switches to sub-fleet mode, so
   --fleet is optional when the argument already points to a manifest file.
@@ -217,7 +224,9 @@ Options:
   fleet checkout [--muster]
 
 Description:
-  Clone all missing vessels to their configured targets.
+  Clone all missing vessels to their configured targets. This ensures your
+  local workspace reflects the state defined in the fleet manifest, bringing
+  all missing projects into their designated berths.
 
 Options:
   --muster       Run muster for each vessel after clone
@@ -230,7 +239,9 @@ Options:
 
 Description:
   Alias for \"fleet crew muster\". Distribute crew files into vessel
-  workspaces by creating relative symlinks.
+  workspaces by creating relative symlinks. This "provisioning" step wires
+  your coding assistants (crew) into each project, enabling them to work
+  with local context and store findings.
 
 Options:
   --dry-run      Show planned symlink and exclude changes without writing
@@ -273,6 +284,8 @@ Options:
 
 Description:
   Distribute crew files into vessel workspaces by creating relative symlinks.
+  This "provisioning" step wires your coding assistants (crew) into each
+  project, enabling them to work with local context and store findings.
 
 Options:
   --dry-run      Show planned symlink and exclude changes without writing
@@ -286,8 +299,20 @@ Options:
   fleet logbooks search <pattern> [vessel|sub-fleet|path]
 
 Description:
-  List configured logbook berths per vessel, or search their contents fleet-wide.
-  Scope arguments follow the same rules as status and muster.
+  Manage and search agent logbooks across the fleet. In the Fleet ecosystem,
+  coding assistants (the "crew") often store their output in specific
+  directories like doc/research/ or doc/reviews/. The logbooks command makes
+  this distributed information easily queryable without having to manually
+  search through every repository.
+
+  List:   Shows configured logbook directories and whether they exist locally.
+  Search: Performs a live fleet-wide search across all declared logbooks.
+          Uses ripgrep (rg) if available, falling back to grep.
+
+Examples:
+  fleet logbooks                    List all logbook berths
+  fleet logbooks search "performance"
+  fleet logbooks search "security" apps/
 
 Options:
   -h, --help    Show this help message`);
@@ -302,7 +327,8 @@ Options:
 
 Description:
   Manage vessel operations. Provide a vessel name or run from within a vessel
-  berth to auto-detect it.
+  berth to auto-detect it. This group of commands handles repo-specific
+  meta-tasks like flagging remotes or managing local backlogs.
 
 Subcommands:
   flag         Set the vessel's remote URL
@@ -339,6 +365,9 @@ Options:
 
 Description:
   Show branch and git status per vessel, focusing on repos that need attention.
+  It provides a high-level overview of which vessels are adrift, ahead of
+  origin, or have uncommitted changes across the entire fleet.
+
   Provide a vessel name, sub-fleet name, or manifest path (directory or .fleet.yml)
   to scope the report to that fleet and its descendants.
 
@@ -360,7 +389,9 @@ Options:
   fleet update
 
 Description:
-  Fetch and rebase clean vessels onto their remote branch.
+  Fetch and rebase clean vessels onto their remote branch. This keeps your
+  entire fleet in sync with upstream changes, automating the process of
+  updating multiple repositories at once.
 
 Options:
   -h, --help    Show this help message`);
@@ -372,6 +403,8 @@ Options:
 
 Description:
   Fetch origin and push branches that are ahead of their tracking branch.
+  This command streamlines the process of publishing local changes from
+  multiple projects to their respective home ports.
 
 Options:
   -h, --help    Show this help message`);
