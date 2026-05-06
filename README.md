@@ -34,7 +34,7 @@ fleet version
    vessels:
      - name: ocean-app
        remote: git@github.com:oceantales/ocean-app.git
-       target: ~/Projects/work/ocean-app
+       # target omitted: defaults to ./ocean-app next to this .fleet.yml
      - name: docs-site
        remote: git@github.com:oceantales/docs-site.git
        target: ~/Projects/work/docs-site
@@ -52,7 +52,7 @@ fleet version
    vessels:
      - name: personal-blog
        remote: git@github.com:username/blog.git
-       target: ~/Projects/personal/blog
+       # target omitted: defaults to ./personal-blog next to this .fleet.yml
    ```
 
 3. Acquire repositories as you go (remote hub or existing vessel berth) or include sub-fleets:
@@ -82,6 +82,8 @@ fleet version
    ```
 
 By default Fleet looks for `.fleet.yml` in the current directory. If not found, it falls back to `~/.config/fleet/fleet.yml`.
+
+When a vessel omits `target`, Fleet conventionally uses a folder with the same name as the vessel in the directory containing the `.fleet.yml` that defined it. For example, `name: api` in `/work/.fleet.yml` resolves to `/work/api`; `name: api` in `/work/platform/.fleet.yml` resolves to `/work/platform/api`.
 
 ## Commands
 

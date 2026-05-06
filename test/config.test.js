@@ -24,6 +24,19 @@ test('loads local manifest before home manifest', async () => {
   assert.equal(config.vessels[0].target, path.resolve(tempDir, 'repos/app'));
 });
 
+test('defaults missing target to vessel name under manifest directory', async () => {
+  const tempDir = await createTempDir();
+  await writeFile(
+    path.join(tempDir, '.fleet.yml'),
+    'vessels:\n  - name: app\n    remote: git@example.com:app.git\n',
+    'utf8',
+  );
+
+  const config = await loadFleetConfig({ cwd: tempDir });
+  assert.equal(config.vessels.length, 1);
+  assert.equal(config.vessels[0].target, path.resolve(tempDir, 'app'));
+});
+
 test('accepts legacy boats key for backward compatibility', async () => {
   const tempDir = await createTempDir();
   await writeFile(
@@ -105,6 +118,23 @@ test('merges included manifests depth-first', async () => {
   assert.equal(work.target, path.resolve(tempDir, 'work', 'repos/work-app'));
 });
 
+test('defaults missing target relative to the defining included manifest', async () => {
+  const tempDir = await createTempDir();
+  await mkdir(path.join(tempDir, 'work'), { recursive: true });
+
+  await writeFile(
+    path.join(tempDir, 'work', 'fleet.yml'),
+    'vessels:\n  - name: work-app\n    remote: git@example.com:work.git\n',
+    'utf8',
+  );
+
+  await writeFile(path.join(tempDir, '.fleet.yml'), 'includes:\n  - work/fleet.yml\n', 'utf8');
+
+  const config = await loadFleetConfig({ cwd: tempDir });
+  assert.equal(config.vessels.length, 1);
+  assert.equal(config.vessels[0].target, path.resolve(tempDir, 'work', 'work-app'));
+});
+
 test('allows duplicate vessel names across different manifests', async () => {
   const tempDir = await createTempDir();
   await mkdir(path.join(tempDir, 'shared'), { recursive: true });
@@ -151,7 +181,18 @@ test('errors when manifest missing required fields', async () => {
   const tempDir = await createTempDir();
   await writeFile(
     path.join(tempDir, '.fleet.yml'),
-    'vessels:\n  - name: broken\n    remote: git@example.com:broken.git\n',
+    'vessels:\n  - name: broken\n    target: repos/broken\n',
+    'utf8',
+  );
+
+  await assert.rejects(async () => loadFleetConfig({ cwd: tempDir }), FleetConfigError);
+});
+
+test('errors when default target cannot be derived from vessel name', async () => {
+  const tempDir = await createTempDir();
+  await writeFile(
+    path.join(tempDir, '.fleet.yml'),
+    'vessels:\n  - name: ../broken\n    remote: git@example.com:broken.git\n',
     'utf8',
   );
 

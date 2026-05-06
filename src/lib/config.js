@@ -178,14 +178,16 @@ export class FleetConfigLoader {
       );
     }
 
-    if (!target || typeof target !== 'string') {
+    if (target !== undefined && typeof target !== 'string') {
       throw new FleetConfigError(
         `Vessel "${name}" in ${sourcePath} is missing a valid target directory.`,
       );
     }
 
     const vesselCrew = await this.parseVesselCrew(vessel?.crew, sourcePath, name, fleetCrew);
-    const resolvedTarget = this.resolveTargetPath(target, path.dirname(sourcePath));
+    const resolvedTarget = target === undefined
+      ? this.resolveDefaultTargetPath(name, path.dirname(sourcePath), sourcePath)
+      : this.resolveTargetPath(target, path.dirname(sourcePath));
 
     const effectiveFleetCrew = fleetCrew ?? this.rootCrew;
 
@@ -656,6 +658,22 @@ export class FleetConfigLoader {
     }
 
     return path.resolve(baseDir, expanded);
+  }
+
+  resolveDefaultTargetPath(name, baseDir, sourcePath) {
+    const folderName = name.trim();
+    if (
+      folderName.length === 0
+      || folderName === '.'
+      || folderName === '..'
+      || PATH_SEPARATOR_PATTERN.test(folderName)
+    ) {
+      throw new FleetConfigError(
+        `Vessel "${name}" in ${sourcePath} needs an explicit target because its name cannot be used as a folder name.`,
+      );
+    }
+
+    return path.resolve(baseDir, folderName);
   }
 
   pruneUnknownCoupledPairs() {

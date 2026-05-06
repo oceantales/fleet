@@ -15,7 +15,6 @@ Fleet searches for `.fleet.yml` in this order:
 vessels:
   - name: api
     remote: git@github.com:org/api.git
-    target: repos/api
 ```
 
 ## Full Schema
@@ -58,7 +57,7 @@ crew:                              # Optional: fleet-level crew config
 vessels:                           # Required: list of managed repositories
   - name: api                      # Required: unique identifier
     remote: git@github.com:o/a.git # Required: git remote URL
-    target: repos/api              # Required: checkout directory
+    target: repos/api              # Optional: checkout directory
     branch: main                   # Optional: default branch (default: main)
     description: "API gateway"     # Optional: human-readable description
     crew:                          # Optional: vessel-level crew overrides
@@ -73,7 +72,7 @@ vessels:                           # Required: list of managed repositories
 |-------|----------|-------------|
 | `name` | Yes | Unique vessel identifier across the fleet |
 | `remote` | Yes | Git remote URL (SSH or HTTPS) |
-| `target` | Yes | Checkout directory (relative to manifest or absolute) |
+| `target` | No | Checkout directory (relative to manifest or absolute). Defaults to a folder named like the vessel next to the defining `.fleet.yml` |
 | `branch` | No | Default branch name (default: `main`) |
 | `description` | No | Human-readable description |
 | `crew` | No | Vessel-level crew overrides (merged with fleet crew) |
@@ -118,6 +117,7 @@ includes:
 ## Path Resolution
 
 - **Vessel targets**: Resolve relative to the manifest directory that defines the vessel
+- **Omitted vessel targets**: Resolve to `<manifest directory>/<vessel name>`
 - **Crew paths**: Resolve relative to the manifest that defines the crew section
 - **Absolute paths** and `~` (home directory) are expanded
 - Vessel targets should stay inside the fleet root directory tree for portable relative paths between siblings (required for cross-vessel permissions)

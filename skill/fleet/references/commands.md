@@ -32,6 +32,8 @@ fleet acquire <remote|path> [target] [--name <name>] [--description <text>] [--c
 
 Target paths are relative to the manifest directory. The vessel name is appended automatically (e.g. `acquire remote.git apps/` creates target `apps/vessel-name`).
 
+Manifest entries may omit `target`; Fleet then uses a directory named like the vessel next to the `.fleet.yml` that defines it.
+
 For local paths without an explicit target, fleet stores a relative path to the existing directory. If the repository is already tracked by a different fleet, fleet prompts to transfer it.
 
 ```bash

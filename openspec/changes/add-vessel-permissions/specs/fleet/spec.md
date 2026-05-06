@@ -6,9 +6,11 @@
 
 The Fleet manifest MUST define vessels (the Fleet term for individual git
 repositories) under a top-level `vessels` array. Each vessel MUST provide a
-unique `name`, a `remote` git URL, and a `target` directory where the
-repository will live on disk. Vessels MAY provide `description` text and MAY
-specify a `branch` name, which defaults to `main` when omitted.
+unique `name` and a `remote` git URL. Each vessel MAY provide a `target`
+directory where the repository will live on disk; when omitted, Fleet MUST
+default the target to a folder named like the vessel in the directory
+containing the `.fleet.yml` that defined it. Vessels MAY provide `description`
+text and MAY specify a `branch` name, which defaults to `main` when omitted.
 
 The manifest MAY declare a `crew` block at the fleet level. The `crew` block
 MAY contain a `coupled` field: an array of arrays, where each inner array
@@ -27,10 +29,18 @@ Invalid formats MUST raise a `FleetConfigError`.
 
 #### Scenario: Reject invalid entries
 
-- **GIVEN** a vessel entry is missing `name`, `remote`, or `target`
+- **GIVEN** a vessel entry is missing `name` or `remote`
 - **WHEN** Fleet loads the configuration
 - **THEN** the CLI rejects the manifest with a validation error describing
   the missing fields
+
+#### Scenario: Default target when omitted
+
+- **GIVEN** a manifest at `/work/.fleet.yml` defines a vessel with
+  `name: ocean-app`
+- **AND** omits `target`
+- **WHEN** Fleet loads the configuration
+- **THEN** the vessel target resolves to `/work/ocean-app`
 
 #### Scenario: Resolve relative target paths
 
