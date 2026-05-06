@@ -27,12 +27,13 @@ function toClaudePathPattern(pattern) {
 }
 
 /**
- * Translate a bash permission pattern to Claude's `Bash(cmd:*)` format.
+ * Translate a bash permission pattern to Claude's `Bash(<pattern>)` format.
  *
- * Supported input contract: the wildcard `*` may only appear as a standalone
- * catch-all (`"*"`) or as the final character of a prefix pattern (trailing `*`).
- * Embedded wildcards (e.g. `git commit -m "*"`) are ambiguous after slicing and
- * will produce a misleadingly broad pattern — these are rejected with a warning.
+ * Claude supports `*` wildcards at any position in Bash rules. Fleet keeps
+ * embedded wildcard patterns as-is, but preserves the historical conversion of
+ * simple trailing-prefix rules (`git status*` → `git status:*`). The standalone
+ * catch-all (`"*"`) is skipped because Fleet treats it as an abstract baseline
+ * default rather than emitting an unrestricted Claude Bash rule.
  *
  * @param {string} pattern - Raw bash pattern from agents.json.
  * @returns {string|null} Translated pattern, or null to skip the rule.
@@ -43,13 +44,8 @@ function toClaudeBashPattern(pattern) {
   }
   if (pattern.endsWith('*')) {
     const prefix = pattern.slice(0, -1);
-    // Embedded wildcard guard: if the remaining prefix still contains '*',
-    // the transformation would be lossy and produce an unintended broad pattern.
     if (prefix.includes('*')) {
-      console.warn(
-        `[warn] toClaudeBashPattern: pattern "${pattern}" has embedded wildcard(s); rule skipped. Only trailing '*' is supported.`,
-      );
-      return null;
+      return pattern;
     }
     return `${prefix}:*`;
   }
@@ -166,10 +162,10 @@ export function compileToOpencode(agentsJson = {}) {
  * Translation rules:
  * - `read` entries → `Read(<pattern>)` rules (path translation via `toClaudePathPattern`)
  * - `edit` entries → `Edit(<pattern>)`, `Write(<pattern>)`, `MultiEdit(<pattern>)` triplets
- * - `bash` entries → `Bash(<prefix>:*)` rules (pattern translation via `toClaudeBashPattern`)
+ * - `bash` entries → `Bash(<pattern>)` rules (pattern translation via `toClaudeBashPattern`)
  * - Permission levels `allow`, `deny`, and `ask` route to the corresponding array.
- * - The wildcard `"*"` pattern is dropped (Claude does not support open wildcards).
- * - Bash patterns with embedded wildcards are warned and dropped (trailing `*` only).
+ * - The wildcard `"*"` pattern is dropped instead of emitting an unrestricted Bash rule.
+ * - Bash patterns with embedded wildcards are preserved because Claude supports them.
  *
  * @param {object} [agentsJson={}] - Merged agents.json content.
  * @returns {{ permissions: { allow: string[], deny: string[], ask: string[] } }} Claude settings object.

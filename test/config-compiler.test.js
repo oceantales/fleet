@@ -219,18 +219,24 @@ test('compileToClaude: ask level for edit rules routes Edit/Write/MultiEdit to a
   assert.ok(compiled.permissions.ask.includes('MultiEdit(./**/*.env)'));
 });
 
-// toClaudeBashPattern — embedded wildcard guard
+// toClaudeBashPattern — embedded wildcard support
 
-test('toClaudeBashPattern: embedded wildcard logs warning and skips rule', () => {
+test('toClaudeBashPattern: embedded wildcards are preserved for Claude', () => {
   const warns = [];
   const originalWarn = console.warn;
   console.warn = (...args) => warns.push(args.join(' '));
   try {
     const compiled = compileToClaude({
-      bash: { 'git commit -m "*"*': 'allow' },
+      bash: {
+        'git -C * status*': 'allow',
+        '~/.config/opencode/skills/*/scripts/*': 'allow',
+        'git * main': 'ask',
+      },
     });
-    assert.ok(warns.some((w) => w.includes('embedded wildcard')));
-    assert.equal(compiled.permissions.allow.some((e) => e.startsWith('Bash(')), false);
+    assert.deepEqual(warns, []);
+    assert.ok(compiled.permissions.allow.includes('Bash(git -C * status*)'));
+    assert.ok(compiled.permissions.allow.includes('Bash(~/.config/opencode/skills/*/scripts/*)'));
+    assert.ok(compiled.permissions.ask.includes('Bash(git * main)'));
   } finally {
     console.warn = originalWarn;
   }
