@@ -204,13 +204,14 @@ Side effects:
 Distribute crew assets into vessel workspaces by creating relative symlinks.
 
 ```bash
-fleet crew muster [scope] [--dry-run] [--no-color]
-fleet muster [scope] [--dry-run] [--no-color]       # alias
+fleet crew muster [scope] [--dry-run] [--fit-out] [--no-color]
+fleet muster [scope] [--dry-run] [--fit-out] [--no-color]       # alias
 ```
 
 | Flag | Description |
 |------|-------------|
 | `--dry-run` | Preview planned symlink and config changes without writing |
+| `--fit-out` | Fit out missing per-vessel crew stubs under the crew repo `apps/` directory before symlinking |
 | `--no-color` | Disable colored muster output (recommended for automation/agents) |
 | `[scope]` | Vessel name, sub-fleet name, or manifest path to scope distribution |
 
@@ -223,6 +224,8 @@ Muster performs:
 6. Injects block content into AGENTS.md files
 7. Compiles cross-vessel permissions into assistant config files
 8. Manages `.git/info/exclude` entries for symlinked files
+
+When `--fit-out` is provided, muster also creates missing per-vessel crew stubs. Today this creates `apps/<vessel>/AGENTS.md` with a vessel-specific placeholder comment. Without the flag, missing `agents_md` sources still warn and are skipped.
 
 Muster is idempotent: running it multiple times produces the same result.
 

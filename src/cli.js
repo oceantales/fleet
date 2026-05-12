@@ -235,7 +235,7 @@ Options:
     }
     case 'muster': {
       console.log(`Usage:
-  fleet muster [vessel|sub-fleet|path] [--dry-run] [--no-color]
+  fleet muster [vessel|sub-fleet|path] [--dry-run] [--fit-out] [--no-color]
 
 Description:
   Alias for \"fleet crew muster\". Distribute crew files into vessel
@@ -244,9 +244,10 @@ Description:
   with local context and store findings.
 
 Options:
-  --dry-run      Show planned symlink and exclude changes without writing
-  --no-color     Disable colored muster output
-  -h, --help    Show this help message`);
+  --dry-run   Show planned symlink and exclude changes without writing
+  --fit-out   Fit out missing per-vessel crew stubs before symlinking
+  --no-color  Disable colored muster output
+  -h, --help  Show this help message`);
       return true;
     }
     case 'crew': {
@@ -280,7 +281,7 @@ Options:
     }
     case 'crew muster': {
       console.log(`Usage:
-  fleet crew muster [vessel|sub-fleet|path] [--dry-run] [--no-color]
+  fleet crew muster [vessel|sub-fleet|path] [--dry-run] [--fit-out] [--no-color]
 
 Description:
   Distribute crew files into vessel workspaces by creating relative symlinks.
@@ -288,9 +289,10 @@ Description:
   project, enabling them to work with local context and store findings.
 
 Options:
-  --dry-run      Show planned symlink and exclude changes without writing
-  --no-color     Disable colored muster output
-  -h, --help    Show this help message`);
+  --dry-run   Show planned symlink and exclude changes without writing
+  --fit-out   Fit out missing per-vessel crew stubs before symlinking
+  --no-color  Disable colored muster output
+  -h, --help  Show this help message`);
       return true;
     }
     case 'logbooks': {
@@ -509,12 +511,15 @@ async function main() {
 
   async function runMusterFromArgs(args) {
     let dryRun = false;
+    let fitOut = false;
     let noColor = false;
     let targetArg = null;
 
     for (const arg of args) {
       if (arg === '--dry-run') {
         dryRun = true;
+      } else if (arg === '--fit-out') {
+        fitOut = true;
       } else if (arg === '--no-color') {
         noColor = true;
       } else if (!arg.startsWith('-') && targetArg === null) {
@@ -529,6 +534,7 @@ async function main() {
     await withMusterColors(!noColor, () =>
       musterVessels(vessels, {
         dryRun,
+        fitOut,
         scope: targetArg,
         fleetCrew: fleet.crew,
         manifestGraph: fleet.manifestGraph,

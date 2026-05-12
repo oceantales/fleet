@@ -96,6 +96,12 @@ test('fleet crew init --help shows crew-init usage', { concurrency: false }, asy
   assert.match(output, /default: agents/);
 });
 
+test('fleet crew muster --help shows fit-out flag', { concurrency: false }, async () => {
+  const output = await runCliWithArgs(['crew', 'muster', '--help']);
+  assert.match(output, /--fit-out/);
+  assert.match(output, /Fit out missing per-vessel crew stubs/);
+});
+
 test('fleet status help includes verbose flag', { concurrency: false }, async () => {
   const output = await runCliWithArgs(['status', '--help']);
   assert.match(output, /-v, --verbose\s+Add target and remote lines for each vessel\./);

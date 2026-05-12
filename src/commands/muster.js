@@ -893,6 +893,48 @@ async function injectBlocks(vessel, crew, fleetCrew, options, summary) {
   }
 }
 
+async function ensureVesselAgentsMdSource(vessel, crew, fleetCrew, options) {
+  const { dryRun = false, fitOut = false } = options;
+  if (!fitOut || !crew.agents_md || (await pathExists(crew.agents_md))) {
+    return false;
+  }
+
+  const rootAgentsMd = fleetCrew?.agents_md;
+  if (!rootAgentsMd) {
+    return false;
+  }
+
+  const crewRepoRoot = path.dirname(rootAgentsMd);
+  if (vessel.target && path.resolve(vessel.target) === path.resolve(crewRepoRoot)) {
+    return false;
+  }
+
+  const sourcePath = path.resolve(crew.agents_md);
+  const appsRoot = path.resolve(crewRepoRoot, 'apps') + path.sep;
+  const vesselAppsRoot = path.resolve(crewRepoRoot, 'apps', vessel.name) + path.sep;
+  if (
+    !sourcePath.startsWith(appsRoot) ||
+    !sourcePath.startsWith(vesselAppsRoot) ||
+    path.basename(sourcePath) !== 'AGENTS.md'
+  ) {
+    console.warn(
+      `[warn] ${vessel.name}: refusing to create agents_md outside crew vessel apps dir: ${crew.agents_md}`,
+    );
+    return false;
+  }
+
+  const relSource = path.relative(process.cwd(), sourcePath);
+  if (dryRun) {
+    console.log(`[dry-run] fit out agents_md stub -> ${relSource}`);
+    return true;
+  }
+
+  await mkdir(path.dirname(sourcePath), { recursive: true });
+  await writeFile(sourcePath, buildStub(vessel.name, []), 'utf8');
+  console.log(`[fit-out] ${vessel.name}: created agents_md stub ${relSource}`);
+  return true;
+}
+
 /**
  * Distribute crew assets into a single vessel workspace.
  * @param {object} vessel
@@ -903,6 +945,7 @@ async function injectBlocks(vessel, crew, fleetCrew, options, summary) {
 export async function musterVessel(vessel, fleetCrew, options = {}) {
   const {
     dryRun = false,
+    fitOut = false,
     composedCargoSources = null,
     plannedGeneratedSources = null,
     rootManifestPath = null,
@@ -940,7 +983,13 @@ export async function musterVessel(vessel, fleetCrew, options = {}) {
   await injectBlocks(vessel, crew, vessel.fleetCrew ?? fleetCrew, options, summary);
 
   if (crew.agents_md) {
-    if (!(await pathExists(crew.agents_md))) {
+    const agentsMdPlanned = await ensureVesselAgentsMdSource(
+      vessel,
+      crew,
+      vessel.fleetCrew ?? fleetCrew,
+      { dryRun, fitOut },
+    );
+    if (!(await pathExists(crew.agents_md)) && !(dryRun && agentsMdPlanned)) {
       console.warn(`[warn] ${vessel.name}: agents_md source missing at ${crew.agents_md}`);
     } else {
       await distributeSymlink({
@@ -1011,6 +1060,7 @@ function mergeSummary(total, current) {
 export async function musterVessels(vessels, options = {}) {
   const {
     dryRun = false,
+    fitOut = false,
     scope = null,
     fleetCrew = null,
     manifestGraph,
@@ -1065,6 +1115,7 @@ export async function musterVessels(vessels, options = {}) {
       composedCargoSources: composition.generatedCargoSources.get(vessel.name) ?? null,
       plannedGeneratedSources: composition.plannedGeneratedSources,
       rootManifestPath,
+      fitOut,
     });
     mergeSummary(summary, vesselSummary);
   }

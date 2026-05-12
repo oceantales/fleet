@@ -36,7 +36,7 @@ Supported assistants:
 
 - Assistant and cargo identifiers must match `^[A-Za-z0-9._-]+$` and cannot include path separators or `..`.
 - Relative crew paths resolve against the manifest that defines them. Absolute paths and `~` are allowed.
-- Missing crew source paths emit warnings but do not block config load; muster skips missing direct sources for `agents_md`, `claude_md`, and `cargo`.
+- Missing crew source paths emit warnings but do not block config load; muster skips missing direct sources for `agents_md`, `claude_md`, and `cargo`. Use `fleet crew muster --fit-out` to create missing per-vessel crew stubs before symlinking; today this fits out `apps/<vessel>/AGENTS.md`.
 
 ## Cross-Vessel Permissions
 
@@ -132,7 +132,7 @@ When a vessel is removed from the manifest, its permission entries remain in the
 ## Commands
 
 - `fleet crew init` scaffolds the agents vessel and wires default crew paths.
-- `fleet crew muster` (alias: `fleet muster`) distributes symlinks into vessels.
+- `fleet crew muster` (alias: `fleet muster`) distributes symlinks into vessels; add `--fit-out` to create missing per-vessel crew stubs under the crew repo `apps/` directory.
 - `fleet logbooks` lists configured logbook berths per vessel.
 - `fleet logbooks search <pattern>` searches across logbook directories.
 - `fleet vessel flag <url> [--push]` assigns a vessel's remote and updates the manifest.

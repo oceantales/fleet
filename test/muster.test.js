@@ -213,6 +213,76 @@ test('muster applies crew-init vessel conventions when vessel crew is missing', 
   await assertSymlinkTarget(path.join(vesselRoot, 'AGENTS.md'), source.appAgentsMd);
 });
 
+test('muster creates missing conventional vessel AGENTS.md when requested', async () => {
+  const tempDir = await createTempDir('fleet-muster-fit-out-');
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+  const crewRoot = path.join(tempDir, 'agents');
+  const fleetAgentsMd = path.join(crewRoot, 'AGENTS.md');
+  const appAgentsMd = path.join(crewRoot, 'apps', 'api', 'AGENTS.md');
+
+  await mkdir(path.join(crewRoot, 'apps'), { recursive: true });
+  await writeFile(fleetAgentsMd, '# fleet agents\n', 'utf8');
+
+  const fleetCrew = {
+    assistants: ['claude'],
+    agents: [],
+    commands: [],
+    skills: [],
+    agents_md: fleetAgentsMd,
+    claude_md: null,
+    cargo: {},
+    logbooks: [],
+  };
+
+  await musterVessels(
+    [{ name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
+    {
+      fleetCrew,
+      rootManifestPath: path.join(tempDir, '.fleet.yml'),
+      fitOut: true,
+    },
+  );
+
+  assert.equal(await pathExists(appAgentsMd), true, 'missing app AGENTS.md should be created');
+  const content = await readFile(appAgentsMd, 'utf8');
+  assert.ok(content.includes('# Agent Instructions for `api`'));
+  assert.ok(content.includes('<!-- Add vessel-specific instructions here. -->'));
+  await assertSymlinkTarget(path.join(vesselRoot, 'AGENTS.md'), appAgentsMd);
+});
+
+test('muster leaves missing conventional vessel AGENTS.md absent unless requested', async () => {
+  const tempDir = await createTempDir('fleet-muster-fit-out-');
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+  const crewRoot = path.join(tempDir, 'agents');
+  const fleetAgentsMd = path.join(crewRoot, 'AGENTS.md');
+  const appAgentsMd = path.join(crewRoot, 'apps', 'api', 'AGENTS.md');
+
+  await mkdir(path.join(crewRoot, 'apps'), { recursive: true });
+  await writeFile(fleetAgentsMd, '# fleet agents\n', 'utf8');
+
+  const fleetCrew = {
+    assistants: ['claude'],
+    agents: [],
+    commands: [],
+    skills: [],
+    agents_md: fleetAgentsMd,
+    claude_md: null,
+    cargo: {},
+    logbooks: [],
+  };
+
+  const { warns } = await captureOutput(() =>
+    musterVessels(
+      [{ name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
+      { fleetCrew, rootManifestPath: path.join(tempDir, '.fleet.yml') },
+    ),
+  );
+
+  assert.equal(await pathExists(appAgentsMd), false);
+  assert.equal(await pathExists(path.join(vesselRoot, 'AGENTS.md')), false);
+  assert.ok(warns.some((line) => line.includes('agents_md source missing')));
+});
+
 test('muster fills missing vessel crew keys with crew-init vessel conventions', async () => {
   const tempDir = await createTempDir('fleet-muster-convention-');
   const vesselRoot = await setupVesselRepo(tempDir, 'api');
