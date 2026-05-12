@@ -186,6 +186,82 @@ test('muster creates symlinks for agents, commands, skills, root files, and carg
   await assertSymlinkTarget(path.join(vesselRoot, 'openspec'), source.cargoOpenSpec);
 });
 
+test('muster routes agent-specific commands only to their assistant', async () => {
+  const tempDir = await createTempDir('fleet-muster-cmd-routing-');
+  const source = await setupCrewSources(tempDir);
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+  const fleetCrew = makeFleetCrew(source);
+
+  // Add assistant-specific command files
+  await writeFile(path.join(source.commandsDir, 'deploy.opencode.md'), '# deploy opencode\n', 'utf8');
+  await writeFile(path.join(source.commandsDir, 'lint.claude.md'), '# lint claude\n', 'utf8');
+
+  await musterVessels(
+    [{ name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
+    { fleetCrew },
+  );
+
+  // Generic command still ships to both
+  await assertSymlinkTarget(
+    path.join(vesselRoot, '.claude', 'commands', 'check-style.md'),
+    path.join(source.commandsDir, 'check-style.md'),
+  );
+  await assertSymlinkTarget(
+    path.join(vesselRoot, '.opencode', 'commands', 'check-style.md'),
+    path.join(source.commandsDir, 'check-style.md'),
+  );
+
+  // opencode-specific command ships only to opencode (suffix stripped)
+  await assertSymlinkTarget(
+    path.join(vesselRoot, '.opencode', 'commands', 'deploy.md'),
+    path.join(source.commandsDir, 'deploy.opencode.md'),
+  );
+  assert.equal(
+    await pathExists(path.join(vesselRoot, '.claude', 'commands', 'deploy.md')),
+    false,
+    'claude should not receive opencode-specific command',
+  );
+
+  // claude-specific command ships only to claude (suffix stripped)
+  await assertSymlinkTarget(
+    path.join(vesselRoot, '.claude', 'commands', 'lint.md'),
+    path.join(source.commandsDir, 'lint.claude.md'),
+  );
+  assert.equal(
+    await pathExists(path.join(vesselRoot, '.opencode', 'commands', 'lint.md')),
+    false,
+    'opencode should not receive claude-specific command',
+  );
+});
+
+test('muster warns and skips unknown assistant suffixes on commands', async () => {
+  const tempDir = await createTempDir('fleet-muster-cmd-unknown-');
+  const source = await setupCrewSources(tempDir);
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+  const fleetCrew = makeFleetCrew(source);
+
+  await writeFile(path.join(source.commandsDir, 'task.unknown.md'), '# unknown task\n', 'utf8');
+
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = (message) => {
+    warnings.push(String(message));
+  };
+
+  try {
+    await musterVessels(
+      [{ name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
+      { fleetCrew },
+    );
+  } finally {
+    console.warn = originalWarn;
+  }
+
+  assert.ok(warnings.some((line) => line.includes('unknown assistant')));
+  assert.equal(await pathExists(path.join(vesselRoot, '.claude', 'commands', 'task.md')), false);
+  assert.equal(await pathExists(path.join(vesselRoot, '.opencode', 'commands', 'task.md')), false);
+});
+
 test('muster applies crew-init vessel conventions when vessel crew is missing', async () => {
   const tempDir = await createTempDir('fleet-muster-convention-');
   const vesselRoot = await setupVesselRepo(tempDir, 'api');

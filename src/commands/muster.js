@@ -689,9 +689,21 @@ async function distributeCommands(vessel, crew, summary, dryRun) {
         continue;
       }
 
+      const parsed = parseAgentFileName(entry.name, crew.assistants);
+      if (!parsed) {
+        continue;
+      }
+      if (parsed.unknownAssistant) {
+        console.warn(
+          `[warn] ${vessel.name}: skipping command ${entry.name} (unknown assistant ${parsed.unknownAssistant})`,
+        );
+        continue;
+      }
+
+      const assistants = parsed.assistant ? [parsed.assistant] : crew.assistants;
       const sourcePath = path.join(sourceDir, entry.name);
-      for (const assistant of crew.assistants) {
-        const targetPath = path.join(vessel.target, `.${assistant}`, 'commands', entry.name);
+      for (const assistant of assistants) {
+        const targetPath = path.join(vessel.target, `.${assistant}`, 'commands', `${parsed.baseName}.md`);
         if (claimedTargets.has(targetPath)) {
           continue;
         }
