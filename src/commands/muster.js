@@ -949,6 +949,24 @@ async function injectBlocks(vessel, crew, fleetCrew, options, summary) {
   const hostBlocks = crew.blocks?.filter((b) => b.isHostBlock) ?? [];
   const commonBlocks = crew.blocks?.filter((b) => !b.isHostBlock) ?? [];
 
+  // Discover vessel-specific host block from apps/<vessel>/config/blocks/hosts/%host%.md.
+  const vesselHostBlockPath = path.join(
+    crewRepoRoot,
+    'apps',
+    vessel.name,
+    'config',
+    'blocks',
+    'hosts',
+    `${os.hostname()}.md`,
+  );
+  if (await pathExists(vesselHostBlockPath)) {
+    const safeVesselId = vessel.name.toUpperCase().replace(/[^A-Z0-9]/g, '_');
+    hostBlocks.push({
+      id: `HOST-${safeVesselId}`,
+      source: vesselHostBlockPath,
+    });
+  }
+
   // Clean up stale host file when no host blocks are configured.
   if (hostBlocks.length === 0 && (await pathExists(hostFilePath))) {
     if (!dryRun) {
@@ -962,7 +980,8 @@ async function injectBlocks(vessel, crew, fleetCrew, options, summary) {
   // Ensure host file pattern is excluded from the crew repo.
   await addToGitExclude(crewRepoRoot, '**/AGENTS.*.md', dryRun);
 
-  if (!crew.blocks || crew.blocks.length === 0) {
+  const totalBlocks = commonBlocks.length + hostBlocks.length;
+  if (totalBlocks === 0) {
     return;
   }
 
