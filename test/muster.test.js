@@ -1,6 +1,7 @@
 import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, readlink, symlink, writeFile, lstat } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import {
   cleanBrokenSymlinks,
@@ -1702,6 +1703,38 @@ test('block injection: missing block source emits warning and muster continues',
 
   assert.ok(warns.some((w) => w.includes('source missing')), 'Warning should mention source missing');
   // Muster should still complete (vessel was checked out)
+});
+
+test('block injection: expands %host% placeholder in block source path', async () => {
+  const tempDir = await createTempDir('fleet-muster-blocks-host-');
+  const source = await setupCrewSourcesWithBlocks(tempDir);
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+
+  // Create a host-specific block source
+  const hostFile = path.join(source.crewRoot, 'config', `${os.hostname()}.md`);
+  await writeFile(hostFile, 'Host-specific rules here.\n', 'utf8');
+
+  const fleetCrew = {
+    assistants: ['claude'],
+    agents: [],
+    commands: [],
+    skills: [],
+    agents_md: source.agentsMd,
+    claude_md: null,
+    cargo: {},
+    logbooks: [],
+    blocks: [{ id: 'HOST', source: path.join(source.crewRoot, 'config', '%host%.md') }],
+  };
+
+  await musterVessels(
+    [{ name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
+    { fleetCrew },
+  );
+
+  const vesselAgentsMd = path.join(source.crewRoot, 'apps', 'api', 'AGENTS.md');
+  const content = await readFile(vesselAgentsMd, 'utf8');
+  assert.ok(content.includes('<!-- HOST:START -->'), 'START marker should be present');
+  assert.ok(content.includes('Host-specific rules here.'), 'Host-specific content should be injected');
 });
 
 test('block injection: blocks omitted from crew config preserves existing behaviour', async () => {

@@ -479,6 +479,31 @@ describe('blocks config', () => {
     assert.equal(config.crew.blocks[0].source, path.join(tempDir, 'config', 'security.md'));
   });
 
+  it('expands %host% placeholder in block source paths', async () => {
+    const tempDir = await createTempDir();
+    const hostFile = path.join(tempDir, 'config', `${os.hostname()}.md`);
+    await mkdir(path.dirname(hostFile), { recursive: true });
+    await writeFile(hostFile, 'Host-specific rules.\n', 'utf8');
+
+    await writeFile(
+      path.join(tempDir, '.fleet.yml'),
+      [
+        'crew:',
+        '  blocks:',
+        '    - id: HOST',
+        `      source: config/%host%.md`,
+        'vessels:',
+        '  - name: app',
+        '    remote: git@example.com:app.git',
+        '    target: repos/app',
+      ].join('\n'),
+      'utf8',
+    );
+
+    const config = await loadFleetConfig({ cwd: tempDir });
+    assert.equal(config.crew.blocks[0].source, hostFile);
+  });
+
   it('rejects invalid block id (lowercase)', async () => {
     const tempDir = await createTempDir();
     await writeFile(

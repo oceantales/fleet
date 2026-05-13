@@ -13,6 +13,7 @@ import path from 'path';
 import { mergeCoupled, parseAgentFileName, resolveCrewForVessel } from '../lib/crew.js';
 import { injectBlock, buildStub } from '../lib/blocks.js';
 import { isInsideFleetRoot, pathExists } from '../lib/manifest.js';
+import { expandBlockSource } from '../lib/paths.js';
 import { compileToClaude, compileToOpencode, mergeAgentsJson } from '../lib/config-compiler.js';
 import {
   buildCoupledMap,
@@ -824,14 +825,15 @@ async function injectBlocks(vessel, crew, fleetCrew, options, summary) {
   // Load block contents, warn and skip missing sources
   const loadedBlocks = [];
   for (const block of crew.blocks) {
-    if (!(await pathExists(block.source))) {
+    const sourcePath = expandBlockSource(block.source);
+    if (!(await pathExists(sourcePath))) {
       console.warn(
-        `[warn] ${vessel.name}: block "${block.id}" source missing at ${block.source}`,
+        `[warn] ${vessel.name}: block "${block.id}" source missing at ${sourcePath}`,
       );
       summary.blocks_skipped += 1;
       continue;
     }
-    const blockContent = await readFile(block.source, 'utf8');
+    const blockContent = await readFile(sourcePath, 'utf8');
     loadedBlocks.push({ id: block.id, content: blockContent.trimEnd() });
   }
 

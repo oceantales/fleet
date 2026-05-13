@@ -3,7 +3,7 @@ import { constants } from 'fs';
 import os from 'os';
 import path from 'path';
 import { parseSimpleYaml, SimpleYamlError } from './simple-yaml.js';
-import { expandHomePath } from './paths.js';
+import { expandBlockSource, expandHomePath } from './paths.js';
 
 const DEFAULT_CREW_ASSISTANTS = ['claude', 'opencode', 'codex', 'gemini'];
 const SAFE_IDENTIFIER_PATTERN = /^[A-Za-z0-9._-]+$/;
@@ -440,7 +440,7 @@ export class FleetConfigLoader {
       coupled: rawCrew.coupled.map((entry) => [...entry]),
       blocks: rawCrew.blocks.map((block) => ({
         id: block.id,
-        source: this.resolveTargetPath(block.source, manifestDir),
+        source: expandBlockSource(this.resolveTargetPath(block.source, manifestDir)),
       })),
       excludes: [...rawCrew.excludes],
     };

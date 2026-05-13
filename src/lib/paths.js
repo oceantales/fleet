@@ -10,3 +10,7 @@ export function expandHomePath(value) {
   }
   return value;
 }
+
+export function expandBlockSource(sourcePath) {
+  return sourcePath.replace(/%host%/g, os.hostname());
+}
