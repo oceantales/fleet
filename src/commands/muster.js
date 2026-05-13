@@ -1155,7 +1155,10 @@ export async function musterVessel(vessel, fleetCrew, options = {}) {
     } else {
       const hostFilePath = crew.agents_md.replace(/\.md$/, `.${os.hostname()}.md`);
       const hasHostBlocks = crew.blocks?.some((b) => b.isHostBlock) ?? false;
-      const useHostFile = hasHostBlocks || (await pathExists(hostFilePath));
+      const rootAgentsMd = (vessel.fleetCrew ?? fleetCrew)?.agents_md ?? crew.agents_md;
+      const crewRepoRoot = rootAgentsMd ? path.dirname(rootAgentsMd) : null;
+      const isCrewRepo = crewRepoRoot && path.resolve(vessel.target) === path.resolve(crewRepoRoot);
+      const useHostFile = !isCrewRepo && (hasHostBlocks || (await pathExists(hostFilePath)));
       await distributeSymlink({
         sourcePath: useHostFile ? hostFilePath : crew.agents_md,
         targetPath: path.join(vessel.target, 'AGENTS.md'),

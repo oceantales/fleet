@@ -1885,6 +1885,54 @@ test('block injection: strips old host blocks from AGENTS.md during migration', 
   assert.ok(hostContent.includes('New host rules.'), 'Host file should have new HOST block');
 });
 
+test('block injection: crew repo vessel symlinks to generic AGENTS.md, not host file', async () => {
+  const tempDir = await createTempDir('fleet-muster-crew-repo-host-');
+  const source = await setupCrewSourcesWithBlocks(tempDir);
+
+  // The crew repo itself is also a vessel (target = crewRoot)
+  const crewRoot = source.crewRoot;
+  await mkdir(path.join(crewRoot, '.git', 'info'), { recursive: true });
+  await writeFile(path.join(crewRoot, '.git', 'info', 'exclude'), '', 'utf8');
+
+  // Create a fleet-level host block
+  const hostFile = path.join(source.crewRoot, 'config', `${os.hostname()}.md`);
+  await writeFile(hostFile, 'Host rules.\n', 'utf8');
+
+  const fleetCrew = {
+    assistants: ['claude'],
+    agents: [],
+    commands: [],
+    skills: [],
+    agents_md: source.agentsMd,
+    claude_md: null,
+    cargo: {},
+    logbooks: [],
+    blocks: [
+      { id: 'SECURITY', source: source.securityMd, isHostBlock: false },
+      { id: 'HOST', source: hostFile, isHostBlock: true },
+    ],
+  };
+
+  // Vessel "agents" IS the crew repo itself
+  const vessel = {
+    name: 'agents',
+    target: crewRoot,
+    source: path.join(tempDir, '.fleet.yml'),
+  };
+
+  await musterVessels([vessel], { fleetCrew });
+
+  // Crew repo's own AGENTS.md should remain as a regular file — not turned into
+  // a broken symlink to AGENTS.<hostname>.md (injectBlocks is skipped for the
+  // crew repo, so the host file is never created there).
+  const agentsMdStat = await lstat(path.join(crewRoot, 'AGENTS.md'));
+  assert.equal(agentsMdStat.isSymbolicLink(), false, 'crew repo AGENTS.md should stay a regular file');
+
+  // No host file should be created inside the crew repo root
+  const hostFilePath = path.join(crewRoot, `AGENTS.${os.hostname()}.md`);
+  assert.equal(await pathExists(hostFilePath), false, 'crew repo should not get a host file');
+});
+
 test('block injection: auto-discovers vessel-specific host block from apps/<v>/config/blocks/hosts/%host%.md', async () => {
   const tempDir = await createTempDir('fleet-muster-vessel-host-blocks-');
   const source = await setupCrewSourcesWithBlocks(tempDir);
