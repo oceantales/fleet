@@ -504,6 +504,30 @@ describe('blocks config', () => {
     assert.equal(config.crew.blocks[0].source, hostFile);
   });
 
+  it('sets isHostBlock flag for blocks with %host% placeholder', async () => {
+    const tempDir = await createTempDir();
+    await writeFile(
+      path.join(tempDir, '.fleet.yml'),
+      [
+        'crew:',
+        '  blocks:',
+        '    - id: SECURITY',
+        '      source: config/security.md',
+        '    - id: HOST',
+        '      source: config/%host%.md',
+        'vessels:',
+        '  - name: app',
+        '    remote: git@example.com:app.git',
+        '    target: repos/app',
+      ].join('\n'),
+      'utf8',
+    );
+
+    const config = await loadFleetConfig({ cwd: tempDir });
+    assert.equal(config.crew.blocks[0].isHostBlock, false);
+    assert.equal(config.crew.blocks[1].isHostBlock, true);
+  });
+
   it('rejects invalid block id (lowercase)', async () => {
     const tempDir = await createTempDir();
     await writeFile(

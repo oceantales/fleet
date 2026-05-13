@@ -69,6 +69,23 @@ export function buildStub(vesselName, blocks) {
   return `${result}\n`;
 }
 
+/**
+ * Strip a block's markers and content from a content string.
+ *
+ * @param {string} content - The current file content.
+ * @param {string} blockId - The block identifier to strip.
+ * @returns {string} Content with the block removed.
+ */
+export function stripBlock(content, blockId) {
+  const startMarker = `<!-- ${blockId}:START -->`;
+  const endMarker = `<!-- ${blockId}:END -->`;
+  const pattern = new RegExp(
+    `${escapeRegex(startMarker)}[\\s\\S]*?${escapeRegex(endMarker)}\\n?`,
+    'g',
+  );
+  return content.replace(pattern, '');
+}
+
 function escapeRegex(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }

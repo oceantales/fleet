@@ -441,6 +441,7 @@ export class FleetConfigLoader {
       blocks: rawCrew.blocks.map((block) => ({
         id: block.id,
         source: expandBlockSource(this.resolveTargetPath(block.source, manifestDir)),
+        isHostBlock: block.source.includes('%host%'),
       })),
       excludes: [...rawCrew.excludes],
     };

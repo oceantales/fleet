@@ -1737,6 +1737,154 @@ test('block injection: expands %host% placeholder in block source path', async (
   assert.ok(content.includes('Host-specific rules here.'), 'Host-specific content should be injected');
 });
 
+test('block injection: host blocks go to AGENTS.<hostname>.md, common blocks to AGENTS.md', async () => {
+  const tempDir = await createTempDir('fleet-muster-host-blocks-');
+  const source = await setupCrewSourcesWithBlocks(tempDir);
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+
+  // Create a host-specific block source
+  const hostFile = path.join(source.crewRoot, 'config', `${os.hostname()}.md`);
+  await writeFile(hostFile, 'Host-specific rules here.\n', 'utf8');
+
+  const perVesselAgentsMd = path.join(source.crewRoot, 'apps', 'api', 'AGENTS.md');
+  await mkdir(path.dirname(perVesselAgentsMd), { recursive: true });
+  await writeFile(perVesselAgentsMd, '# API vessel\n\nCustom content.\n', 'utf8');
+
+  const fleetCrew = {
+    assistants: ['claude'],
+    agents: [],
+    commands: [],
+    skills: [],
+    agents_md: source.agentsMd,
+    claude_md: null,
+    cargo: {},
+    logbooks: [],
+    blocks: [
+      { id: 'SECURITY', source: source.securityMd, isHostBlock: false },
+      { id: 'HOST', source: hostFile, isHostBlock: true },
+    ],
+  };
+
+  const vessel = {
+    name: 'api',
+    target: vesselRoot,
+    source: path.join(tempDir, '.fleet.yml'),
+    crew: { agents_md: perVesselAgentsMd },
+  };
+
+  await musterVessels([vessel], { fleetCrew });
+
+  const hostAgentsMd = perVesselAgentsMd.replace(/\.md$/, `.${os.hostname()}.md`);
+
+  // AGENTS.md should have SECURITY but NOT HOST
+  const commonContent = await readFile(perVesselAgentsMd, 'utf8');
+  assert.ok(commonContent.includes('Security rules here.'), 'AGENTS.md should contain SECURITY block');
+  assert.ok(commonContent.includes('Custom content.'), 'AGENTS.md should preserve manual content');
+  assert.ok(!commonContent.includes('Host-specific rules here.'), 'AGENTS.md should NOT contain HOST block');
+
+  // AGENTS.<hostname>.md should have both SECURITY and HOST
+  const hostContent = await readFile(hostAgentsMd, 'utf8');
+  assert.ok(hostContent.includes('Security rules here.'), 'Host file should contain SECURITY block');
+  assert.ok(hostContent.includes('Host-specific rules here.'), 'Host file should contain HOST block');
+  assert.ok(hostContent.includes('Custom content.'), 'Host file should preserve manual content');
+
+  // Vessel should be symlinked to the host file
+  await assertSymlinkTarget(path.join(vesselRoot, 'AGENTS.md'), hostAgentsMd);
+});
+
+test('block injection: host file is cleaned up when no host blocks exist', async () => {
+  const tempDir = await createTempDir('fleet-muster-host-cleanup-');
+  const source = await setupCrewSourcesWithBlocks(tempDir);
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+
+  const perVesselAgentsMd = path.join(source.crewRoot, 'apps', 'api', 'AGENTS.md');
+  await mkdir(path.dirname(perVesselAgentsMd), { recursive: true });
+  await writeFile(perVesselAgentsMd, '# API vessel\n', 'utf8');
+
+  const hostAgentsMd = perVesselAgentsMd.replace(/\.md$/, `.${os.hostname()}.md`);
+  // Pre-create a stale host file
+  await writeFile(hostAgentsMd, 'Stale host content.\n', 'utf8');
+
+  const fleetCrew = {
+    assistants: ['claude'],
+    agents: [],
+    commands: [],
+    skills: [],
+    agents_md: source.agentsMd,
+    claude_md: null,
+    cargo: {},
+    logbooks: [],
+    blocks: [{ id: 'SECURITY', source: source.securityMd, isHostBlock: false }],
+  };
+
+  const vessel = {
+    name: 'api',
+    target: vesselRoot,
+    source: path.join(tempDir, '.fleet.yml'),
+    crew: { agents_md: perVesselAgentsMd },
+  };
+
+  await musterVessels([vessel], { fleetCrew });
+
+  // Stale host file should be removed
+  assert.equal(await pathExists(hostAgentsMd), false, 'stale host file should be removed');
+
+  // Vessel should be symlinked to the generic AGENTS.md
+  await assertSymlinkTarget(path.join(vesselRoot, 'AGENTS.md'), perVesselAgentsMd);
+});
+
+test('block injection: strips old host blocks from AGENTS.md during migration', async () => {
+  const tempDir = await createTempDir('fleet-muster-host-migration-');
+  const source = await setupCrewSourcesWithBlocks(tempDir);
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+
+  const perVesselAgentsMd = path.join(source.crewRoot, 'apps', 'api', 'AGENTS.md');
+  await mkdir(path.dirname(perVesselAgentsMd), { recursive: true });
+  // Simulate an AGENTS.md that previously had a host block injected into it
+  await writeFile(
+    perVesselAgentsMd,
+    '# API vessel\n\n<!-- SECURITY:START -->\nSecurity rules here.\n<!-- SECURITY:END -->\n\n<!-- HOST:START -->\nOld host rules.\n<!-- HOST:END -->\n',
+    'utf8',
+  );
+
+  const hostFile = path.join(source.crewRoot, 'config', `${os.hostname()}.md`);
+  await writeFile(hostFile, 'New host rules.\n', 'utf8');
+
+  const fleetCrew = {
+    assistants: ['claude'],
+    agents: [],
+    commands: [],
+    skills: [],
+    agents_md: source.agentsMd,
+    claude_md: null,
+    cargo: {},
+    logbooks: [],
+    blocks: [
+      { id: 'SECURITY', source: source.securityMd, isHostBlock: false },
+      { id: 'HOST', source: hostFile, isHostBlock: true },
+    ],
+  };
+
+  const vessel = {
+    name: 'api',
+    target: vesselRoot,
+    source: path.join(tempDir, '.fleet.yml'),
+    crew: { agents_md: perVesselAgentsMd },
+  };
+
+  await musterVessels([vessel], { fleetCrew });
+
+  const commonContent = await readFile(perVesselAgentsMd, 'utf8');
+  assert.ok(commonContent.includes('Security rules here.'), 'AGENTS.md should still have SECURITY');
+  assert.ok(!commonContent.includes('Old host rules.'), 'AGENTS.md should no longer have old HOST block');
+  assert.ok(!commonContent.includes('New host rules.'), 'AGENTS.md should not have new HOST block');
+
+  const hostAgentsMd = perVesselAgentsMd.replace(/\.md$/, `.${os.hostname()}.md`);
+  const hostContent = await readFile(hostAgentsMd, 'utf8');
+  assert.ok(hostContent.includes('Security rules here.'), 'Host file should have SECURITY');
+  assert.ok(hostContent.includes('New host rules.'), 'Host file should have new HOST block');
+});
+
 test('block injection: blocks omitted from crew config preserves existing behaviour', async () => {
   const tempDir = await createTempDir('fleet-muster-blocks-');
   const source = await setupCrewSources(tempDir);
