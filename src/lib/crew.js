@@ -25,6 +25,10 @@ function mergePathListsWithPrecedence(fleetList, vesselList) {
   return merged;
 }
 
+function mergePluginsByDirectoryName(fleetPlugins, vesselPlugins) {
+  return mergePathListsWithPrecedence(fleetPlugins, vesselPlugins);
+}
+
 function mergeSkillsByDirectoryName(fleetSkills, vesselSkills) {
   // Merge by exact path, preserving vessel-first order so that distributeSkills'
   // claimedTargets set gives vessel-level skills precedence over fleet-level skills
@@ -117,6 +121,8 @@ export function resolveCrewForVessel(fleetCrew, vesselCrew, assistants = []) {
   const vesselCommands = toArray(vesselCrew?.commands);
   const fleetSkills = toArray(fleetCrew?.skills);
   const vesselSkills = toArray(vesselCrew?.skills);
+  const fleetPlugins = toArray(fleetCrew?.plugins);
+  const vesselPlugins = toArray(vesselCrew?.plugins);
   const fleetLogbooks = toArray(fleetCrew?.logbooks);
   const vesselLogbooks = toArray(vesselCrew?.logbooks);
   const fleetBlocks = Array.isArray(fleetCrew?.blocks) ? fleetCrew.blocks : [];
@@ -129,6 +135,7 @@ export function resolveCrewForVessel(fleetCrew, vesselCrew, assistants = []) {
     agents: mergePathListsWithPrecedence(fleetAgents, vesselAgents),
     commands: mergePathListsWithPrecedence(fleetCommands, vesselCommands),
     skills: mergeSkillsByDirectoryName(fleetSkills, vesselSkills),
+    plugins: mergePluginsByDirectoryName(fleetPlugins, vesselPlugins),
     agents_md: vesselCrew?.agents_md ?? fleetCrew?.agents_md ?? null,
     claude_md: vesselCrew?.claude_md ?? fleetCrew?.claude_md ?? null,
     cargo: mergeCargo(fleetCrew?.cargo, vesselCrew?.cargo),

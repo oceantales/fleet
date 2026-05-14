@@ -431,6 +431,7 @@ export class FleetConfigLoader {
       agents: rawCrew.agents.map((entry) => this.resolveTargetPath(entry, manifestDir)),
       commands: rawCrew.commands.map((entry) => this.resolveTargetPath(entry, manifestDir)),
       skills: rawCrew.skills.map((entry) => this.resolveTargetPath(entry, manifestDir)),
+      plugins: rawCrew.plugins.map((entry) => this.resolveTargetPath(entry, manifestDir)),
       agents_md:
         rawCrew.agents_md !== null ? this.resolveTargetPath(rawCrew.agents_md, manifestDir) : null,
       claude_md:
@@ -452,6 +453,7 @@ export class FleetConfigLoader {
       ...crew.agents,
       ...crew.commands,
       ...crew.skills,
+      ...crew.plugins,
       ...Object.values(crew.cargo).map((entry) => entry.source),
       ...(crew.agents_md ? [crew.agents_md] : []),
       ...(crew.claude_md ? [crew.claude_md] : []),
@@ -504,6 +506,7 @@ export class FleetConfigLoader {
       agents: this.normalizeCrewPathList(crewConfig.agents, `${contextLabel}.agents`),
       commands: this.normalizeCrewPathList(crewConfig.commands, `${contextLabel}.commands`),
       skills: this.normalizeCrewPathList(crewConfig.skills, `${contextLabel}.skills`),
+      plugins: this.normalizeCrewPathList(crewConfig.plugins, `${contextLabel}.plugins`),
       agents_md:
         crewConfig.agents_md === undefined
           ? null
@@ -566,6 +569,7 @@ export class FleetConfigLoader {
     const resolvedCrew = this.resolveCrewPaths(
       {
         ...rawCrew,
+        plugins: rawCrew.plugins ?? [],
         assistants: rawCrew.assistants ?? fleetAssistants,
       },
       path.dirname(sourcePath),

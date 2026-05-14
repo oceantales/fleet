@@ -133,7 +133,11 @@ export function mergeAgentsJson(base = {}, addon = {}) {
  */
 export function compileToOpencode(agentsJson = {}) {
   const permission = {};
-  const OPENCODE_TOPLEVEL_KEYS = new Set(['agent', 'model', 'lsp']);
+  const PERMISSION_KEYS = new Set([
+    'read', 'edit', 'bash', 'webfetch', 'task', 'skill',
+    'glob', 'grep', 'list', 'todoread', 'todowrite',
+    'external_directory', 'doom_loop',
+  ]);
   const toplevel = {};
 
   if (isPlainObject(agentsJson)) {
@@ -141,10 +145,10 @@ export function compileToOpencode(agentsJson = {}) {
       if (!isSafeKey(key)) {
         continue;
       }
-      if (OPENCODE_TOPLEVEL_KEYS.has(key)) {
-        toplevel[key] = cloneValue(value);
-      } else {
+      if (PERMISSION_KEYS.has(key)) {
         permission[key] = cloneValue(value);
+      } else {
+        toplevel[key] = cloneValue(value);
       }
     }
   }

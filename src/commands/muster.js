@@ -317,6 +317,9 @@ async function applyCrewInitVesselConventions(vessel, fleetCrew, rootManifestPat
   if (vesselCrew.skills === undefined) {
     vesselCrew.skills = [path.join(crewRoot, 'apps', vessel.name, 'skills')];
   }
+  if (vesselCrew.plugins === undefined) {
+    vesselCrew.plugins = [path.join(crewRoot, 'apps', vessel.name, 'plugins')];
+  }
   if (vesselCrew.agents_md === undefined) {
     vesselCrew.agents_md = path.join(crewRoot, 'apps', vessel.name, 'AGENTS.md');
   }
@@ -722,13 +725,38 @@ async function distributeSkills(vessel, crew, summary, dryRun) {
   for (const sourceDir of crew.skills) {
     const entries = await listDirectoryEntries(sourceDir);
     for (const entry of entries) {
-      if (!entry.isDirectory()) {
+      const sourcePath = path.join(sourceDir, entry.name);
+      const sourceStat = await stat(sourcePath);
+      if (!sourceStat.isDirectory()) {
         continue;
       }
 
-      const sourcePath = path.join(sourceDir, entry.name);
       for (const assistant of crew.assistants) {
         const targetPath = path.join(vessel.target, `.${assistant}`, 'skills', entry.name);
+        if (claimedTargets.has(targetPath)) {
+          continue;
+        }
+        claimedTargets.add(targetPath);
+        await distributeSymlink({ sourcePath, targetPath, vessel, dryRun, summary });
+      }
+    }
+  }
+}
+
+async function distributePlugins(vessel, crew, summary, dryRun) {
+  const claimedTargets = new Set();
+
+  for (const sourceDir of crew.plugins) {
+    const entries = await listDirectoryEntries(sourceDir);
+    for (const entry of entries) {
+      const sourcePath = path.join(sourceDir, entry.name);
+      const sourceStat = await stat(sourcePath);
+      if (!sourceStat.isDirectory()) {
+        continue;
+      }
+
+      for (const assistant of crew.assistants) {
+        const targetPath = path.join(vessel.target, `.${assistant}`, 'plugins', entry.name);
         if (claimedTargets.has(targetPath)) {
           continue;
         }
@@ -761,6 +789,7 @@ async function cleanVesselBrokenLinks(vessel, crew, dryRun, summary) {
     addDir(path.join(vessel.target, `.${assistant}`, 'agents'));
     addDir(path.join(vessel.target, `.${assistant}`, 'commands'));
     addDir(path.join(vessel.target, `.${assistant}`, 'skills'));
+    addDir(path.join(vessel.target, `.${assistant}`, 'plugins'));
   }
 
   // Include parent directories of cargo targets so broken cargo symlinks
@@ -1139,6 +1168,7 @@ export async function musterVessel(vessel, fleetCrew, options = {}) {
   await distributeAgents(vessel, crew, summary, dryRun);
   await distributeCommands(vessel, crew, summary, dryRun);
   await distributeSkills(vessel, crew, summary, dryRun);
+  await distributePlugins(vessel, crew, summary, dryRun);
   await injectBlocks(vessel, crew, vessel.fleetCrew ?? fleetCrew, options, summary);
 
   if (crew.agents_md) {

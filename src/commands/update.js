@@ -46,6 +46,19 @@ export async function updateVessels(vessels) {
     try {
       await runGit(['rebase', `origin/${vessel.branch}`], { cwd: repoPath, capture: false });
       console.log(`[updated] ${vessel.name}: rebased ${vessel.branch} onto origin/${vessel.branch}`);
+
+      // Run post-update hooks if defined
+      if (Array.isArray(vessel.postUpdate) && vessel.postUpdate.length > 0) {
+        for (const hook of vessel.postUpdate) {
+          try {
+            const { execSync } = require('child_process');
+            execSync(hook, { cwd: repoPath, stdio: 'inherit' });
+            console.log(`[hook] ${vessel.name}: ran ${hook}`);
+          } catch (hookError) {
+            console.error(`[hook-error] ${vessel.name}: hook failed: ${hook} — ${hookError.message}`);
+          }
+        }
+      }
     } catch (error) {
       let aborted = false;
       try {
