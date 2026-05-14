@@ -1,6 +1,6 @@
 import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, readFile, readlink, symlink, writeFile, lstat } from 'node:fs/promises';
+import { mkdir, readFile, readlink, symlink, unlink, writeFile, lstat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -1923,14 +1923,74 @@ test('block injection: crew repo vessel symlinks to generic AGENTS.md, not host 
   await musterVessels([vessel], { fleetCrew });
 
   // Crew repo's own AGENTS.md should remain as a regular file — not turned into
-  // a broken symlink to AGENTS.<hostname>.md (injectBlocks is skipped for the
-  // crew repo, so the host file is never created there).
+  // a symlink to AGENTS.<hostname>.md.
   const agentsMdStat = await lstat(path.join(crewRoot, 'AGENTS.md'));
   assert.equal(agentsMdStat.isSymbolicLink(), false, 'crew repo AGENTS.md should stay a regular file');
 
-  // No host file should be created inside the crew repo root
+  // Host file should still be created for the crew repo vessel so host blocks
+  // are available there (they are stripped from the versioned AGENTS.md).
   const hostFilePath = path.join(crewRoot, `AGENTS.${os.hostname()}.md`);
-  assert.equal(await pathExists(hostFilePath), false, 'crew repo should not get a host file');
+  assert.equal(await pathExists(hostFilePath), true, 'crew repo should get a host file');
+  const hostContent = await readFile(hostFilePath, 'utf8');
+  assert.ok(hostContent.includes('Host rules.'), 'host file should contain HOST block');
+});
+
+test('block injection: crew repo vessel symlinks root AGENTS.md to per-vessel host file', async () => {
+  const tempDir = await createTempDir('fleet-muster-crew-repo-app-host-');
+  const source = await setupCrewSourcesWithBlocks(tempDir);
+  const crewRoot = source.crewRoot;
+  await mkdir(path.join(crewRoot, '.git', 'info'), { recursive: true });
+  await writeFile(path.join(crewRoot, '.git', 'info', 'exclude'), '', 'utf8');
+
+  // Per-vessel agents_md lives at apps/agents/AGENTS.md, distinct from root AGENTS.md.
+  const perVesselAgentsMd = path.join(crewRoot, 'apps', 'agents', 'AGENTS.md');
+  await mkdir(path.dirname(perVesselAgentsMd), { recursive: true });
+  await writeFile(perVesselAgentsMd, '# agents vessel\n', 'utf8');
+
+  // Remove the regular root AGENTS.md so the symlink can be created.
+  await unlink(path.join(crewRoot, 'AGENTS.md'));
+
+  const hostFile = path.join(source.crewRoot, 'config', `${os.hostname()}.md`);
+  await writeFile(hostFile, 'Host rules.\n', 'utf8');
+
+  const fleetCrew = {
+    assistants: ['claude'],
+    agents: [],
+    commands: [],
+    skills: [],
+    agents_md: source.agentsMd,
+    claude_md: null,
+    cargo: {},
+    logbooks: [],
+    blocks: [
+      { id: 'SECURITY', source: source.securityMd, isHostBlock: false },
+      { id: 'HOST', source: hostFile, isHostBlock: true },
+    ],
+  };
+
+  const vessel = {
+    name: 'agents',
+    target: crewRoot,
+    source: path.join(tempDir, '.fleet.yml'),
+    crew: { agents_md: perVesselAgentsMd },
+  };
+
+  await musterVessels([vessel], { fleetCrew });
+
+  // Per-vessel host file is created at apps/agents/AGENTS.<hostname>.md.
+  const perVesselHostFile = path.join(crewRoot, 'apps', 'agents', `AGENTS.${os.hostname()}.md`);
+  assert.equal(await pathExists(perVesselHostFile), true, 'per-vessel host file should be created');
+
+  // Root AGENTS.md should be a symlink pointing to the per-vessel host file.
+  const rootAgentsMd = path.join(crewRoot, 'AGENTS.md');
+  const rootStat = await lstat(rootAgentsMd);
+  assert.equal(rootStat.isSymbolicLink(), true, 'root AGENTS.md should be a symlink');
+  const linkValue = await readlink(rootAgentsMd);
+  assert.equal(
+    linkValue,
+    path.relative(crewRoot, perVesselHostFile),
+    'root AGENTS.md symlink should target the per-vessel host file',
+  );
 });
 
 test('block injection: auto-discovers vessel-specific host block from apps/<v>/config/blocks/hosts/%host%.md', async () => {

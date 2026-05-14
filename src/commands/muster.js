@@ -798,10 +798,13 @@ function deriveAgentsMdPaths(vessel, crew, fleetCrew) {
     return null;
   }
   const crewRepoRoot = path.dirname(rootAgentsMd);
+  const isCrewRepo = vessel.target && path.resolve(vessel.target) === path.resolve(crewRepoRoot);
   const targetPath =
     crew.agents_md && crew.agents_md !== rootAgentsMd
       ? crew.agents_md
-      : path.join(crewRepoRoot, 'apps', vessel.name, 'AGENTS.md');
+      : isCrewRepo
+        ? rootAgentsMd
+        : path.join(crewRepoRoot, 'apps', vessel.name, 'AGENTS.md');
   const hostFilePath = targetPath.replace(/\.md$/, `.${os.hostname()}.md`);
   return { targetPath, hostFilePath, crewRepoRoot };
 }
@@ -940,11 +943,6 @@ async function injectBlocks(vessel, crew, fleetCrew, options, summary) {
   }
 
   const { targetPath, hostFilePath, crewRepoRoot } = paths;
-
-  // Skip injection when the vessel IS the crew repo.
-  if (vessel.target && path.resolve(vessel.target) === path.resolve(crewRepoRoot)) {
-    return;
-  }
 
   const hostBlocks = crew.blocks?.filter((b) => b.isHostBlock) ?? [];
   const commonBlocks = crew.blocks?.filter((b) => !b.isHostBlock) ?? [];
@@ -1155,17 +1153,20 @@ export async function musterVessel(vessel, fleetCrew, options = {}) {
     } else {
       const hostFilePath = crew.agents_md.replace(/\.md$/, `.${os.hostname()}.md`);
       const hasHostBlocks = crew.blocks?.some((b) => b.isHostBlock) ?? false;
-      const rootAgentsMd = (vessel.fleetCrew ?? fleetCrew)?.agents_md ?? crew.agents_md;
-      const crewRepoRoot = rootAgentsMd ? path.dirname(rootAgentsMd) : null;
-      const isCrewRepo = crewRepoRoot && path.resolve(vessel.target) === path.resolve(crewRepoRoot);
-      const useHostFile = !isCrewRepo && (hasHostBlocks || (await pathExists(hostFilePath)));
-      await distributeSymlink({
-        sourcePath: useHostFile ? hostFilePath : crew.agents_md,
-        targetPath: path.join(vessel.target, 'AGENTS.md'),
-        vessel,
-        dryRun,
-        summary,
-      });
+      const useHostFile = hasHostBlocks || (await pathExists(hostFilePath));
+      const agentsMdSource = useHostFile ? hostFilePath : crew.agents_md;
+      const agentsMdTarget = path.join(vessel.target, 'AGENTS.md');
+      // Skip self-referential symlinks (e.g. crew-repo vessel whose per-vessel
+      // file lives at the target path itself).
+      if (path.resolve(agentsMdTarget) !== path.resolve(agentsMdSource)) {
+        await distributeSymlink({
+          sourcePath: agentsMdSource,
+          targetPath: agentsMdTarget,
+          vessel,
+          dryRun,
+          summary,
+        });
+      }
     }
   }
 
