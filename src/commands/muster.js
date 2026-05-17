@@ -548,6 +548,42 @@ async function composeVesselConfigs(vessels, fleetCrew, options, summary) {
     const opencodePath = path.join(vesselConfigDir, 'opencode.json');
     const claudePath = path.join(vesselConfigDir, 'claude-settings.json');
 
+    // Preserve topology permissions for vessels that exist in the generated
+    // config but are absent from the local fleet manifest. This prevents a
+    // machine with fewer checked-out vessels from stripping cross-vessel
+    // permissions that other machines (or future muster runs) rely on.
+    const existingOpencode = await readJsonFile(opencodePath);
+    if (existingOpencode) {
+      const computedExternal = Object.keys(opencodeConfig.permission?.external_directory || {});
+      const computedEdit = Object.keys(opencodeConfig.permission?.edit || {});
+      opencodeConfig = deepMergePermissions(existingOpencode, opencodeConfig);
+      const existingExternal = Object.keys(existingOpencode.permission?.external_directory || {});
+      const existingEdit = Object.keys(existingOpencode.permission?.edit || {});
+      const staleExternal = existingExternal.filter((k) => !computedExternal.includes(k));
+      const staleEdit = existingEdit.filter((k) => !computedEdit.includes(k));
+      if (staleExternal.length > 0 || staleEdit.length > 0) {
+        console.warn(
+          `[warn] ${vessel.name}: preserving existing topology permissions for vessels not in local fleet manifest`,
+        );
+      }
+    }
+
+    const existingClaude = await readJsonFile(claudePath);
+    if (existingClaude) {
+      const computedAllow = claudeConfig.permissions?.allow || [];
+      const computedDeny = claudeConfig.permissions?.deny || [];
+      claudeConfig = deepMergePermissions(existingClaude, claudeConfig);
+      const existingAllow = existingClaude.permissions?.allow || [];
+      const existingDeny = existingClaude.permissions?.deny || [];
+      const staleAllow = existingAllow.filter((k) => !computedAllow.includes(k));
+      const staleDeny = existingDeny.filter((k) => !computedDeny.includes(k));
+      if (staleAllow.length > 0 || staleDeny.length > 0) {
+        console.warn(
+          `[warn] ${vessel.name}: preserving existing topology permissions for vessels not in local fleet manifest`,
+        );
+      }
+    }
+
     generatedCargoSources.set(vessel.name, {
       opencode: opencodePath,
       claude_settings: claudePath,

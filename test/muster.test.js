@@ -1503,6 +1503,107 @@ test('muster composes single-vessel fleet with baseline config but no cross-vess
   assert.deepEqual(topologyDenies, []);
 });
 
+test('muster composition preserves topology permissions for vessels absent from local fleet', async () => {
+  // Simulate two machines sharing the same crew repo: machine A has vessels
+  // core, dogwatch, and lanyard; machine B only has core and dogwatch. Running
+  // muster on machine B must not strip topology entries for lanyard from the
+  // generated per-vessel configs.
+  const tempDir = await createTempDir('fleet-muster-preserve-topology-');
+  const source = await setupCrewSources(tempDir);
+  const coreRoot = await setupVesselRepo(tempDir, 'core');
+  const dogwatchRoot = await setupVesselRepo(tempDir, 'dogwatch');
+  const lanyardRoot = await setupVesselRepo(tempDir, 'lanyard');
+  const configDir = path.join(tempDir, 'crew', 'config');
+
+  await mkdir(configDir, { recursive: true });
+  await writeFile(
+    path.join(configDir, 'agents.json'),
+    JSON.stringify(
+      {
+        read: { '*': 'allow' },
+        edit: { '*': 'allow' },
+        bash: { '*': 'allow' },
+        webfetch: 'allow',
+      },
+      null,
+      2,
+    ) + '\n',
+    'utf8',
+  );
+
+  const fleetCrew = {
+    ...makeFleetCrew(source),
+    cargo: {
+      opencode: { source: path.join(configDir, 'opencode.json'), target: 'opencode.json' },
+      claude_settings: {
+        source: path.join(configDir, 'claude-settings.json'),
+        target: '.claude/settings.local.json',
+      },
+    },
+  };
+
+  // First muster: all three vessels present
+  await musterVessels(
+    [
+      { name: 'core', target: coreRoot, source: path.join(tempDir, '.fleet.yml') },
+      { name: 'dogwatch', target: dogwatchRoot, source: path.join(tempDir, '.fleet.yml') },
+      { name: 'lanyard', target: lanyardRoot, source: path.join(tempDir, '.fleet.yml') },
+    ],
+    { fleetCrew },
+  );
+
+  const coreClaudePath = path.join(tempDir, 'crew', 'apps', 'core', 'config', 'claude-settings.json');
+  const coreOpenCodePath = path.join(tempDir, 'crew', 'apps', 'core', 'config', 'opencode.json');
+
+  const coreClaudeFirst = JSON.parse(await readFile(coreClaudePath, 'utf8'));
+  assert.ok(
+    coreClaudeFirst.permissions.deny.includes('Edit(../lanyard/**)'),
+    'core should deny Edit(../lanyard/**) when lanyard is present',
+  );
+  assert.ok(
+    coreClaudeFirst.permissions.deny.includes('Edit(../dogwatch/**)'),
+    'core should deny Edit(../dogwatch/**) when dogwatch is present',
+  );
+
+  const coreOpenCodeFirst = JSON.parse(await readFile(coreOpenCodePath, 'utf8'));
+  assert.equal(coreOpenCodeFirst.permission.edit['../lanyard/**'], 'deny');
+  assert.equal(coreOpenCodeFirst.permission.edit['../dogwatch/**'], 'deny');
+
+  // Second muster: simulate machine B where lanyard is missing
+  const { warns } = await captureOutput(async () => {
+    await musterVessels(
+      [
+        { name: 'core', target: coreRoot, source: path.join(tempDir, '.fleet.yml') },
+        { name: 'dogwatch', target: dogwatchRoot, source: path.join(tempDir, '.fleet.yml') },
+      ],
+      { fleetCrew },
+    );
+  });
+
+  const coreClaudeSecond = JSON.parse(await readFile(coreClaudePath, 'utf8'));
+  assert.ok(
+    coreClaudeSecond.permissions.deny.includes('Edit(../lanyard/**)'),
+    'core should still deny Edit(../lanyard/**) after lanyard is removed from local fleet',
+  );
+  assert.ok(
+    coreClaudeSecond.permissions.deny.includes('Edit(../dogwatch/**)'),
+    'core should still deny Edit(../dogwatch/**) when dogwatch is present',
+  );
+
+  const coreOpenCodeSecond = JSON.parse(await readFile(coreOpenCodePath, 'utf8'));
+  assert.equal(
+    coreOpenCodeSecond.permission.edit['../lanyard/**'],
+    'deny',
+    'core opencode should still deny ../lanyard/** after lanyard is removed from local fleet',
+  );
+  assert.equal(coreOpenCodeSecond.permission.edit['../dogwatch/**'], 'deny');
+
+  assert.ok(
+    warns.some((w) => w.includes('preserving existing topology permissions for vessels not in local fleet manifest')),
+    'should warn about preserved topology permissions',
+  );
+});
+
 // Block injection tests
 
 test('block injection: appended into existing file with no markers', async () => {
