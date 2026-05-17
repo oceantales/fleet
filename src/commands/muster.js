@@ -158,6 +158,29 @@ async function readJsonFile(filePath, { warnPrefix = null } = {}) {
 }
 
 /**
+ * Extract apparent vessel names from stale topology permission keys.
+ *
+ * Relative topology entries produced by muster follow the pattern `../name/**`
+ * for OpenCode and `Capability(../name/**)` for Claude. This function parses
+ * that pattern and returns a sorted, deduplicated list of vessel name strings so
+ * that warning messages can name the missing vessels explicitly.
+ *
+ * @param {string[]} staleKeys - Keys present in the existing config but absent from the computed config.
+ * @returns {string[]} Sorted, deduplicated vessel names extracted from relative topology patterns.
+ */
+function extractVesselNamesFromTopologyKeys(staleKeys) {
+  const names = new Set();
+  for (const key of staleKeys) {
+    // Matches both OpenCode `../name/**` and Claude `Capability(../name/**)`.
+    const m = key.match(/(?:^|\()\.\.\/([^/]+)\/\*\*/);
+    if (m) {
+      names.add(m[1]);
+    }
+  }
+  return Array.from(names).sort();
+}
+
+/**
  * Filter vessels to those whose target directories lie within the fleet root.
  * Out-of-tree vessels are warned and excluded from the returned list.
  *
@@ -562,8 +585,12 @@ async function composeVesselConfigs(vessels, fleetCrew, options, summary) {
       const staleExternal = existingExternal.filter((k) => !computedExternal.includes(k));
       const staleEdit = existingEdit.filter((k) => !computedEdit.includes(k));
       if (staleExternal.length > 0 || staleEdit.length > 0) {
+        const missingVessels = extractVesselNamesFromTopologyKeys([...staleExternal, ...staleEdit]);
+        const detail = missingVessels.length > 0
+          ? `topology for ${missingVessels.join(', ')}`
+          : 'existing topology permissions';
         console.warn(
-          `[warn] ${vessel.name}: preserving existing topology permissions for vessels not in local fleet manifest`,
+          `[warn] ${vessel.name}: preserving ${detail} (not in local fleet manifest)`,
         );
       }
     }
@@ -578,8 +605,12 @@ async function composeVesselConfigs(vessels, fleetCrew, options, summary) {
       const staleAllow = existingAllow.filter((k) => !computedAllow.includes(k));
       const staleDeny = existingDeny.filter((k) => !computedDeny.includes(k));
       if (staleAllow.length > 0 || staleDeny.length > 0) {
+        const missingVessels = extractVesselNamesFromTopologyKeys([...staleAllow, ...staleDeny]);
+        const detail = missingVessels.length > 0
+          ? `topology for ${missingVessels.join(', ')}`
+          : 'existing topology permissions';
         console.warn(
-          `[warn] ${vessel.name}: preserving existing topology permissions for vessels not in local fleet manifest`,
+          `[warn] ${vessel.name}: preserving ${detail} (not in local fleet manifest)`,
         );
       }
     }

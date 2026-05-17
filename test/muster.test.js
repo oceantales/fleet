@@ -1599,8 +1599,8 @@ test('muster composition preserves topology permissions for vessels absent from 
   assert.equal(coreOpenCodeSecond.permission.edit['../dogwatch/**'], 'deny');
 
   assert.ok(
-    warns.some((w) => w.includes('preserving existing topology permissions for vessels not in local fleet manifest')),
-    'should warn about preserved topology permissions',
+    warns.some((w) => w.includes('preserving topology for lanyard (not in local fleet manifest)')),
+    'should warn about preserved topology permissions naming the missing vessel',
   );
 });
 
