@@ -157,27 +157,24 @@ async function readJsonFile(filePath, { warnPrefix = null } = {}) {
   }
 }
 
+// Relative topology pattern used by muster for OpenCode (`../name/**`) and
+// embedded inside Claude capability entries (`Capability(../name/**)`).
+const RELATIVE_TOPOLOGY_PATTERN = /(?:^|\()\.\.\/([^/]+)\/\*\*/;
+
 /**
- * Extract apparent vessel names from stale topology permission keys.
+ * Extract the vessel name from a single topology permission key.
  *
  * Relative topology entries produced by muster follow the pattern `../name/**`
- * for OpenCode and `Capability(../name/**)` for Claude. This function parses
- * that pattern and returns a sorted, deduplicated list of vessel name strings so
- * that warning messages can name the missing vessels explicitly.
+ * for OpenCode and `Capability(../name/**)` for Claude. Returns null for keys
+ * that don't match the relative topology shape (e.g. absolute paths, baseline
+ * security rules like `*.env`).
  *
- * @param {string[]} staleKeys - Keys present in the existing config but absent from the computed config.
- * @returns {string[]} Sorted, deduplicated vessel names extracted from relative topology patterns.
+ * @param {string} key - Permission key from a generated config file.
+ * @returns {string|null} Vessel name or null if the key isn't a relative topology entry.
  */
-function extractVesselNamesFromTopologyKeys(staleKeys) {
-  const names = new Set();
-  for (const key of staleKeys) {
-    // Matches both OpenCode `../name/**` and Claude `Capability(../name/**)`.
-    const m = key.match(/(?:^|\()\.\.\/([^/]+)\/\*\*/);
-    if (m) {
-      names.add(m[1]);
-    }
-  }
-  return Array.from(names).sort();
+function vesselNameFromTopologyKey(key) {
+  const m = typeof key === 'string' ? key.match(RELATIVE_TOPOLOGY_PATTERN) : null;
+  return m ? m[1] : null;
 }
 
 /**
@@ -571,48 +568,85 @@ async function composeVesselConfigs(vessels, fleetCrew, options, summary) {
     const opencodePath = path.join(vesselConfigDir, 'opencode.json');
     const claudePath = path.join(vesselConfigDir, 'claude-settings.json');
 
-    // Preserve topology permissions for vessels that exist in the generated
-    // config but are absent from the local fleet manifest. This prevents a
-    // machine with fewer checked-out vessels from stripping cross-vessel
-    // permissions that other machines (or future muster runs) rely on.
+    // Selectively preserve topology entries for vessels that appear in the
+    // existing generated config but are absent from the local fleet manifest.
+    // This keeps cross-vessel permissions intact on machines with fewer
+    // checked-out vessels (the file is committed to the crew repo and shared
+    // across machines). Crucially, we DO NOT merge the rest of the existing
+    // file — the freshly compiled config is the source of truth, which:
+    //   1. lets coupled-group changes propagate (stale denies are dropped)
+    //   2. avoids accumulating duplicate top-level array entries (e.g. plugin)
+    //      that a full deep-merge would create on every run.
+    // Only relative topology shapes (`../<name>/**` and `Capability(../<name>/**)`)
+    // are preserved, because absolute paths from another machine may not be
+    // valid on this host.
+    const preservedTopologyNames = new Set();
+
     const existingOpencode = await readJsonFile(opencodePath);
     if (existingOpencode) {
-      const computedExternal = Object.keys(opencodeConfig.permission?.external_directory || {});
-      const computedEdit = Object.keys(opencodeConfig.permission?.edit || {});
-      opencodeConfig = deepMergePermissions(existingOpencode, opencodeConfig);
-      const existingExternal = Object.keys(existingOpencode.permission?.external_directory || {});
-      const existingEdit = Object.keys(existingOpencode.permission?.edit || {});
-      const staleExternal = existingExternal.filter((k) => !computedExternal.includes(k));
-      const staleEdit = existingEdit.filter((k) => !computedEdit.includes(k));
-      if (staleExternal.length > 0 || staleEdit.length > 0) {
-        const missingVessels = extractVesselNamesFromTopologyKeys([...staleExternal, ...staleEdit]);
-        const detail = missingVessels.length > 0
-          ? `topology for ${missingVessels.join(', ')}`
-          : 'existing topology permissions';
-        console.warn(
-          `[warn] ${vessel.name}: preserving ${detail} (not in local fleet manifest)`,
-        );
+      const preservedExternal = {};
+      const preservedEdit = {};
+      for (const [key, value] of Object.entries(existingOpencode.permission?.external_directory || {})) {
+        const name = vesselNameFromTopologyKey(key);
+        if (name && !inTreeNames.has(name)) {
+          preservedExternal[key] = value;
+          preservedTopologyNames.add(name);
+        }
+      }
+      for (const [key, value] of Object.entries(existingOpencode.permission?.edit || {})) {
+        const name = vesselNameFromTopologyKey(key);
+        if (name && !inTreeNames.has(name)) {
+          preservedEdit[key] = value;
+          preservedTopologyNames.add(name);
+        }
+      }
+      if (Object.keys(preservedExternal).length > 0 || Object.keys(preservedEdit).length > 0) {
+        opencodeConfig.permission = opencodeConfig.permission || {};
+        opencodeConfig.permission.external_directory = {
+          ...preservedExternal,
+          ...(opencodeConfig.permission.external_directory || {}),
+        };
+        opencodeConfig.permission.edit = {
+          ...preservedEdit,
+          ...(opencodeConfig.permission.edit || {}),
+        };
       }
     }
 
     const existingClaude = await readJsonFile(claudePath);
     if (existingClaude) {
-      const computedAllow = claudeConfig.permissions?.allow || [];
-      const computedDeny = claudeConfig.permissions?.deny || [];
-      claudeConfig = deepMergePermissions(existingClaude, claudeConfig);
-      const existingAllow = existingClaude.permissions?.allow || [];
-      const existingDeny = existingClaude.permissions?.deny || [];
-      const staleAllow = existingAllow.filter((k) => !computedAllow.includes(k));
-      const staleDeny = existingDeny.filter((k) => !computedDeny.includes(k));
-      if (staleAllow.length > 0 || staleDeny.length > 0) {
-        const missingVessels = extractVesselNamesFromTopologyKeys([...staleAllow, ...staleDeny]);
-        const detail = missingVessels.length > 0
-          ? `topology for ${missingVessels.join(', ')}`
-          : 'existing topology permissions';
-        console.warn(
-          `[warn] ${vessel.name}: preserving ${detail} (not in local fleet manifest)`,
-        );
+      const preservedAllow = [];
+      const preservedDeny = [];
+      for (const entry of existingClaude.permissions?.allow || []) {
+        const name = vesselNameFromTopologyKey(entry);
+        if (name && !inTreeNames.has(name)) {
+          preservedAllow.push(entry);
+          preservedTopologyNames.add(name);
+        }
       }
+      for (const entry of existingClaude.permissions?.deny || []) {
+        const name = vesselNameFromTopologyKey(entry);
+        if (name && !inTreeNames.has(name)) {
+          preservedDeny.push(entry);
+          preservedTopologyNames.add(name);
+        }
+      }
+      if (preservedAllow.length > 0 || preservedDeny.length > 0) {
+        claudeConfig.permissions = claudeConfig.permissions || { allow: [], deny: [], ask: [] };
+        claudeConfig.permissions.allow = Array.from(
+          new Set([...preservedAllow, ...(claudeConfig.permissions.allow || [])]),
+        ).sort();
+        claudeConfig.permissions.deny = Array.from(
+          new Set([...preservedDeny, ...(claudeConfig.permissions.deny || [])]),
+        ).sort();
+      }
+    }
+
+    if (preservedTopologyNames.size > 0) {
+      const names = Array.from(preservedTopologyNames).sort();
+      console.warn(
+        `[warn] ${vessel.name}: preserving topology for ${names.join(', ')} (not in local fleet manifest)`,
+      );
     }
 
     generatedCargoSources.set(vessel.name, {

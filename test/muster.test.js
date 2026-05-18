@@ -1604,6 +1604,131 @@ test('muster composition preserves topology permissions for vessels absent from 
   );
 });
 
+test('muster composition applies new coupled groups by dropping stale denies', async () => {
+  // Regression test for fleet-bug-sandbox-coupled.md:
+  // After a coupled relationship is added between two vessels that are both
+  // in the local fleet, the previously-generated `deny` entry must be removed
+  // — not preserved by the existing-file merge.
+  const tempDir = await createTempDir('fleet-muster-coupled-update-');
+  const source = await setupCrewSources(tempDir);
+  const coreRoot = await setupVesselRepo(tempDir, 'core');
+  const lanyardRoot = await setupVesselRepo(tempDir, 'lanyard');
+  const configDir = path.join(tempDir, 'crew', 'config');
+
+  await mkdir(configDir, { recursive: true });
+  await writeFile(
+    path.join(configDir, 'agents.json'),
+    JSON.stringify({ read: { '*': 'allow' }, edit: { '*': 'allow' } }, null, 2) + '\n',
+    'utf8',
+  );
+
+  const baseFleetCrew = {
+    ...makeFleetCrew(source),
+    cargo: {
+      opencode: { source: path.join(configDir, 'opencode.json'), target: 'opencode.json' },
+      claude_settings: {
+        source: path.join(configDir, 'claude-settings.json'),
+        target: '.claude/settings.local.json',
+      },
+    },
+  };
+
+  const vessels = [
+    { name: 'core', target: coreRoot, source: path.join(tempDir, '.fleet.yml') },
+    { name: 'lanyard', target: lanyardRoot, source: path.join(tempDir, '.fleet.yml') },
+  ];
+
+  // First muster: not coupled — core should deny writes to ../lanyard/**.
+  await musterVessels(vessels, { fleetCrew: { ...baseFleetCrew, coupled: [] } });
+
+  const coreOpenCodePath = path.join(tempDir, 'crew', 'apps', 'core', 'config', 'opencode.json');
+  const coreClaudePath = path.join(tempDir, 'crew', 'apps', 'core', 'config', 'claude-settings.json');
+
+  const firstOpenCode = JSON.parse(await readFile(coreOpenCodePath, 'utf8'));
+  assert.equal(firstOpenCode.permission.edit['../lanyard/**'], 'deny');
+  const firstClaude = JSON.parse(await readFile(coreClaudePath, 'utf8'));
+  assert.ok(firstClaude.permissions.deny.includes('Edit(../lanyard/**)'));
+
+  // Second muster: now coupled — the previously written deny must be removed
+  // and replaced with allow entries.
+  await musterVessels(vessels, { fleetCrew: { ...baseFleetCrew, coupled: [['core', 'lanyard']] } });
+
+  const secondOpenCode = JSON.parse(await readFile(coreOpenCodePath, 'utf8'));
+  assert.ok(
+    !('../lanyard/**' in (secondOpenCode.permission.edit || {})),
+    'stale ../lanyard/** edit deny should be dropped after coupling is added',
+  );
+  assert.ok(
+    !(`${lanyardRoot}/**` in (secondOpenCode.permission.edit || {})),
+    'stale absolute lanyard edit deny should be dropped after coupling is added',
+  );
+
+  const secondClaude = JSON.parse(await readFile(coreClaudePath, 'utf8'));
+  assert.ok(
+    !secondClaude.permissions.deny.includes('Edit(../lanyard/**)'),
+    'stale Claude Edit deny should be dropped after coupling is added',
+  );
+  assert.ok(
+    secondClaude.permissions.allow.includes('Edit(../lanyard/**)'),
+    'Claude should now allow Edit(../lanyard/**) for coupled vessels',
+  );
+});
+
+test('muster composition does not duplicate plugin entries across runs', async () => {
+  // Regression test for fleet-bug-sandbox-coupled.md:
+  // Top-level array entries (e.g. `plugin`) must be replaced on each run, not
+  // unioned. A deep-merge of the previous file would accumulate duplicate
+  // entries indefinitely because array elements that are themselves arrays
+  // never deduplicate via Set identity.
+  const tempDir = await createTempDir('fleet-muster-plugin-dedup-');
+  const source = await setupCrewSources(tempDir);
+  const coreRoot = await setupVesselRepo(tempDir, 'core');
+  const configDir = path.join(tempDir, 'crew', 'config');
+
+  await mkdir(configDir, { recursive: true });
+  await writeFile(
+    path.join(configDir, 'agents.json'),
+    JSON.stringify(
+      {
+        read: { '*': 'allow' },
+        edit: { '*': 'allow' },
+        plugin: [
+          ['./.opencode/plugins/leeward-smart-title/index.js', { enabled: true }],
+        ],
+      },
+      null,
+      2,
+    ) + '\n',
+    'utf8',
+  );
+
+  const fleetCrew = {
+    ...makeFleetCrew(source),
+    cargo: {
+      opencode: { source: path.join(configDir, 'opencode.json'), target: 'opencode.json' },
+      claude_settings: {
+        source: path.join(configDir, 'claude-settings.json'),
+        target: '.claude/settings.local.json',
+      },
+    },
+  };
+
+  const vessels = [{ name: 'core', target: coreRoot, source: path.join(tempDir, '.fleet.yml') }];
+
+  for (let i = 0; i < 3; i += 1) {
+    await musterVessels(vessels, { fleetCrew });
+  }
+
+  const coreOpenCodePath = path.join(tempDir, 'crew', 'apps', 'core', 'config', 'opencode.json');
+  const compiled = JSON.parse(await readFile(coreOpenCodePath, 'utf8'));
+  assert.ok(Array.isArray(compiled.plugin), 'plugin should be an array');
+  assert.equal(
+    compiled.plugin.length,
+    1,
+    `plugin array should have exactly 1 entry after repeated muster runs, got ${compiled.plugin.length}`,
+  );
+});
+
 // Block injection tests
 
 test('block injection: appended into existing file with no markers', async () => {
