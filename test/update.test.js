@@ -92,3 +92,28 @@ test('updateVessels fetches dirty repos before skipping rebase', async () => {
   const statusLines = await runGitWithOutput(['status', '--porcelain'], { cwd: vesselDir });
   assert.ok(statusLines.includes('dirty.txt'));
 });
+
+test('updateVessels skips rebase and updated message when already up to date', async () => {
+  const { tempDir, remoteDir } = await createRemoteRepo();
+  const vesselDir = path.join(tempDir, 'vessel');
+  await initLocalRepo(vesselDir);
+  await writeFile(path.join(vesselDir, 'README.md'), 'initial\n', 'utf8');
+  await runGit(['add', 'README.md'], { cwd: vesselDir });
+  await runGit(['commit', '-m', 'chore: initial'], { cwd: vesselDir });
+  await runGit(['branch', '-M', 'main'], { cwd: vesselDir });
+  await runGit(['remote', 'add', 'origin', remoteDir], { cwd: vesselDir });
+  await runGit(['push', '-u', 'origin', 'main'], { cwd: vesselDir });
+
+  const beforeUpdate = await runGitWithOutput(['rev-parse', 'HEAD'], { cwd: vesselDir });
+
+  await updateVessels([
+    {
+      name: 'vessel',
+      branch: 'main',
+      target: vesselDir,
+    },
+  ]);
+
+  const afterUpdate = await runGitWithOutput(['rev-parse', 'HEAD'], { cwd: vesselDir });
+  assert.equal(afterUpdate, beforeUpdate);
+});

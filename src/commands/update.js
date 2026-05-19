@@ -44,6 +44,25 @@ export async function updateVessels(vessels) {
     }
 
     try {
+      const currentBranch = (
+        await runGit(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: repoPath, capture: true })
+      ).trim();
+      const headCommit = (
+        await runGit(['rev-parse', 'HEAD'], { cwd: repoPath, capture: true })
+      ).trim();
+      const originCommit = (
+        await runGit(['rev-parse', `origin/${vessel.branch}`], { cwd: repoPath, capture: true })
+      ).trim();
+
+      if (currentBranch === vessel.branch && headCommit === originCommit) {
+        console.info(`[up-to-date] ${vessel.name}`);
+        continue;
+      }
+    } catch {
+      // If any ref doesn't exist, proceed with rebase
+    }
+
+    try {
       await runGit(['rebase', `origin/${vessel.branch}`], { cwd: repoPath, capture: false });
       console.log(`[updated] ${vessel.name}: rebased ${vessel.branch} onto origin/${vessel.branch}`);
 
