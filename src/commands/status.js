@@ -209,9 +209,30 @@ async function collectExpectedCrewLinks(vessel, crew) {
 
       const sourcePath = path.join(sourceDir, entry.name);
       for (const assistant of crew.assistants) {
+        if (assistant === 'hermes') {
+          continue;
+        }
         addExpectedLink(
           expectedLinks,
           path.join(vessel.target, `.${assistant}`, 'skills', entry.name),
+          sourcePath,
+        );
+      }
+    }
+  }
+
+  if (crew.assistants.includes('hermes') && process.env.HERMES_HOME) {
+    const hermesSkillsDir = path.join(process.env.HERMES_HOME, 'skills');
+    if (await exists(hermesSkillsDir)) {
+      const entries = await listDirectoryEntries(hermesSkillsDir);
+      for (const entry of entries) {
+        if (!entry.isDirectory()) {
+          continue;
+        }
+        const sourcePath = path.join(hermesSkillsDir, entry.name);
+        addExpectedLink(
+          expectedLinks,
+          path.join(vessel.target, '.hermes', 'skills', entry.name),
           sourcePath,
         );
       }

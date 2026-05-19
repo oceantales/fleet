@@ -31,6 +31,7 @@ Supported assistants:
 - `opencode`
 - `codex`
 - `gemini`
+- `hermes` — skills are sourced from `$HERMES_HOME/skills/` instead of `crew.skills`
 
 ## Constraints and Path Resolution
 

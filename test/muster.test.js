@@ -2462,3 +2462,84 @@ test('muster does not log agents_md hint when agents/AGENTS.md does not exist', 
   const hint = logs.find((line) => line.includes('[info]') && line.includes('agents_md'));
   assert.equal(hint, undefined, 'should not emit info hint when conventional path does not exist');
 });
+
+test('muster symlinks hermes skills when hermes is configured and HERMES_HOME is set', async () => {
+  const tempDir = await createTempDir('fleet-muster-hermes-');
+  const source = await setupCrewSources(tempDir);
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+
+  // Set up mock HERMES_HOME with skills
+  const hermesHome = path.join(tempDir, 'hermes-home');
+  const hermesSkillsDir = path.join(hermesHome, 'skills');
+  await mkdir(path.join(hermesSkillsDir, 'review'), { recursive: true });
+  await mkdir(path.join(hermesSkillsDir, 'audit'), { recursive: true });
+  await writeFile(path.join(hermesSkillsDir, 'review', 'SKILL.md'), '# review\n', 'utf8');
+  await writeFile(path.join(hermesSkillsDir, 'audit', 'SKILL.md'), '# audit\n', 'utf8');
+
+  const originalHermesHome = process.env.HERMES_HOME;
+  process.env.HERMES_HOME = hermesHome;
+
+  try {
+    const fleetCrew = {
+      ...makeFleetCrew(source),
+      assistants: ['claude', 'hermes'],
+    };
+
+    await musterVessels(
+      [{ name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
+      { fleetCrew },
+    );
+
+    // Hermes skills should be symlinked
+    await assertSymlinkTarget(path.join(vesselRoot, '.hermes', 'skills', 'review'), path.join(hermesSkillsDir, 'review'));
+    await assertSymlinkTarget(path.join(vesselRoot, '.hermes', 'skills', 'audit'), path.join(hermesSkillsDir, 'audit'));
+
+    // Hermes skills should come from HERMES_HOME, not crew.skills
+    const hermesReviewLink = await readlink(path.join(vesselRoot, '.hermes', 'skills', 'review'));
+    assert.equal(path.resolve(path.dirname(path.join(vesselRoot, '.hermes', 'skills', 'review')), hermesReviewLink), path.join(hermesSkillsDir, 'review'));
+
+    // Git exclude should contain hermes entries
+    const exclude = await readFile(path.join(vesselRoot, '.git', 'info', 'exclude'), 'utf8');
+    const entries = exclude
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0);
+    assert.ok(entries.includes('.hermes/skills/review'));
+    assert.ok(entries.includes('.hermes/skills/audit'));
+  } finally {
+    if (originalHermesHome === undefined) {
+      delete process.env.HERMES_HOME;
+    } else {
+      process.env.HERMES_HOME = originalHermesHome;
+    }
+  }
+});
+
+test('muster skips hermes skills when HERMES_HOME is unset', async () => {
+  const tempDir = await createTempDir('fleet-muster-hermes-');
+  const source = await setupCrewSources(tempDir);
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+
+  const originalHermesHome = process.env.HERMES_HOME;
+  delete process.env.HERMES_HOME;
+
+  try {
+    const fleetCrew = {
+      ...makeFleetCrew(source),
+      assistants: ['claude', 'hermes'],
+    };
+
+    await musterVessels(
+      [{ name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
+      { fleetCrew },
+    );
+
+    assert.equal(await pathExists(path.join(vesselRoot, '.hermes', 'skills')), false);
+  } finally {
+    if (originalHermesHome === undefined) {
+      delete process.env.HERMES_HOME;
+    } else {
+      process.env.HERMES_HOME = originalHermesHome;
+    }
+  }
+});

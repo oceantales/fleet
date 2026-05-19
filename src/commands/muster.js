@@ -833,6 +833,9 @@ async function distributeSkills(vessel, crew, summary, dryRun) {
       }
 
       for (const assistant of crew.assistants) {
+        if (assistant === 'hermes') {
+          continue;
+        }
         const targetPath = path.join(vessel.target, `.${assistant}`, 'skills', entry.name);
         if (claimedTargets.has(targetPath)) {
           continue;
@@ -868,10 +871,43 @@ async function distributePlugins(vessel, crew, summary, dryRun) {
   }
 }
 
+async function distributeHermesSkills(vessel, crew, summary, dryRun) {
+  if (!crew.assistants.includes('hermes')) {
+    return;
+  }
+
+  const hermesHome = process.env.HERMES_HOME;
+  if (!hermesHome) {
+    return;
+  }
+
+  const hermesSkillsDir = path.join(hermesHome, 'skills');
+  if (!(await pathExists(hermesSkillsDir))) {
+    return;
+  }
+
+  const claimedTargets = new Set();
+  const entries = await listDirectoryEntries(hermesSkillsDir);
+  for (const entry of entries) {
+    const sourcePath = path.join(hermesSkillsDir, entry.name);
+    const sourceStat = await stat(sourcePath);
+    if (!sourceStat.isDirectory()) {
+      continue;
+    }
+
+    const targetPath = path.join(vessel.target, '.hermes', 'skills', entry.name);
+    if (claimedTargets.has(targetPath)) {
+      continue;
+    }
+    claimedTargets.add(targetPath);
+    await distributeSymlink({ sourcePath, targetPath, vessel, dryRun, summary });
+  }
+}
+
 // All assistant names that fleet has ever supported.  Scanning every name
 // (not just the currently configured ones) ensures that stale symlinks left
 // behind after an assistant is removed from the manifest are cleaned up.
-const ALL_KNOWN_ASSISTANTS = ['claude', 'opencode', 'codex', 'gemini'];
+const ALL_KNOWN_ASSISTANTS = ['claude', 'opencode', 'codex', 'gemini', 'hermes'];
 
 async function cleanVesselBrokenLinks(vessel, crew, dryRun, summary) {
   const seen = new Set();
@@ -1270,6 +1306,7 @@ export async function musterVessel(vessel, fleetCrew, options = {}) {
   await distributeCommands(vessel, crew, summary, dryRun);
   await distributeSkills(vessel, crew, summary, dryRun);
   await distributePlugins(vessel, crew, summary, dryRun);
+  await distributeHermesSkills(vessel, crew, summary, dryRun);
   await injectBlocks(vessel, crew, vessel.fleetCrew ?? fleetCrew, options, summary);
 
   if (crew.agents_md) {
