@@ -2463,18 +2463,15 @@ test('muster does not log agents_md hint when agents/AGENTS.md does not exist', 
   assert.equal(hint, undefined, 'should not emit info hint when conventional path does not exist');
 });
 
-test('muster symlinks hermes skills when hermes is configured and HERMES_HOME is set', async () => {
+test('muster symlinks fleet skills into $HERMES_HOME/skills/ when hermes is configured', async () => {
   const tempDir = await createTempDir('fleet-muster-hermes-');
   const source = await setupCrewSources(tempDir);
   const vesselRoot = await setupVesselRepo(tempDir, 'api');
 
-  // Set up mock HERMES_HOME with skills
+  // Set up mock HERMES_HOME (a git repo so exclude works)
   const hermesHome = path.join(tempDir, 'hermes-home');
-  const hermesSkillsDir = path.join(hermesHome, 'skills');
-  await mkdir(path.join(hermesSkillsDir, 'review'), { recursive: true });
-  await mkdir(path.join(hermesSkillsDir, 'audit'), { recursive: true });
-  await writeFile(path.join(hermesSkillsDir, 'review', 'SKILL.md'), '# review\n', 'utf8');
-  await writeFile(path.join(hermesSkillsDir, 'audit', 'SKILL.md'), '# audit\n', 'utf8');
+  await mkdir(path.join(hermesHome, '.git', 'info'), { recursive: true });
+  await writeFile(path.join(hermesHome, '.git', 'info', 'exclude'), '', 'utf8');
 
   const originalHermesHome = process.env.HERMES_HOME;
   process.env.HERMES_HOME = hermesHome;
@@ -2490,22 +2487,22 @@ test('muster symlinks hermes skills when hermes is configured and HERMES_HOME is
       { fleetCrew },
     );
 
-    // Hermes skills should be symlinked
-    await assertSymlinkTarget(path.join(vesselRoot, '.hermes', 'skills', 'review'), path.join(hermesSkillsDir, 'review'));
-    await assertSymlinkTarget(path.join(vesselRoot, '.hermes', 'skills', 'audit'), path.join(hermesSkillsDir, 'audit'));
+    // Fleet skills should be symlinked into $HERMES_HOME/skills/
+    await assertSymlinkTarget(
+      path.join(hermesHome, 'skills', 'review'),
+      path.join(source.skillsDir, 'review'),
+    );
 
-    // Hermes skills should come from HERMES_HOME, not crew.skills
-    const hermesReviewLink = await readlink(path.join(vesselRoot, '.hermes', 'skills', 'review'));
-    assert.equal(path.resolve(path.dirname(path.join(vesselRoot, '.hermes', 'skills', 'review')), hermesReviewLink), path.join(hermesSkillsDir, 'review'));
+    // No .hermes/skills/* symlinks should be created inside the vessel
+    assert.equal(await pathExists(path.join(vesselRoot, '.hermes', 'skills', 'review')), false);
 
-    // Git exclude should contain hermes entries
-    const exclude = await readFile(path.join(vesselRoot, '.git', 'info', 'exclude'), 'utf8');
+    // Git exclude in $HERMES_HOME should contain the entries
+    const exclude = await readFile(path.join(hermesHome, '.git', 'info', 'exclude'), 'utf8');
     const entries = exclude
       .split(/\r?\n/)
       .map((line) => line.trim())
       .filter((line) => line.length > 0);
-    assert.ok(entries.includes('.hermes/skills/review'));
-    assert.ok(entries.includes('.hermes/skills/audit'));
+    assert.ok(entries.includes('skills/review'));
   } finally {
     if (originalHermesHome === undefined) {
       delete process.env.HERMES_HOME;
@@ -2515,7 +2512,7 @@ test('muster symlinks hermes skills when hermes is configured and HERMES_HOME is
   }
 });
 
-test('muster skips hermes skills when HERMES_HOME is unset', async () => {
+test('muster skips hermes when HERMES_HOME is unset', async () => {
   const tempDir = await createTempDir('fleet-muster-hermes-');
   const source = await setupCrewSources(tempDir);
   const vesselRoot = await setupVesselRepo(tempDir, 'api');
@@ -2534,7 +2531,8 @@ test('muster skips hermes skills when HERMES_HOME is unset', async () => {
       { fleetCrew },
     );
 
-    assert.equal(await pathExists(path.join(vesselRoot, '.hermes', 'skills')), false);
+    // No .hermes/skills/* symlinks should be created inside the vessel
+    assert.equal(await pathExists(path.join(vesselRoot, '.hermes', 'skills', 'review')), false);
   } finally {
     if (originalHermesHome === undefined) {
       delete process.env.HERMES_HOME;

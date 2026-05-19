@@ -871,8 +871,8 @@ async function distributePlugins(vessel, crew, summary, dryRun) {
   }
 }
 
-async function distributeHermesSkills(vessel, crew, summary, dryRun) {
-  if (!crew.assistants.includes('hermes')) {
+async function distributeHermesSkills(fleetCrew, summary, dryRun) {
+  if (!fleetCrew?.assistants?.includes('hermes')) {
     return;
   }
 
@@ -882,25 +882,27 @@ async function distributeHermesSkills(vessel, crew, summary, dryRun) {
   }
 
   const hermesSkillsDir = path.join(hermesHome, 'skills');
-  if (!(await pathExists(hermesSkillsDir))) {
-    return;
-  }
+  await ensureDir(hermesSkillsDir, dryRun);
 
+  const hermesVessel = { target: hermesHome, name: 'hermes' };
   const claimedTargets = new Set();
-  const entries = await listDirectoryEntries(hermesSkillsDir);
-  for (const entry of entries) {
-    const sourcePath = path.join(hermesSkillsDir, entry.name);
-    const sourceStat = await stat(sourcePath);
-    if (!sourceStat.isDirectory()) {
-      continue;
-    }
 
-    const targetPath = path.join(vessel.target, '.hermes', 'skills', entry.name);
-    if (claimedTargets.has(targetPath)) {
-      continue;
+  for (const sourceDir of toCrewPathList(fleetCrew.skills)) {
+    const entries = await listDirectoryEntries(sourceDir);
+    for (const entry of entries) {
+      const sourcePath = path.join(sourceDir, entry.name);
+      const sourceStat = await stat(sourcePath);
+      if (!sourceStat.isDirectory()) {
+        continue;
+      }
+
+      const targetPath = path.join(hermesSkillsDir, entry.name);
+      if (claimedTargets.has(targetPath)) {
+        continue;
+      }
+      claimedTargets.add(targetPath);
+      await distributeSymlink({ sourcePath, targetPath, vessel: hermesVessel, dryRun, summary });
     }
-    claimedTargets.add(targetPath);
-    await distributeSymlink({ sourcePath, targetPath, vessel, dryRun, summary });
   }
 }
 
@@ -1306,7 +1308,6 @@ export async function musterVessel(vessel, fleetCrew, options = {}) {
   await distributeCommands(vessel, crew, summary, dryRun);
   await distributeSkills(vessel, crew, summary, dryRun);
   await distributePlugins(vessel, crew, summary, dryRun);
-  await distributeHermesSkills(vessel, crew, summary, dryRun);
   await injectBlocks(vessel, crew, vessel.fleetCrew ?? fleetCrew, options, summary);
 
   if (crew.agents_md) {
@@ -1455,6 +1456,8 @@ export async function musterVessels(vessels, options = {}) {
     });
     mergeSummary(summary, vesselSummary);
   }
+
+  await distributeHermesSkills(fleetCrew, summary, dryRun);
 
   console.log(
     `[muster] created=${summary.created} updated=${summary.updated} skipped=${summary.skipped} removed=${summary.removed} topology_permissions_injected=${summary.topology_permissions_injected} blocks_injected=${summary.blocks_injected} blocks_skipped=${summary.blocks_skipped}`,

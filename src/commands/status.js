@@ -221,24 +221,6 @@ async function collectExpectedCrewLinks(vessel, crew) {
     }
   }
 
-  if (crew.assistants.includes('hermes') && process.env.HERMES_HOME) {
-    const hermesSkillsDir = path.join(process.env.HERMES_HOME, 'skills');
-    if (await exists(hermesSkillsDir)) {
-      const entries = await listDirectoryEntries(hermesSkillsDir);
-      for (const entry of entries) {
-        if (!entry.isDirectory()) {
-          continue;
-        }
-        const sourcePath = path.join(hermesSkillsDir, entry.name);
-        addExpectedLink(
-          expectedLinks,
-          path.join(vessel.target, '.hermes', 'skills', entry.name),
-          sourcePath,
-        );
-      }
-    }
-  }
-
   if (crew.agents_md) {
     addExpectedLink(expectedLinks, path.join(vessel.target, 'AGENTS.md'), crew.agents_md);
   }

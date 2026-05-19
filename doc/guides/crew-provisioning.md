@@ -31,7 +31,7 @@ Supported assistants:
 - `opencode`
 - `codex`
 - `gemini`
-- `hermes` — skills are sourced from `$HERMES_HOME/skills/` instead of `crew.skills`
+- `hermes` — fleet skills are symlinked into `$HERMES_HOME/skills/` (global); no per-vessel `.hermes/skills/` directory is created
 
 ## Constraints and Path Resolution
 
