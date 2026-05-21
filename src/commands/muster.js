@@ -11,7 +11,7 @@ import {
 } from 'fs/promises';
 import os from 'os';
 import path from 'path';
-import { mergeCoupled, parseAgentFileName, resolveCrewForVessel } from '../lib/crew.js';
+import { deriveCrewRootFromConfiguredPaths, mergeCoupled, parseAgentFileName, resolveCrewForVessel } from '../lib/crew.js';
 import { injectBlock, buildStub, stripBlock } from '../lib/blocks.js';
 import { isInsideFleetRoot, pathExists } from '../lib/manifest.js';
 import { expandBlockSource } from '../lib/paths.js';
@@ -228,57 +228,6 @@ function toCrewPathList(value) {
     return [value.trim()];
   }
   return [];
-}
-
-function deriveCrewRootFromConfiguredPaths(crewContext) {
-  if (!crewContext || typeof crewContext !== 'object') {
-    return null;
-  }
-
-  if (typeof crewContext.agents_md === 'string' && crewContext.agents_md.trim().length > 0) {
-    return path.dirname(crewContext.agents_md);
-  }
-
-  const directoryConventions = [
-    ['agents', 'agents'],
-    ['commands', 'commands'],
-    ['skills', 'skills'],
-  ];
-  for (const [key, expectedLeaf] of directoryConventions) {
-    const firstPath = toCrewPathList(crewContext[key])[0];
-    if (typeof firstPath !== 'string') {
-      continue;
-    }
-    const normalizedPath = firstPath.replace(/[\\/]+$/, '');
-    if (path.basename(normalizedPath) === expectedLeaf) {
-      return path.dirname(normalizedPath);
-    }
-  }
-
-  if (typeof crewContext.claude_md === 'string' && crewContext.claude_md.trim().length > 0) {
-    const normalizedPath = crewContext.claude_md.replace(/[\\/]+$/, '');
-    if (path.basename(normalizedPath) === 'CLAUDE.md') {
-      return path.dirname(normalizedPath);
-    }
-  }
-
-  for (const cargoEntry of Object.values(crewContext.cargo || {})) {
-    const cargoSource = cargoEntry?.source ?? cargoEntry;
-    if (typeof cargoSource !== 'string' || cargoSource.trim().length === 0) {
-      continue;
-    }
-
-    const normalizedSource = cargoSource.replace(/[\\/]+$/, '');
-    if (path.basename(path.dirname(normalizedSource)) !== 'config') {
-      continue;
-    }
-    if (!['opencode.json', 'claude-settings.json'].includes(path.basename(normalizedSource))) {
-      continue;
-    }
-    return path.dirname(path.dirname(normalizedSource));
-  }
-
-  return null;
 }
 
 async function resolveConventionalCrewRoot(vessel, crewContext, rootManifestPath = null) {

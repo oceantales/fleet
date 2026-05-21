@@ -2,6 +2,7 @@ import { mkdir, access } from 'fs/promises';
 import { constants } from 'fs';
 import path from 'path';
 import { runGit } from '../lib/git.js';
+import { findCrewVessel } from '../lib/crew.js';
 import { musterVessel } from './muster.js';
 
 async function exists(filePath) {
@@ -22,7 +23,12 @@ export async function checkoutVessels(
   vessels,
   { muster = false, fleetCrew = null, dryRun = false } = {},
 ) {
-  for (const vessel of vessels) {
+  const crewVessel = findCrewVessel(vessels, fleetCrew);
+  const orderedVessels = crewVessel
+    ? [crewVessel, ...vessels.filter((v) => v.name !== crewVessel.name)]
+    : vessels;
+
+  for (const vessel of orderedVessels) {
     const destination = vessel.target;
     const alreadyExists = await exists(destination);
 

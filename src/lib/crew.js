@@ -1,6 +1,6 @@
 import path from 'path';
 
-function toArray(value) {
+export function toArray(value) {
   if (Array.isArray(value)) {
     return value;
   }
@@ -147,3 +147,63 @@ export function resolveCrewForVessel(fleetCrew, vesselCrew, assistants = []) {
 }
 
 export { mergeCargo, mergeLogbooks, mergeCoupled };
+
+export function deriveCrewRootFromConfiguredPaths(crewContext) {
+  if (!crewContext || typeof crewContext !== 'object') {
+    return null;
+  }
+
+  if (typeof crewContext.agents_md === 'string' && crewContext.agents_md.trim().length > 0) {
+    return path.dirname(crewContext.agents_md);
+  }
+
+  const directoryConventions = [
+    ['agents', 'agents'],
+    ['commands', 'commands'],
+    ['skills', 'skills'],
+  ];
+  for (const [key, expectedLeaf] of directoryConventions) {
+    const firstPath = toArray(crewContext[key])[0];
+    if (typeof firstPath !== 'string') {
+      continue;
+    }
+    const normalizedPath = firstPath.replace(/[\\/]+$/, '');
+    if (path.basename(normalizedPath) === expectedLeaf) {
+      return path.dirname(normalizedPath);
+    }
+  }
+
+  if (typeof crewContext.claude_md === 'string' && crewContext.claude_md.trim().length > 0) {
+    const normalizedPath = crewContext.claude_md.replace(/[\\/]+$/, '');
+    if (path.basename(normalizedPath) === 'CLAUDE.md') {
+      return path.dirname(normalizedPath);
+    }
+  }
+
+  for (const cargoEntry of Object.values(crewContext.cargo || {})) {
+    const cargoSource = cargoEntry?.source ?? cargoEntry;
+    if (typeof cargoSource !== 'string' || cargoSource.trim().length === 0) {
+      continue;
+    }
+
+    const normalizedSource = cargoSource.replace(/[\\/]+$/, '');
+    if (path.basename(path.dirname(normalizedSource)) !== 'config') {
+      continue;
+    }
+    if (!['opencode.json', 'claude-settings.json'].includes(path.basename(normalizedSource))) {
+      continue;
+    }
+    return path.dirname(path.dirname(normalizedSource));
+  }
+
+  return null;
+}
+
+export function findCrewVessel(vessels, fleetCrew) {
+  const crewRoot = deriveCrewRootFromConfiguredPaths(fleetCrew);
+  if (!crewRoot) {
+    return null;
+  }
+  const resolvedCrewRoot = path.resolve(crewRoot);
+  return vessels.find((vessel) => path.resolve(vessel.target) === resolvedCrewRoot) ?? null;
+}

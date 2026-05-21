@@ -1,6 +1,7 @@
 import { access } from 'fs/promises';
 import { constants } from 'fs';
 import { ensureCleanWorkingTree, runGit } from '../lib/git.js';
+import { findCrewVessel } from '../lib/crew.js';
 
 async function exists(dirPath) {
   try {
@@ -11,8 +12,13 @@ async function exists(dirPath) {
   }
 }
 
-export async function updateVessels(vessels) {
-  for (const vessel of vessels) {
+export async function updateVessels(vessels, { fleetCrew = null } = {}) {
+  const crewVessel = findCrewVessel(vessels, fleetCrew);
+  const orderedVessels = crewVessel
+    ? [crewVessel, ...vessels.filter((v) => v.name !== crewVessel.name)]
+    : vessels;
+
+  for (const vessel of orderedVessels) {
     const repoPath = vessel.target;
     const isPresent = await exists(repoPath);
 

@@ -1057,7 +1057,7 @@ async function main() {
       break;
     }
     case 'update': {
-      await updateVessels(vessels);
+      await updateVessels(vessels, { fleetCrew: fleet.crew });
       break;
     }
     case 'push': {
