@@ -775,11 +775,10 @@ async function distributeSkills(vessel, crew, summary, dryRun) {
   for (const sourceDir of crew.skills) {
     const entries = await listDirectoryEntries(sourceDir);
     for (const entry of entries) {
-      const sourcePath = path.join(sourceDir, entry.name);
-      const sourceStat = await stat(sourcePath);
-      if (!sourceStat.isDirectory()) {
+      if (!entry.isDirectory()) {
         continue;
       }
+      const sourcePath = path.join(sourceDir, entry.name);
 
       for (const assistant of crew.assistants) {
         if (assistant === 'hermes') {
@@ -802,11 +801,10 @@ async function distributePlugins(vessel, crew, summary, dryRun) {
   for (const sourceDir of crew.plugins) {
     const entries = await listDirectoryEntries(sourceDir);
     for (const entry of entries) {
-      const sourcePath = path.join(sourceDir, entry.name);
-      const sourceStat = await stat(sourcePath);
-      if (!sourceStat.isDirectory()) {
+      if (!entry.isDirectory()) {
         continue;
       }
+      const sourcePath = path.join(sourceDir, entry.name);
 
       for (const assistant of crew.assistants) {
         const targetPath = path.join(vessel.target, `.${assistant}`, 'plugins', entry.name);
@@ -839,11 +837,10 @@ async function distributeHermesSkills(fleetCrew, summary, dryRun) {
   for (const sourceDir of toCrewPathList(fleetCrew.skills)) {
     const entries = await listDirectoryEntries(sourceDir);
     for (const entry of entries) {
-      const sourcePath = path.join(sourceDir, entry.name);
-      const sourceStat = await stat(sourcePath);
-      if (!sourceStat.isDirectory()) {
+      if (!entry.isDirectory()) {
         continue;
       }
+      const sourcePath = path.join(sourceDir, entry.name);
 
       const targetPath = path.join(hermesSkillsDir, entry.name);
       if (claimedTargets.has(targetPath)) {
