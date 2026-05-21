@@ -107,6 +107,24 @@ test('fleet status help includes verbose flag', { concurrency: false }, async ()
   assert.match(output, /-v, --verbose\s+Add target and remote lines for each vessel\./);
 });
 
+test('fleet vessel commission --help shows usage', { concurrency: false }, async () => {
+  const output = await runCliWithArgs(['vessel', 'commission', '--help']);
+  assert.match(output, /fleet vessel \[vessel\] commission/);
+  assert.match(output, /bootstrap script/);
+});
+
+test('fleet vessel sail --help shows usage', { concurrency: false }, async () => {
+  const output = await runCliWithArgs(['vessel', 'sail', '--help']);
+  assert.match(output, /fleet vessel \[vessel\] sail/);
+  assert.match(output, /start script/);
+});
+
+test('fleet vessel anchor --help shows usage', { concurrency: false }, async () => {
+  const output = await runCliWithArgs(['vessel', 'anchor', '--help']);
+  assert.match(output, /fleet vessel \[vessel\] anchor/);
+  assert.match(output, /stop script/);
+});
+
 test('fleet acquire --fleet accepts positional directory path', { concurrency: false }, async () => {
   const tempDir = await mkdtemp(path.join(os.tmpdir(), 'fleet-cli-'));
   const baseDir = path.join(tempDir, 'base');

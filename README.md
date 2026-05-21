@@ -73,10 +73,13 @@ fleet version
    fleet status lib    # Limit status to a vessel/sub-fleet/manifest path
    fleet status --deep # Group by sub-fleet and expand tree (use -a to show clean fleets)
    fleet status --backlog      # Show backlog tasks under each vessel (or set FLEET_STATUS_BACKLOG=true)
-   fleet vessel app backlog tasks list --plain   # Run backlog inside a vessel (auto-detects from cwd)
-   fleet abandon app   # Remove a vessel (adrift keeps files, --scuttle deletes)
-   fleet vessel app reanchor apps/              # Change vessel target path
-   fleet vessel app transfer ../other/.fleet.yml # Transfer vessel to another fleet
+    fleet vessel app backlog tasks list --plain   # Run backlog inside a vessel (auto-detects from cwd)
+    fleet vessel app commission                   # Bootstrap the vessel (DB, vendors, assets)
+    fleet vessel app sail                         # Start the vessel
+    fleet vessel app anchor                       # Stop the vessel
+    fleet abandon app   # Remove a vessel (adrift keeps files, --scuttle deletes)
+    fleet vessel app reanchor apps/              # Change vessel target path
+    fleet vessel app transfer ../other/.fleet.yml # Transfer vessel to another fleet
    fleet update        # Rebase clean branches onto their origin counterpart
    fleet push          # Push clean branches that are ahead of origin
    ```
@@ -105,9 +108,39 @@ When a vessel omits `target`, Fleet conventionally uses a folder with the same n
   - `--backlog` / `--no-backlog` — control whether backlog task lists are rendered (or set `FLEET_STATUS_BACKLOG=true|false`).
   - Hint: keep a steady watch with `watch -c -n 5 fleet status --deep -c`.
 - `fleet vessel [vessel] backlog [<args...>]` — runs the upstream `backlog` CLI inside a vessel’s target directory without manually `cd`‑ing. Provide a vessel name explicitly or run the command from a vessel directory to auto-detect it; everything after `backlog` is passed straight through to the `backlog` binary.
+- `fleet vessel [vessel] commission` — bootstrap the vessel (initialize databases, install vendors, compile assets). Runs `bin/bootstrap` by default; override via `scripts.bootstrap` in the manifest.
+- `fleet vessel [vessel] sail` — start the vessel and its dependencies. Runs `bin/start` by default; override via `scripts.start` in the manifest.
+- `fleet vessel [vessel] anchor` — stop the vessel. Runs `bin/stop` by default; override via `scripts.stop` in the manifest.
 - `fleet update` — fetches and rebases clean vessels onto their remote branch, skipping dirty or missing repositories with warnings.
 - `fleet version` — prints the installed Fleet version.
 - `fleet push` — fetches `origin` and pushes each clean vessel whose branch is ahead of `origin/<branch>`, skipping dirty, missing, or in-sync vessels.
+
+## Lifecycle Scripts
+
+Vessels can define lifecycle scripts that Fleet invokes with `fleet vessel [vessel] commission|sail|anchor`. Scripts run inside the vessel's target directory with inherited stdio.
+
+Default scripts:
+
+- `commission` → `bin/bootstrap`
+- `sail` → `bin/start`
+- `anchor` → `bin/stop`
+
+Configure defaults for the entire fleet or override per vessel:
+
+```yaml
+scripts:
+  bootstrap: bin/setup
+  start: docker compose up
+  stop: docker compose down
+
+vessels:
+  - name: api
+    remote: git@github.com:org/api.git
+    scripts:
+      start: [docker, compose, up, api]   # array form
+```
+
+Script values may be a string (executed in a shell) or an array of strings (executed directly). Vessel-level values override fleet-level defaults.
 
 ## Crew Provisioning
 

@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, mkdir, writeFile, chmod } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { runVesselBacklog } from '../src/commands/vessel.js';
+import { runVesselBacklog, runVesselScript } from '../src/commands/vessel.js';
 import { createBacklogStubScript } from './helpers/backlog-stub.js';
 
 function parseLogRecord(contents) {
@@ -124,4 +124,85 @@ test('runVesselBacklog propagates non-zero exit codes', { concurrency: false }, 
   } finally {
     restoreStubEnv(previousEnv);
   }
+});
+
+test('runVesselScript runs default bootstrap script', { concurrency: false }, async () => {
+  const vesselDir = await mkdtemp(path.join(os.tmpdir(), 'fleet-vessel-'));
+  const binDir = path.join(vesselDir, 'bin');
+  await mkdir(binDir, { recursive: true });
+  const scriptPath = path.join(binDir, 'bootstrap');
+  await writeFile(scriptPath, '#!/bin/sh\necho "bootstrapped"\n', 'utf8');
+  await chmod(scriptPath, 0o755);
+
+  const result = await runVesselScript({
+    vessels: [{ name: 'app', target: vesselDir }],
+    vesselArg: 'app',
+    scriptName: 'bootstrap',
+  });
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.vessel.name, 'app');
+});
+
+test('runVesselScript uses vessel-level script override', { concurrency: false }, async () => {
+  const vesselDir = await mkdtemp(path.join(os.tmpdir(), 'fleet-vessel-'));
+  const scriptPath = path.join(vesselDir, 'custom-start');
+  await writeFile(scriptPath, '#!/bin/sh\necho "custom"\n', 'utf8');
+  await chmod(scriptPath, 0o755);
+
+  const result = await runVesselScript({
+    vessels: [{ name: 'app', target: vesselDir, scripts: { start: './custom-start' } }],
+    vesselArg: 'app',
+    scriptName: 'start',
+  });
+  assert.equal(result.exitCode, 0);
+});
+
+test('runVesselScript supports array command form', { concurrency: false }, async () => {
+  const vesselDir = await mkdtemp(path.join(os.tmpdir(), 'fleet-vessel-'));
+
+  const result = await runVesselScript({
+    vessels: [{ name: 'app', target: vesselDir, scripts: { stop: ['sh', '-c', 'exit 0'] } }],
+    vesselArg: 'app',
+    scriptName: 'stop',
+  });
+  assert.equal(result.exitCode, 0);
+});
+
+test('runVesselScript propagates non-zero exit codes', { concurrency: false }, async () => {
+  const vesselDir = await mkdtemp(path.join(os.tmpdir(), 'fleet-vessel-'));
+
+  const result = await runVesselScript({
+    vessels: [{ name: 'app', target: vesselDir, scripts: { start: ['sh', '-c', 'exit 3'] } }],
+    vesselArg: 'app',
+    scriptName: 'start',
+  });
+  assert.equal(result.exitCode, 3);
+});
+
+test('runVesselScript returns shell exit code when default script is missing', async () => {
+  const vesselDir = await mkdtemp(path.join(os.tmpdir(), 'fleet-vessel-'));
+
+  const result = await runVesselScript({
+    vessels: [{ name: 'app', target: vesselDir }],
+    vesselArg: 'app',
+    scriptName: 'bootstrap',
+  });
+  assert.equal(result.exitCode, 127);
+});
+
+test('runVesselScript auto-detects vessel from cwd', { concurrency: false }, async () => {
+  const vesselDir = await mkdtemp(path.join(os.tmpdir(), 'fleet-vessel-'));
+  const binDir = path.join(vesselDir, 'bin');
+  await mkdir(binDir, { recursive: true });
+  const scriptPath = path.join(binDir, 'start');
+  await writeFile(scriptPath, '#!/bin/sh\necho "sailed"\n', 'utf8');
+  await chmod(scriptPath, 0o755);
+
+  const result = await runVesselScript({
+    vessels: [{ name: 'web', target: vesselDir }],
+    vesselArg: null,
+    scriptName: 'start',
+    cwd: vesselDir,
+  });
+  assert.equal(result.vessel.name, 'web');
 });

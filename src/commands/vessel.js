@@ -1,6 +1,7 @@
 import { access, readFile, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { detectVesselFromCwd } from '../lib/vessel-context.js';
 import { streamBacklogCommand } from '../lib/backlog.js';
 import { runGit } from '../lib/git.js';
@@ -138,6 +139,57 @@ export async function runVesselBacklog({ vessels, vesselArg, backlogArgs = [], c
 
   const exitCode = await streamBacklogCommand(backlogArgs, { cwd: vessel.target });
   return { exitCode, vessel };
+}
+
+const DEFAULT_SCRIPTS = {
+  bootstrap: 'bin/bootstrap',
+  start: 'bin/start',
+  stop: 'bin/stop',
+};
+
+function resolveScript(vessel, scriptName) {
+  if (vessel.scripts && scriptName in vessel.scripts) {
+    return vessel.scripts[scriptName];
+  }
+  return DEFAULT_SCRIPTS[scriptName];
+}
+
+export async function runVesselScript({ vessels, vesselArg, scriptName, cwd = process.cwd() }) {
+  const vessel = await resolveVessel({ vessels, vesselName: vesselArg, cwd });
+  await ensureTargetExists(vessel);
+
+  const script = resolveScript(vessel, scriptName);
+  if (!script) {
+    throw new Error(`Script "${scriptName}" is not configured for vessel "${vessel.name}".`);
+  }
+
+  let command;
+  let args;
+  let shell = false;
+  if (Array.isArray(script)) {
+    command = script[0];
+    args = script.slice(1);
+  } else {
+    command = script;
+    args = [];
+    shell = true;
+  }
+
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, {
+      cwd: vessel.target,
+      stdio: 'inherit',
+      shell,
+    });
+    child.on('error', reject);
+    child.on('close', (code, signal) => {
+      if (signal) {
+        reject(new Error(`Script terminated by signal ${signal}`));
+      } else {
+        resolve({ exitCode: code ?? 0, vessel });
+      }
+    });
+  });
 }
 
 async function ensureGitRepository(vessel) {

@@ -12,7 +12,7 @@ import { updateVessels } from './commands/update.js';
 import { pushVessels } from './commands/push.js';
 import { initFleetManifest } from './commands/init.js';
 import { acquireVessel } from './commands/acquire.js';
-import { flagVessel, runVesselBacklog } from './commands/vessel.js';
+import { flagVessel, runVesselBacklog, runVesselScript } from './commands/vessel.js';
 import { musterVessels } from './commands/muster.js';
 import { crewInit } from './commands/crew-init.js';
 import { listLogbooks, searchLogbooks } from './commands/logbooks.js';
@@ -142,7 +142,7 @@ function printUsage(topic) {
     return;
   }
 
-  console.log(`Fleet CLI\n\nUsage:\n  fleet <command> [options]\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  acquire         Acquire a vessel or include a sub-fleet (.fleet.yml)\n  abandon         Remove a vessel (adrift or scuttle)\n  checkout        Clone all missing vessels to their target paths\n  crew            Manage coding assistant crew (init, muster)\n  muster          Alias for \"crew muster\"\n  logbooks        Manage and search agent logbooks (research, reviews, etc.)\n  status          Show branch and git status per vessel (flags: -a|--all, -v|--verbose, --show-rebase, --backlog, --crew)\n  update          Rebase clean vessels onto their origin branch\n  push            Push clean branches that are ahead of origin\n  vessel          Vessel operations (flag, backlog, reanchor, transfer)\n  version         Print the installed Fleet version\n\nUse \"fleet help <command>\" for detailed examples and flags.`);
+  console.log(`Fleet CLI\n\nUsage:\n  fleet <command> [options]\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  acquire         Acquire a vessel or include a sub-fleet (.fleet.yml)\n  abandon         Remove a vessel (adrift or scuttle)\n  checkout        Clone all missing vessels to their target paths\n  crew            Manage coding assistant crew (init, muster)\n  muster          Alias for \"crew muster\"\n  logbooks        Manage and search agent logbooks (research, reviews, etc.)\n  status          Show branch and git status per vessel (flags: -a|--all, -v|--verbose, --show-rebase, --backlog, --crew)\n  update          Rebase clean vessels onto their origin branch\n  push            Push clean branches that are ahead of origin\n  vessel          Vessel operations (flag, backlog, reanchor, transfer, commission, sail, anchor)\n  version         Print the installed Fleet version\n\nUse \"fleet help <command>\" for detailed examples and flags.`);
 }
 
 function printCommandUsage(command) {
@@ -326,23 +326,33 @@ Options:
   fleet vessel [vessel] backlog [<args...>]
   fleet vessel [vessel] reanchor <new-target> [--name <new-name>]
   fleet vessel [vessel] transfer <target-manifest> [new-target]
+  fleet vessel [vessel] commission
+  fleet vessel [vessel] sail
+  fleet vessel [vessel] anchor
 
 Description:
   Manage vessel operations. Provide a vessel name or run from within a vessel
   berth to auto-detect it. This group of commands handles repo-specific
-  meta-tasks like flagging remotes or managing local backlogs.
+  meta-tasks like flagging remotes, managing local backlogs, or running
+  lifecycle scripts (commission, sail, anchor).
 
 Subcommands:
   flag         Set the vessel's remote URL
   backlog      Run backlog commands inside the vessel target
   reanchor     Move the vessel's target location within the fleet (optionally rename with --name)
   transfer     Transfer the vessel to another fleet manifest
+  commission   Bootstrap the vessel (databases, vendors, assets)
+  sail         Start the vessel and its dependencies
+  anchor       Stop the vessel
 
 Examples:
   fleet vessel ocean-app flag git@github.com:org/ocean-app.git --push
   fleet vessel ocean-app backlog tasks list --plain
   fleet vessel ocean-app reanchor apps/
   fleet vessel ocean-app reanchor apps/ --name ocean-service
+  fleet vessel ocean-app commission
+  fleet vessel ocean-app sail
+  fleet vessel ocean-app anchor
 
 Options:
   -h, --help    Show this help message`);
@@ -358,6 +368,52 @@ Description:
 
 Options:
   --push        Push the current branch to origin after updating
+  -h, --help    Show this help message`);
+      return true;
+    }
+    case 'vessel commission': {
+      console.log(`Usage:
+  fleet vessel [vessel] commission
+
+Description:
+  Commission a vessel for service. Runs the bootstrap script inside the
+  vessel's target directory to initialize databases, install vendors,
+  compile assets, and perform other one-time setup tasks.
+
+  The default script is bin/bootstrap. Override at fleet or vessel level
+  via the scripts.bootstrap manifest field.
+
+Options:
+  -h, --help    Show this help message`);
+      return true;
+    }
+    case 'vessel sail': {
+      console.log(`Usage:
+  fleet vessel [vessel] sail
+
+Description:
+  Set a vessel sailing. Runs the start script inside the vessel's target
+  directory to launch the application and its dependencies.
+
+  The default script is bin/start. Override at fleet or vessel level
+  via the scripts.start manifest field.
+
+Options:
+  -h, --help    Show this help message`);
+      return true;
+    }
+    case 'vessel anchor': {
+      console.log(`Usage:
+  fleet vessel [vessel] anchor
+
+Description:
+  Drop anchor on a vessel. Runs the stop script inside the vessel's target
+  directory to shut down the application and its dependencies.
+
+  The default script is bin/stop. Override at fleet or vessel level
+  via the scripts.stop manifest field.
+
+Options:
   -h, --help    Show this help message`);
       return true;
     }
@@ -472,8 +528,11 @@ async function main() {
     let usageTopic = normalizedCommand;
     if (normalizedCommand === 'crew' && commandArgs[0] && !commandArgs[0].startsWith('-')) {
       usageTopic = `crew ${commandArgs[0]}`;
-    } else if (normalizedCommand === 'vessel' && commandArgs.includes('flag')) {
-      usageTopic = 'vessel flag';
+    } else if (normalizedCommand === 'vessel') {
+      if (commandArgs.includes('flag')) usageTopic = 'vessel flag';
+      else if (commandArgs.includes('commission')) usageTopic = 'vessel commission';
+      else if (commandArgs.includes('sail')) usageTopic = 'vessel sail';
+      else if (commandArgs.includes('anchor')) usageTopic = 'vessel anchor';
     }
     if (!printCommandUsage(usageTopic)) {
       console.error(`Unknown command: ${normalizedCommand}`);
@@ -1069,13 +1128,19 @@ async function main() {
       const backlogIndex = commandArgs.indexOf('backlog');
       const reanchorIndex = commandArgs.indexOf('reanchor');
       const transferIndex = commandArgs.indexOf('transfer');
+      const commissionIndex = commandArgs.indexOf('commission');
+      const sailIndex = commandArgs.indexOf('sail');
+      const anchorIndex = commandArgs.indexOf('anchor');
 
       const hasFlag = flagIndex !== -1;
       const hasBacklog = backlogIndex !== -1;
       const hasReanchor = reanchorIndex !== -1;
       const hasTransfer = transferIndex !== -1;
+      const hasCommission = commissionIndex !== -1;
+      const hasSail = sailIndex !== -1;
+      const hasAnchor = anchorIndex !== -1;
 
-      const subcommandCount = [hasFlag, hasBacklog, hasReanchor, hasTransfer].filter(Boolean).length;
+      const subcommandCount = [hasFlag, hasBacklog, hasReanchor, hasTransfer, hasCommission, hasSail, hasAnchor].filter(Boolean).length;
 
       if (subcommandCount === 0) {
         printCommandUsage('vessel');
@@ -1084,7 +1149,7 @@ async function main() {
       }
 
       if (subcommandCount > 1) {
-        console.error('Use only one subcommand (flag, backlog, reanchor, or transfer) in a single vessel command.');
+        console.error('Use only one subcommand (flag, backlog, reanchor, transfer, commission, sail, or anchor) in a single vessel command.');
         process.exitCode = 1;
         return;
       }
@@ -1217,6 +1282,40 @@ async function main() {
           console.error(error.message ?? error);
           process.exitCode = 1;
         }
+        break;
+      }
+
+      async function runVesselScriptSubcommand(scriptIndex, scriptName) {
+        const preArgs = commandArgs.slice(0, scriptIndex);
+        if (preArgs.length > 1) {
+          console.error(`Provide at most one vessel argument before the ${scriptName} keyword.`);
+          process.exitCode = 1;
+          return;
+        }
+        const vesselArg = preArgs[0] ?? null;
+        try {
+          const { exitCode } = await runVesselScript({ vessels, vesselArg, scriptName, cwd: process.cwd() });
+          if (exitCode && exitCode !== 0) {
+            process.exitCode = exitCode;
+          }
+        } catch (error) {
+          console.error(error.message ?? error);
+          process.exitCode = 1;
+        }
+      }
+
+      if (hasCommission) {
+        await runVesselScriptSubcommand(commissionIndex, 'bootstrap');
+        break;
+      }
+
+      if (hasSail) {
+        await runVesselScriptSubcommand(sailIndex, 'start');
+        break;
+      }
+
+      if (hasAnchor) {
+        await runVesselScriptSubcommand(anchorIndex, 'stop');
         break;
       }
 

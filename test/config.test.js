@@ -216,3 +216,62 @@ test('errors when manifest missing entirely', async () => {
   const tempDir = await createTempDir();
   await assert.rejects(async () => loadFleetConfig({ cwd: tempDir }), FleetConfigError);
 });
+
+test('loads fleet-level scripts and applies to vessels', async () => {
+  const tempDir = await createTempDir();
+  await writeFile(
+    path.join(tempDir, '.fleet.yml'),
+    'scripts:\n  bootstrap: bin/setup\n  start: bin/server\n  stop: bin/halt\nvessels:\n  - name: app\n    remote: git@example.com:app.git\n    target: repos/app\n',
+    'utf8',
+  );
+
+  const config = await loadFleetConfig({ cwd: tempDir });
+  assert.deepEqual(config.scripts, {
+    bootstrap: 'bin/setup',
+    start: 'bin/server',
+    stop: 'bin/halt',
+  });
+  const vessel = config.vessels[0];
+  assert.deepEqual(vessel.scripts, {
+    bootstrap: 'bin/setup',
+    start: 'bin/server',
+    stop: 'bin/halt',
+  });
+});
+
+test('vessel-level scripts override fleet-level defaults', async () => {
+  const tempDir = await createTempDir();
+  await writeFile(
+    path.join(tempDir, '.fleet.yml'),
+    'scripts:\n  start: bin/server\nvessels:\n  - name: app\n    remote: git@example.com:app.git\n    target: repos/app\n    scripts:\n      start: [docker, compose, up]\n',
+    'utf8',
+  );
+
+  const config = await loadFleetConfig({ cwd: tempDir });
+  const vessel = config.vessels[0];
+  assert.deepEqual(vessel.scripts, {
+    start: ['docker', 'compose', 'up'],
+  });
+});
+
+test('errors on unknown script keys', async () => {
+  const tempDir = await createTempDir();
+  await writeFile(
+    path.join(tempDir, '.fleet.yml'),
+    'scripts:\n  unknown: bin/x\nvessels:\n  - name: app\n    remote: git@example.com:app.git\n    target: repos/app\n',
+    'utf8',
+  );
+
+  await assert.rejects(async () => loadFleetConfig({ cwd: tempDir }), /unknown key "unknown"/);
+});
+
+test('errors on empty script value', async () => {
+  const tempDir = await createTempDir();
+  await writeFile(
+    path.join(tempDir, '.fleet.yml'),
+    'scripts:\n  start: ""\nvessels:\n  - name: app\n    remote: git@example.com:app.git\n    target: repos/app\n',
+    'utf8',
+  );
+
+  await assert.rejects(async () => loadFleetConfig({ cwd: tempDir }), /non-empty string/);
+});

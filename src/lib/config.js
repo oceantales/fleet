@@ -34,8 +34,10 @@ export class FleetConfigLoader {
     this.manifestNames = new Map();
     this.includeGraph = new Map();
     this.manifestCrewMap = new Map();
+    this.manifestScriptsMap = new Map();
     this.rootManifestPath = null;
     this.rootCrew = null;
+    this.rootScripts = null;
   }
 
   async load() {
@@ -49,6 +51,7 @@ export class FleetConfigLoader {
       vessels,
       boats: vessels, // legacy alias for backward compatibility
       crew: this.rootCrew,
+      scripts: this.rootScripts,
     };
   }
 
@@ -123,6 +126,12 @@ export class FleetConfigLoader {
       this.rootCrew = manifestCrew;
     }
 
+    const manifestScripts = this.normalizeScripts(parsed?.scripts, `Manifest ${resolved} scripts`);
+    this.manifestScriptsMap.set(resolved, manifestScripts);
+    if (resolved === this.rootManifestPath) {
+      this.rootScripts = manifestScripts;
+    }
+
     const includes = Array.isArray(parsed?.includes) ? parsed.includes : [];
     const childManifests = [];
     for (const includeEntry of includes) {
@@ -144,7 +153,7 @@ export class FleetConfigLoader {
       if (vesselName) {
         manifestVesselNames.add(vesselName);
       }
-      await this.addVessel(vessel, resolved, manifestCrew);
+      await this.addVessel(vessel, resolved, manifestCrew, manifestScripts);
     }
   }
 
@@ -161,7 +170,7 @@ export class FleetConfigLoader {
     return vessels.length > 0 ? vessels : boats;
   }
 
-  async addVessel(vessel, sourcePath, fleetCrew) {
+  async addVessel(vessel, sourcePath, fleetCrew, fleetScripts) {
     if (typeof vessel !== 'object' || vessel === null) {
       throw new FleetConfigError(`Invalid vessel entry in ${sourcePath}; expected an object.`);
     }
@@ -191,6 +200,12 @@ export class FleetConfigLoader {
 
     const effectiveFleetCrew = fleetCrew ?? this.rootCrew;
 
+    const vesselScripts = this.normalizeScripts(
+      vessel?.scripts,
+      `Vessel "${name}" scripts in ${sourcePath}`,
+    );
+    const effectiveScripts = { ...(fleetScripts ?? {}), ...vesselScripts };
+
     const qualifier = this.deriveManifestQualifier(path.resolve(sourcePath));
     const vesselKey = `${path.resolve(sourcePath)}::${name}`;
 
@@ -205,6 +220,7 @@ export class FleetConfigLoader {
       qualifier,
       crew: vesselCrew,
       fleetCrew: effectiveFleetCrew ?? null,
+      scripts: effectiveScripts,
     });
   }
 
@@ -487,6 +503,47 @@ export class FleetConfigLoader {
       }
       return entry.trim();
     });
+  }
+
+  normalizeScripts(value, contextLabel) {
+    if (value === undefined) {
+      return {};
+    }
+
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      throw new FleetConfigError(`${contextLabel} must be an object.`);
+    }
+
+    const ALLOWED_KEYS = new Set(['bootstrap', 'start', 'stop']);
+    const scripts = {};
+
+    for (const [key, entry] of Object.entries(value)) {
+      if (!ALLOWED_KEYS.has(key)) {
+        throw new FleetConfigError(
+          `${contextLabel} contains unknown key "${key}". Allowed: bootstrap, start, stop.`,
+        );
+      }
+
+      if (typeof entry === 'string') {
+        if (entry.trim().length === 0) {
+          throw new FleetConfigError(`${contextLabel}.${key} must be a non-empty string.`);
+        }
+        scripts[key] = entry.trim();
+      } else if (Array.isArray(entry)) {
+        const arr = [];
+        for (let i = 0; i < entry.length; i += 1) {
+          if (typeof entry[i] !== 'string' || entry[i].trim().length === 0) {
+            throw new FleetConfigError(`${contextLabel}.${key}[${i}] must be a non-empty string.`);
+          }
+          arr.push(entry[i].trim());
+        }
+        scripts[key] = arr;
+      } else {
+        throw new FleetConfigError(`${contextLabel}.${key} must be a string or an array of strings.`);
+      }
+    }
+
+    return scripts;
   }
 
   normalizeCrewRaw(crewConfig, { contextLabel, defaultAssistants }) {
