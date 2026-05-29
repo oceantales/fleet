@@ -38,9 +38,9 @@ export async function checkoutVessels(
     }
 
     await ensureParentDirectory(destination);
-    console.log(`[clone] ${vessel.name}: git clone ${vessel.remote} ${destination}`);
+    console.log(`[clone] ${vessel.name}: git clone --recursive ${vessel.remote} ${destination}`);
     try {
-      await runGit(['clone', vessel.remote, destination], {
+      await runGit(['clone', '--recursive', vessel.remote, destination], {
         cwd: path.dirname(destination),
         capture: false,
       });
