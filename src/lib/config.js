@@ -4,6 +4,7 @@ import os from 'os';
 import path from 'path';
 import { parseSimpleYaml, SimpleYamlError } from './simple-yaml.js';
 import { expandBlockSource, expandHomePath } from './paths.js';
+import { getFlagshipChain, getSquadron } from './vessel-hierarchy.js';
 
 const DEFAULT_CREW_ASSISTANTS = ['claude', 'opencode', 'codex', 'gemini'];
 const SAFE_IDENTIFIER_PATTERN = /^[A-Za-z0-9._-]+$/;
@@ -45,6 +46,7 @@ export class FleetConfigLoader {
     this.rootManifestPath = path.resolve(manifestPath);
     await this.collectFromManifest(manifestPath, null);
     this.pruneUnknownCoupledPairs();
+    this.validateFlagships();
     const vessels = Array.from(this.vesselMap.values());
     return {
       manifestPath,
@@ -52,6 +54,10 @@ export class FleetConfigLoader {
       boats: vessels, // legacy alias for backward compatibility
       crew: this.rootCrew,
       scripts: this.rootScripts,
+      hierarchy: {
+        chainOf: (vessel) => getFlagshipChain(vessel, this.vesselMap),
+        squadronOf: (vessel) => getSquadron(vessel, this.vesselMap),
+      },
     };
   }
 
@@ -175,7 +181,7 @@ export class FleetConfigLoader {
       throw new FleetConfigError(`Invalid vessel entry in ${sourcePath}; expected an object.`);
     }
 
-    const { name, remote, description, branch, target } = vessel;
+    const { name, remote, description, branch, target, flagship } = vessel;
 
     if (!name || typeof name !== 'string') {
       throw new FleetConfigError(`Vessel entry in ${sourcePath} is missing a valid name.`);
@@ -191,6 +197,15 @@ export class FleetConfigLoader {
       throw new FleetConfigError(
         `Vessel "${name}" in ${sourcePath} is missing a valid target directory.`,
       );
+    }
+
+    if (flagship !== undefined) {
+      if (typeof flagship !== 'string' || flagship.trim().length === 0) {
+        throw new FleetConfigError(
+          `Vessel "${name}" in ${sourcePath} has an invalid flagship. Expected a non-empty string.`,
+        );
+      }
+      this.assertSafeIdentifier(flagship.trim(), `Vessel "${name}" flagship`);
     }
 
     const vesselCrew = await this.parseVesselCrew(vessel?.crew, sourcePath, name, fleetCrew);
@@ -221,6 +236,7 @@ export class FleetConfigLoader {
       crew: vesselCrew,
       fleetCrew: effectiveFleetCrew ?? null,
       scripts: effectiveScripts,
+      flagship: flagship ? flagship.trim() : undefined,
     });
   }
 
@@ -776,6 +792,65 @@ export class FleetConfigLoader {
     for (const vessel of this.vesselMap.values()) {
       maybeProcess(vessel.fleetCrew);
       maybeProcess(vessel.crew);
+    }
+  }
+
+  validateFlagships() {
+    // Build manifest-local vessel name sets
+    const manifestNames = new Map();
+    for (const vessel of this.vesselMap.values()) {
+      const source = path.resolve(vessel.source);
+      if (!manifestNames.has(source)) {
+        manifestNames.set(source, new Set());
+      }
+      manifestNames.get(source).add(vessel.name);
+    }
+
+    // Warn on unknown flagships (same manifest only)
+    for (const vessel of this.vesselMap.values()) {
+      if (!vessel.flagship) continue;
+      const source = path.resolve(vessel.source);
+      const names = manifestNames.get(source);
+      if (!names.has(vessel.flagship)) {
+        console.warn(`[warn] vessel "${vessel.name}" references unknown flagship "${vessel.flagship}"`);
+      }
+    }
+
+    // Detect cycles
+    const cycleVessels = new Set();
+    for (const vessel of this.vesselMap.values()) {
+      if (!vessel.flagship) continue;
+      const startKey = `${path.resolve(vessel.source)}::${vessel.name}`;
+      if (cycleVessels.has(startKey)) continue;
+
+      const seen = new Map(); // key -> position in chain
+      const chain = [];
+      let current = vessel;
+      while (current) {
+        const key = `${path.resolve(current.source)}::${current.name}`;
+        if (seen.has(key)) {
+          const cycleStart = seen.get(key);
+          for (let i = cycleStart; i < chain.length; i++) {
+            cycleVessels.add(chain[i]);
+          }
+          break;
+        }
+        if (!current.flagship) break;
+        seen.set(key, chain.length);
+        chain.push(key);
+        const source = path.resolve(current.source);
+        const flagshipKey = `${source}::${current.flagship}`;
+        current = this.vesselMap.get(flagshipKey);
+      }
+    }
+
+    // Emit warnings for vessels in cycles and mark them
+    for (const key of cycleVessels) {
+      const vessel = this.vesselMap.get(key);
+      if (vessel) {
+        console.warn(`[warn] vessel "${vessel.name}" is part of a cyclic flagship chain`);
+        vessel.cycleDetected = true;
+      }
     }
   }
 }

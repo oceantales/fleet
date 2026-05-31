@@ -275,3 +275,52 @@ test('errors on empty script value', async () => {
 
   await assert.rejects(async () => loadFleetConfig({ cwd: tempDir }), /non-empty string/);
 });
+
+test('vessel with valid flagship parses correctly', async () => {
+  const tempDir = await createTempDir();
+  await writeFile(
+    path.join(tempDir, '.fleet.yml'),
+    'vessels:\n  - name: app\n    remote: git@example.com:app.git\n    target: repos/app\n    flagship: mother\n',
+    'utf8',
+  );
+
+  const config = await loadFleetConfig({ cwd: tempDir });
+  assert.equal(config.vessels.length, 1);
+  assert.equal(config.vessels[0].name, 'app');
+  assert.equal(config.vessels[0].flagship, 'mother');
+});
+
+test('vessel without flagship defaults to undefined', async () => {
+  const tempDir = await createTempDir();
+  await writeFile(
+    path.join(tempDir, '.fleet.yml'),
+    'vessels:\n  - name: app\n    remote: git@example.com:app.git\n    target: repos/app\n',
+    'utf8',
+  );
+
+  const config = await loadFleetConfig({ cwd: tempDir });
+  assert.equal(config.vessels.length, 1);
+  assert.equal(config.vessels[0].flagship, undefined);
+});
+
+test('errors on invalid flagship with path separator', async () => {
+  const tempDir = await createTempDir();
+  await writeFile(
+    path.join(tempDir, '.fleet.yml'),
+    'vessels:\n  - name: app\n    remote: git@example.com:app.git\n    target: repos/app\n    flagship: "../mother"\n',
+    'utf8',
+  );
+
+  await assert.rejects(async () => loadFleetConfig({ cwd: tempDir }), FleetConfigError);
+});
+
+test('errors on empty flagship string', async () => {
+  const tempDir = await createTempDir();
+  await writeFile(
+    path.join(tempDir, '.fleet.yml'),
+    'vessels:\n  - name: app\n    remote: git@example.com:app.git\n    target: repos/app\n    flagship: ""\n',
+    'utf8',
+  );
+
+  await assert.rejects(async () => loadFleetConfig({ cwd: tempDir }), FleetConfigError);
+});

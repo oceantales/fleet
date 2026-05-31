@@ -142,6 +142,34 @@ vessels:
 
 Script values may be a string (executed in a shell) or an array of strings (executed directly). Vessel-level values override fleet-level defaults.
 
+### Vessel Flagship Hierarchy
+
+Vessels can declare a `flagship` to establish ownership chains within a single
+manifest. A vessel without a `flagship` is itself a flagship (top of its
+chain). Flagships are looked up only within the manifest that defines the
+vessel and are orthogonal to `crew.coupled`.
+
+```yaml
+vessels:
+  - name: api-gateway
+    remote: git@github.com:org/api-gateway.git
+
+  - name: auth-service
+    remote: git@github.com:org/auth-service.git
+    flagship: api-gateway
+
+  - name: user-service
+    remote: git@github.com:org/user-service.git
+    flagship: api-gateway
+
+  - name: billing-worker
+    remote: git@github.com:org/billing-worker.git
+    flagship: user-service
+```
+
+Fleet warns (but does not fail) if a `flagship` references an unknown vessel
+name or if a cyclic chain is detected.
+
 ## Crew Provisioning
 
 Fleet can provision and distribute coding assistant assets (agents, commands, skills, logbooks) across your vessels. The crew flow centers on an agents vessel that holds shared files, then uses `muster` to distribute symlinks into each vessel workspace.
