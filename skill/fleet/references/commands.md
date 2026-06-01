@@ -105,7 +105,7 @@ fleet abandon old-service --scuttle -y # no confirmation prompt
 
 ## fleet checkout
 
-Clone all missing vessels to their configured targets.
+Clone all missing vessels to their configured targets. Submodules are cloned recursively by default.
 
 ```bash
 fleet checkout [--muster]
@@ -115,7 +115,7 @@ fleet checkout [--muster]
 |------|-------------|
 | `--muster` | Run crew muster for each vessel after clone |
 
-Skips vessels that already exist at their target path.
+Skips vessels that already exist at their target path. If the fleet has a crew vessel configured, it is cloned first.
 
 ## fleet status
 
@@ -230,6 +230,36 @@ When `--fit-out` is provided, muster also creates missing per-vessel crew stubs.
 Muster is idempotent: running it multiple times produces the same result.
 
 See `references/crew.md` for the full crew provisioning model.
+
+## fleet vessel commission
+
+Bootstrap the vessel (initialize databases, install vendors, compile assets).
+
+```bash
+fleet vessel [vessel] commission
+```
+
+Runs `scripts.bootstrap` or default `bin/bootstrap` inside the vessel target.
+
+## fleet vessel sail
+
+Start the vessel and its dependencies.
+
+```bash
+fleet vessel [vessel] sail
+```
+
+Runs `scripts.start` or default `bin/start` inside the vessel target.
+
+## fleet vessel anchor
+
+Stop the vessel.
+
+```bash
+fleet vessel [vessel] anchor
+```
+
+Runs `scripts.stop` or default `bin/stop` inside the vessel target.
 
 ## fleet vessel flag
 

@@ -36,6 +36,11 @@ Fleet uses nautical metaphors throughout. Use these terms in commands, output, a
 | **Coupled** | Vessels with mutual write access |
 | **Logbooks** | Documentation directories tracked per vessel |
 | **Berth** | A vessel's target directory location |
+| **Flagship** | A vessel that leads a squadron; other vessels report to it |
+| **Squadron** | All vessels (direct and indirect) under a given flagship |
+| **Commission** | Bootstrap / setup the vessel (run bootstrap script) |
+| **Sail** | Start the vessel (run start script) |
+| **Anchor** | Stop the vessel (run stop script) |
 
 ## Command Quick Reference
 
@@ -50,14 +55,18 @@ Fleet uses nautical metaphors throughout. Use these terms in commands, output, a
 | `fleet status` | Show git status per vessel |
 | `fleet update` | Fetch and rebase clean vessels |
 | `fleet push` | Push branches ahead of origin |
-| `fleet crew init` | Scaffold an agents vessel |
+| `fleet crew init` | Scaffold and acquire an agents vessel, then wire crew config |
 | `fleet crew muster` / `fleet muster` | Distribute crew assets via symlinks |
 | `fleet vessel <v> flag <url>` | Set a vessel's remote origin |
 | `fleet vessel <v> reanchor <path>` | Move a vessel's target |
 | `fleet vessel <v> transfer <manifest>` | Transfer vessel to another fleet |
 | `fleet vessel <v> backlog` | Proxy backlog CLI inside a vessel |
+| `fleet vessel <v> commission` | Bootstrap the vessel (DB, vendors, assets) |
+| `fleet vessel <v> sail` | Start the vessel |
+| `fleet vessel <v> anchor` | Stop the vessel |
 | `fleet logbooks` | List logbook directories |
 | `fleet logbooks search <pattern>` | Search across logbooks |
+| `fleet version` | Print the installed Fleet version |
 
 Run `fleet help <command>` for flags and detailed usage of any command.
 

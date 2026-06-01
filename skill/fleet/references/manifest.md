@@ -31,6 +31,7 @@ crew:                              # Optional: fleet-level crew config
     - opencode
     - codex
     - gemini
+    - hermes
   agents: crew/agents/             # Agent markdown files
   commands: crew/commands/         # Slash command definitions
   skills: crew/skills/             # Skill directories
@@ -75,7 +76,28 @@ vessels:                           # Required: list of managed repositories
 | `target` | No | Checkout directory (relative to manifest or absolute). Defaults to a folder named like the vessel next to the defining `.fleet.yml` |
 | `branch` | No | Default branch name (default: `main`) |
 | `description` | No | Human-readable description |
+| `flagship` | No | Parent vessel name this vessel reports to (same manifest only) |
 | `crew` | No | Vessel-level crew overrides (merged with fleet crew) |
+
+### Flagship Hierarchy
+
+Vessels can declare a `flagship` to establish ownership chains within a single manifest. A vessel without a `flagship` is itself a flagship (top of its chain). Flagships are looked up only within the manifest that defines the vessel and are orthogonal to `crew.coupled`.
+
+```yaml
+vessels:
+  - name: api-gateway
+    remote: git@github.com:org/api-gateway.git
+
+  - name: auth-service
+    remote: git@github.com:org/auth-service.git
+    flagship: api-gateway
+
+  - name: billing-worker
+    remote: git@github.com:org/billing-worker.git
+    flagship: user-service
+```
+
+Fleet warns (but does not fail) if a `flagship` references an unknown vessel name or if a cyclic chain is detected.
 
 ### Legacy Support
 
