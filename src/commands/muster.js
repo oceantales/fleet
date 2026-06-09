@@ -679,6 +679,18 @@ async function listDirectoryEntries(dirPath) {
   }
 }
 
+async function isDirectoryOrSymlinkToDir(entry, dirPath) {
+  if (entry.isDirectory()) {
+    return true;
+  }
+  if (entry.isSymbolicLink()) {
+    const sourcePath = path.join(dirPath, entry.name);
+    const sourceStat = await stat(sourcePath);
+    return sourceStat.isDirectory();
+  }
+  return false;
+}
+
 async function distributeSymlink({ sourcePath, targetPath, vessel, dryRun, summary, addExclude = true }) {
   if (dryRun) {
     console.log(`[dry-run] symlink ${sourcePath} -> ${targetPath}`);
@@ -775,7 +787,7 @@ async function distributeSkills(vessel, crew, summary, dryRun) {
   for (const sourceDir of crew.skills) {
     const entries = await listDirectoryEntries(sourceDir);
     for (const entry of entries) {
-      if (!entry.isDirectory()) {
+      if (!(await isDirectoryOrSymlinkToDir(entry, sourceDir))) {
         continue;
       }
       const sourcePath = path.join(sourceDir, entry.name);
@@ -801,7 +813,7 @@ async function distributePlugins(vessel, crew, summary, dryRun) {
   for (const sourceDir of crew.plugins) {
     const entries = await listDirectoryEntries(sourceDir);
     for (const entry of entries) {
-      if (!entry.isDirectory()) {
+      if (!(await isDirectoryOrSymlinkToDir(entry, sourceDir))) {
         continue;
       }
       const sourcePath = path.join(sourceDir, entry.name);
@@ -837,7 +849,7 @@ async function distributeHermesSkills(fleetCrew, summary, dryRun) {
   for (const sourceDir of toCrewPathList(fleetCrew.skills)) {
     const entries = await listDirectoryEntries(sourceDir);
     for (const entry of entries) {
-      if (!entry.isDirectory()) {
+      if (!(await isDirectoryOrSymlinkToDir(entry, sourceDir))) {
         continue;
       }
       const sourcePath = path.join(sourceDir, entry.name);

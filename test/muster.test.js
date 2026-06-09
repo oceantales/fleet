@@ -436,6 +436,47 @@ test('muster distributes fleet-level-only skills even when vessel-level skills d
   await assertSymlinkTarget(path.join(vesselRoot, '.claude', 'skills', 'clog'), path.join(source.sharedSkillsDir, 'clog'));
 });
 
+test('muster distributes symlinked skills as directories', async () => {
+  // Regression: readdir withFileTypes returns isDirectory=false for symlinks,
+  // so symlinked vendor skills were silently skipped.
+  const tempDir = await createTempDir('fleet-muster-symlink-skill-');
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+  const crewRoot = path.join(tempDir, 'agents');
+  const appSkillsDir = path.join(crewRoot, 'apps', 'api', 'skills');
+
+  await mkdir(appSkillsDir, { recursive: true });
+  await writeFile(path.join(crewRoot, 'AGENTS.md'), '# fleet agents\n', 'utf8');
+
+  // Create a real vendor skill directory outside the app skills dir
+  const vendorDir = path.join(tempDir, 'vendor', 'lyric-refiner');
+  await mkdir(vendorDir, { recursive: true });
+  await writeFile(path.join(vendorDir, 'SKILL.md'), '# lyric refiner\n', 'utf8');
+
+  // Symlink the vendor skill into the app skills dir
+  await symlink(path.relative(appSkillsDir, vendorDir), path.join(appSkillsDir, 'lyric-refiner'));
+
+  const fleetCrew = {
+    assistants: ['claude'],
+    agents: [],
+    commands: [],
+    skills: [],
+    agents_md: path.join(crewRoot, 'AGENTS.md'),
+    claude_md: null,
+    cargo: {},
+    logbooks: [],
+  };
+
+  await musterVessels(
+    [{ name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
+    { fleetCrew, rootManifestPath: path.join(tempDir, '.fleet.yml') },
+  );
+
+  await assertSymlinkTarget(
+    path.join(vesselRoot, '.claude', 'skills', 'lyric-refiner'),
+    path.join(appSkillsDir, 'lyric-refiner'),
+  );
+});
+
 test('git exclude adds entries once without duplicates', async () => {
   const tempDir = await createTempDir('fleet-muster-test-');
   const source = await setupCrewSources(tempDir);
