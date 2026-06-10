@@ -6,12 +6,12 @@ import { FleetConfigError } from '../lib/config.js';
 import { parseSimpleYaml, SimpleYamlError } from '../lib/simple-yaml.js';
 import { expandHomePath } from '../lib/paths.js';
 
-const DEFAULT_ASSISTANTS = ['claude', 'opencode', 'codex', 'gemini'];
+const DEFAULT_ASSISTANTS = ['claude', 'opencode', 'codex', 'gemini', 'hermes'];
 
 const AGENTS_MD_TEMPLATE = `# Agent Instructions
 
 <!-- This file is distributed to all vessel roots by \`fleet crew muster\`. -->
-<!-- Coding assistants (Claude, OpenCode, Codex, Gemini) read this file -->
+<!-- Coding assistants (Claude, OpenCode, Codex, Gemini, Hermes) read this file -->
 <!-- from the project root for workspace-level instructions. -->
 
 ## Project Conventions
@@ -53,7 +53,7 @@ tools:
 You are an example agent. Replace this with your own agent definition.
 
 <!-- This file has no assistant suffix, so it is distributed to ALL configured -->
-<!-- assistants (claude, opencode, codex, gemini) by \`fleet crew muster\`. -->
+<!-- assistants (claude, opencode, codex, gemini, hermes) by \`fleet crew muster\`. -->
 <!-- Rename to your-agent.md or delete this example. -->
 `;
 
@@ -73,7 +73,9 @@ You are an example OpenCode-specific agent.
 <!-- This file is suffixed with .opencode.md, so it is distributed ONLY to -->
 <!-- .opencode/agents/example.md by \`fleet crew muster\`. -->
 <!-- The suffix is stripped during distribution. -->
-<!-- Supported suffixes: .claude.md, .opencode.md, .codex.md, .gemini.md -->
+<!-- Supported suffixes: .claude.md, .opencode.md, .codex.md, .gemini.md, .hermes.md -->
+<!-- Note: .hermes.md files are parsed but skipped during distribution -->
+<!-- because Hermes does not use agent files. -->
 `;
 
 const EXAMPLE_COMMAND_TEMPLATE = `---

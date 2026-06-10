@@ -6,7 +6,7 @@ import { parseSimpleYaml, SimpleYamlError } from './simple-yaml.js';
 import { expandBlockSource, expandHomePath } from './paths.js';
 import { getFlagshipChain, getSquadron } from './vessel-hierarchy.js';
 
-const DEFAULT_CREW_ASSISTANTS = ['claude', 'opencode', 'codex', 'gemini'];
+const DEFAULT_CREW_ASSISTANTS = ['claude', 'opencode', 'codex', 'gemini', 'hermes'];
 const SAFE_IDENTIFIER_PATTERN = /^[A-Za-z0-9._-]+$/;
 const BLOCK_ID_PATTERN = /^[A-Z][A-Z0-9_]*$/;
 const PATH_SEPARATOR_PATTERN = /[\\/]/;

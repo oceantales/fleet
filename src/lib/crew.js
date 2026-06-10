@@ -113,7 +113,7 @@ export function resolveCrewForVessel(fleetCrew, vesselCrew, assistants = []) {
   const effectiveAssistants =
     assistants.length > 0
       ? [...assistants]
-      : vesselCrew?.assistants ?? fleetCrew?.assistants ?? ['claude', 'opencode', 'codex', 'gemini'];
+      : vesselCrew?.assistants ?? fleetCrew?.assistants ?? ['claude', 'opencode', 'codex', 'gemini', 'hermes'];
 
   const fleetAgents = toArray(fleetCrew?.agents);
   const vesselAgents = toArray(vesselCrew?.agents);
