@@ -24,6 +24,7 @@ import {
   filterTopologyWithExplicitAllows,
 } from '../lib/vessel-permissions.js';
 import { scopeVessels } from './status.js';
+import { buildFleetTopologyBlock } from '../lib/flagship.js';
 
 export function computeRelativePath(targetPath, sourcePath) {
   return path.relative(path.dirname(targetPath), sourcePath);
@@ -946,6 +947,10 @@ function deriveAgentsMdPaths(vessel, crew, fleetCrew) {
 async function loadBlockContents(vessel, blocks, summary) {
   const loaded = [];
   for (const block of blocks) {
+    if (typeof block.content === 'string') {
+      loaded.push({ id: block.id, content: block.content.trimEnd() });
+      continue;
+    }
     const sourcePath = expandBlockSource(block.source);
     if (!(await pathExists(sourcePath))) {
       console.warn(
@@ -1071,7 +1076,10 @@ async function injectBlocks(vessel, crew, fleetCrew, options, summary) {
   const { targetPath, hostFilePath, crewRepoRoot } = paths;
 
   const hostBlocks = crew.blocks?.filter((b) => b.isHostBlock) ?? [];
-  const commonBlocks = crew.blocks?.filter((b) => !b.isHostBlock) ?? [];
+  const commonBlocks = crew.blocks?.filter((b) => !b.isHostBlock && b.id !== 'FLEET') ?? [];
+  if (options.fleetTopology) {
+    commonBlocks.push({ id: 'FLEET', content: options.fleetTopology });
+  }
 
   // Discover vessel-specific host block from apps/<vessel>/config/blocks/hosts/%host%.md.
   const vesselHostBlockPath = path.join(
@@ -1381,6 +1389,8 @@ export async function musterVessels(vessels, options = {}) {
     blocks_skipped: 0,
   };
 
+  const fleetTopology = buildFleetTopologyBlock({ fleetCrew, vessels });
+
   const composition = await composeVesselConfigs(
     selected,
     fleetCrew,
@@ -1411,6 +1421,7 @@ export async function musterVessels(vessels, options = {}) {
       plannedGeneratedSources: composition.plannedGeneratedSources,
       rootManifestPath,
       fitOut,
+      fleetTopology,
     });
     mergeSummary(summary, vesselSummary);
   }

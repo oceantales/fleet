@@ -170,6 +170,16 @@ vessels:
 Fleet warns (but does not fail) if a `flagship` references an unknown vessel
 name or if a cyclic chain is detected.
 
+The `content-hub` vessel uses this same hierarchy to designate the fleet's
+content overlay: set `flagship: <vessel>` on `content-hub`. The command
+`fleet flagship bearings` emits the stable JSON contract consumed by Content
+Intelligence tools: `mode`, `base_root`, `overlay_root`, and
+`flagship_vessel`. A missing `content-hub` yields legacy mode; a content-hub
+without a flagship yields valid base-only split mode. An unknown direct
+reference is a hard error for bearings. The command only consults this
+fleet's manifest. This four-key JSON and its error exit behavior are the
+stable consumer contract pinned by superskills' `content-overlay-schema`.
+
 ## Crew Provisioning
 
 Fleet can provision and distribute coding assistant assets (agents, commands, skills, logbooks) across your vessels. The crew flow centers on an agents vessel that holds shared files, then uses `muster` to distribute symlinks into each vessel workspace.
