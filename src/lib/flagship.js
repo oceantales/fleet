@@ -42,6 +42,16 @@ export function buildFleetTopologyBlock({ fleetCrew, vessels }) {
     `- Agents/crew repo: ${crewRoot ?? 'not configured'}`,
     `- Content-hub base repo: ${bearings.base_root}`,
   ];
-  if (bearings.flagship_vessel) lines.push(`- Flagship vessel: ${bearings.flagship_vessel}`);
+  if (bearings.flagship_vessel) {
+    lines.push(`- Flagship vessel: ${bearings.flagship_vessel}`);
+    lines.push(
+      '- Write sphere-confidential routing state, pre-evaluations, and evaluations only to that flagship overlay.',
+    );
+  } else {
+    lines.push('- Flagship overlay: none (base-only fleet).');
+    lines.push(
+      '- This fleet may write only neutral fetched content to the base; do not create sphere-confidential routing state, pre-evaluations, or evaluations here.',
+    );
+  }
   return lines.join('\n');
 }

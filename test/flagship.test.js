@@ -49,5 +49,15 @@ test('builds topology block only for fleets carrying content-hub', () => {
   assert.match(block, /Agents\/crew repo: \/fleet\/agents/);
   assert.match(block, /Content-hub base repo: \/fleet\/content-hub/);
   assert.match(block, /Flagship vessel: helm/);
+  assert.match(block, /only to that flagship overlay/);
   assert.equal(buildFleetTopologyBlock({ fleetCrew: {}, vessels: [vessel('app', 'app')] }), null);
+});
+
+test('identifies base-only fleets and prohibits sphere-confidential writes', () => {
+  const block = buildFleetTopologyBlock({
+    fleetCrew: { agents_md: '/fleet/agents/AGENTS.md' },
+    vessels: [vessel('content-hub', 'content-hub')],
+  });
+  assert.match(block, /Flagship overlay: none \(base-only fleet\)/);
+  assert.match(block, /may write only neutral fetched content to the base/);
 });
