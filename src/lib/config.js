@@ -18,6 +18,13 @@ class FleetConfigError extends Error {
   }
 }
 
+class FleetConfigNotFoundError extends FleetConfigError {
+  constructor(message) {
+    super(message);
+    this.name = 'FleetConfigNotFoundError';
+  }
+}
+
 async function pathExists(filePath) {
   try {
     await access(filePath, constants.F_OK);
@@ -72,7 +79,7 @@ export class FleetConfigLoader {
       return homePath;
     }
 
-    throw new FleetConfigError(
+    throw new FleetConfigNotFoundError(
       `No Fleet configuration found. Create .fleet.yml in this directory, any parent, or ${homePath}.`,
     );
   }
@@ -864,4 +871,4 @@ export async function loadFleetConfig(options = {}) {
   };
 }
 
-export { FleetConfigError };
+export { FleetConfigError, FleetConfigNotFoundError };

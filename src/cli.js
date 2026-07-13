@@ -5,7 +5,7 @@ import { format } from 'node:util';
 import { access } from 'fs/promises';
 import os from 'os';
 import dotenv from 'dotenv';
-import { loadFleetConfig, FleetConfigError } from './lib/config.js';
+import { loadFleetConfig, FleetConfigError, FleetConfigNotFoundError } from './lib/config.js';
 import { checkoutVessels } from './commands/checkout.js';
 import { reportStatus, resolveManifestPath } from './commands/status.js';
 import { updateVessels } from './commands/update.js';
@@ -569,6 +569,17 @@ async function main() {
   try {
     fleet = await loadFleetConfig({ cwd: process.cwd() });
   } catch (error) {
+    if (
+      error instanceof FleetConfigNotFoundError
+      && normalizedCommand === 'flagship'
+      && commandArgs.length === 1
+      && commandArgs[0] === 'bearings'
+    ) {
+      // A standalone checkout outside any fleet is the legacy topology,
+      // not an error: consumers apply their own legacy defaults.
+      printFlagshipBearings([]);
+      return;
+    }
     if (error instanceof FleetConfigError) {
       console.error(error.message);
       process.exitCode = 1;

@@ -139,3 +139,18 @@ test('fleet acquire --fleet accepts positional directory path', { concurrency: f
   assert.equal(result.stderr, '');
   assert.match(result.stdout, /Included sub-fleet b/);
 });
+
+test('fleet flagship bearings outside any fleet reports legacy topology', { concurrency: false }, async () => {
+  const tempDir = await mkdtemp(path.join(os.tmpdir(), 'fleet-cli-'));
+
+  const result = await runCliWithArgsDetailed(['flagship', 'bearings'], tempDir);
+
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.stderr, '');
+  assert.deepEqual(JSON.parse(result.stdout), {
+    mode: 'legacy',
+    base_root: null,
+    overlay_root: null,
+    flagship_vessel: null,
+  });
+});

@@ -41,6 +41,13 @@ Resolution SHALL never guess a sphere: with content-hub declaring no flagship it
 - **THEN** it prints JSON with `mode: "legacy"` and null `base_root`, `overlay_root`, `flagship_vessel`
 - **AND** exits zero (consumers apply their own legacy defaults)
 
+#### Scenario: Legacy mode without any fleet configuration
+
+- **GIVEN** a working directory with no `.fleet.yml` in it or any parent and no home-level fleet config
+- **WHEN** `fleet flagship bearings` runs
+- **THEN** it prints the same legacy JSON (`mode: "legacy"`, all roots null)
+- **AND** exits zero (a standalone checkout is the legacy topology, not an error; an *invalid* manifest still exits non-zero)
+
 #### Scenario: Content-hub without a flagship reference resolves base-only
 
 - **GIVEN** a fleet manifest containing vessel `content-hub` with no `flagship:` reference
