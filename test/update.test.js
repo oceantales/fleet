@@ -52,6 +52,13 @@ async function cloneRepo(remoteDir, targetDir) {
   await configureUser(targetDir);
 }
 
+async function cloneBareRepo(sourceDir, targetDir) {
+  await execFileAsync('git', ['clone', '--bare', sourceDir, targetDir], {
+    env: process.env,
+    maxBuffer: 10 * 1024 * 1024,
+  });
+}
+
 test('updateVessels fetches dirty repos before skipping rebase', async () => {
   const { tempDir, remoteDir } = await createRemoteRepo();
   const vesselDir = path.join(tempDir, 'vessel');
@@ -116,4 +123,159 @@ test('updateVessels skips rebase and updated message when already up to date', a
 
   const afterUpdate = await runGitWithOutput(['rev-parse', 'HEAD'], { cwd: vesselDir });
   assert.equal(afterUpdate, beforeUpdate);
+});
+
+test('updateVessels aligns fetch and explicit push URLs before updating', async () => {
+  const { tempDir, remoteDir } = await createRemoteRepo();
+  const vesselDir = path.join(tempDir, 'vessel');
+  await initLocalRepo(vesselDir);
+  await writeFile(path.join(vesselDir, 'README.md'), 'initial\n', 'utf8');
+  await runGit(['add', 'README.md'], { cwd: vesselDir });
+  await runGit(['commit', '-m', 'chore: initial'], { cwd: vesselDir });
+  await runGit(['branch', '-M', 'main'], { cwd: vesselDir });
+  await runGit(['remote', 'add', 'origin', remoteDir], { cwd: vesselDir });
+  await runGit(['push', '-u', 'origin', 'main'], { cwd: vesselDir });
+
+  const migratedRemote = path.join(tempDir, 'gitea.git');
+  await cloneBareRepo(remoteDir, migratedRemote);
+  await runGit(['remote', 'set-url', '--push', 'origin', remoteDir], { cwd: vesselDir });
+
+  await updateVessels(
+    [{ name: 'vessel', branch: 'main', remote: migratedRemote, target: vesselDir }],
+    { alignFlags: true, yes: true, interactive: false },
+  );
+
+  assert.equal(await runGitWithOutput(['remote', 'get-url', 'origin'], { cwd: vesselDir }), migratedRemote);
+  assert.equal(
+    await runGitWithOutput(['config', '--get-all', 'remote.origin.pushurl'], { cwd: vesselDir }),
+    migratedRemote,
+  );
+});
+
+test('updateVessels dry-run previews flag alignment without changing origin', async () => {
+  const { tempDir, remoteDir } = await createRemoteRepo();
+  const vesselDir = path.join(tempDir, 'vessel');
+  await initLocalRepo(vesselDir);
+  await writeFile(path.join(vesselDir, 'README.md'), 'initial\n', 'utf8');
+  await runGit(['add', 'README.md'], { cwd: vesselDir });
+  await runGit(['commit', '-m', 'chore: initial'], { cwd: vesselDir });
+  await runGit(['branch', '-M', 'main'], { cwd: vesselDir });
+  await runGit(['remote', 'add', 'origin', remoteDir], { cwd: vesselDir });
+  await runGit(['push', '-u', 'origin', 'main'], { cwd: vesselDir });
+
+  const migratedRemote = path.join(tempDir, 'gitea.git');
+  await cloneBareRepo(remoteDir, migratedRemote);
+
+  const result = await updateVessels(
+    [{ name: 'vessel', branch: 'main', remote: migratedRemote, target: vesselDir }],
+    { alignFlags: true, dryRun: true, yes: true, interactive: false },
+  );
+
+  assert.equal(result.dryRun, true);
+  assert.equal(await runGitWithOutput(['remote', 'get-url', 'origin'], { cwd: vesselDir }), remoteDir);
+});
+
+test('updateVessels requires --yes to align mismatches without an interactive terminal', async () => {
+  const { tempDir, remoteDir } = await createRemoteRepo();
+  const vesselDir = path.join(tempDir, 'vessel');
+  await initLocalRepo(vesselDir);
+  await writeFile(path.join(vesselDir, 'README.md'), 'initial\n', 'utf8');
+  await runGit(['add', 'README.md'], { cwd: vesselDir });
+  await runGit(['commit', '-m', 'chore: initial'], { cwd: vesselDir });
+  await runGit(['branch', '-M', 'main'], { cwd: vesselDir });
+  await runGit(['remote', 'add', 'origin', remoteDir], { cwd: vesselDir });
+  await runGit(['push', '-u', 'origin', 'main'], { cwd: vesselDir });
+
+  const migratedRemote = path.join(tempDir, 'gitea.git');
+  await cloneBareRepo(remoteDir, migratedRemote);
+
+  const result = await updateVessels(
+    [{ name: 'vessel', branch: 'main', remote: migratedRemote, target: vesselDir }],
+    { alignFlags: true, interactive: false },
+  );
+
+  assert.equal(result.exitCode, 1);
+  assert.equal(await runGitWithOutput(['remote', 'get-url', 'origin'], { cwd: vesselDir }), remoteDir);
+});
+
+test('updateVessels asks once before aligning flags interactively', async () => {
+  const { tempDir, remoteDir } = await createRemoteRepo();
+  const vesselDir = path.join(tempDir, 'vessel');
+  await initLocalRepo(vesselDir);
+  await writeFile(path.join(vesselDir, 'README.md'), 'initial\n', 'utf8');
+  await runGit(['add', 'README.md'], { cwd: vesselDir });
+  await runGit(['commit', '-m', 'chore: initial'], { cwd: vesselDir });
+  await runGit(['branch', '-M', 'main'], { cwd: vesselDir });
+  await runGit(['remote', 'add', 'origin', remoteDir], { cwd: vesselDir });
+  await runGit(['push', '-u', 'origin', 'main'], { cwd: vesselDir });
+
+  const migratedRemote = path.join(tempDir, 'gitea.git');
+  await cloneBareRepo(remoteDir, migratedRemote);
+  let confirmations = 0;
+  const result = await updateVessels(
+    [{ name: 'vessel', branch: 'main', remote: migratedRemote, target: vesselDir }],
+    {
+      alignFlags: true,
+      interactive: true,
+      confirm: async (count) => {
+        confirmations += 1;
+        assert.equal(count, 1);
+        return false;
+      },
+    },
+  );
+
+  assert.equal(confirmations, 1);
+  assert.equal(result.proceed, false);
+  assert.equal(await runGitWithOutput(['remote', 'get-url', 'origin'], { cwd: vesselDir }), remoteDir);
+});
+
+test('updateVessels adds a missing origin without creating an explicit push URL', async () => {
+  const { tempDir, remoteDir } = await createRemoteRepo();
+  const vesselDir = path.join(tempDir, 'vessel');
+  await initLocalRepo(vesselDir);
+  await writeFile(path.join(vesselDir, 'README.md'), 'initial\n', 'utf8');
+  await runGit(['add', 'README.md'], { cwd: vesselDir });
+  await runGit(['commit', '-m', 'chore: initial'], { cwd: vesselDir });
+  await runGit(['branch', '-M', 'main'], { cwd: vesselDir });
+  await runGit(['remote', 'add', 'origin', remoteDir], { cwd: vesselDir });
+  await runGit(['push', '-u', 'origin', 'main'], { cwd: vesselDir });
+  await runGit(['remote', 'remove', 'origin'], { cwd: vesselDir });
+
+  await updateVessels(
+    [{ name: 'vessel', branch: 'main', remote: remoteDir, target: vesselDir }],
+    { alignFlags: true, yes: true, interactive: false },
+  );
+
+  assert.equal(await runGitWithOutput(['remote', 'get-url', 'origin'], { cwd: vesselDir }), remoteDir);
+  await assert.rejects(() => runGit(['config', '--get-all', 'remote.origin.pushurl'], { cwd: vesselDir }));
+});
+
+test('updateVessels aligns valid vessels when another target is not a git repository', async () => {
+  const { tempDir, remoteDir } = await createRemoteRepo();
+  const vesselDir = path.join(tempDir, 'vessel');
+  const nonGitDir = path.join(tempDir, 'non-git');
+  await mkdir(nonGitDir);
+  await initLocalRepo(vesselDir);
+  await writeFile(path.join(vesselDir, 'README.md'), 'initial\n', 'utf8');
+  await runGit(['add', 'README.md'], { cwd: vesselDir });
+  await runGit(['commit', '-m', 'chore: initial'], { cwd: vesselDir });
+  await runGit(['branch', '-M', 'main'], { cwd: vesselDir });
+  await runGit(['remote', 'add', 'origin', remoteDir], { cwd: vesselDir });
+  await runGit(['push', '-u', 'origin', 'main'], { cwd: vesselDir });
+
+  const migratedRemote = path.join(tempDir, 'gitea.git');
+  await cloneBareRepo(remoteDir, migratedRemote);
+
+  const result = await updateVessels(
+    [
+      { name: 'non-git', branch: 'main', remote: migratedRemote, target: nonGitDir },
+      { name: 'vessel', branch: 'main', remote: migratedRemote, target: vesselDir },
+    ],
+    { alignFlags: true, yes: true, interactive: false },
+  );
+
+  assert.equal(result.vessels.length, 1);
+  assert.equal(result.vessels[0].name, 'vessel');
+  assert.equal(await runGitWithOutput(['remote', 'get-url', 'origin'], { cwd: vesselDir }), migratedRemote);
 });

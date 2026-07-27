@@ -164,10 +164,28 @@ When `FLEET_STATUS_BACKLOG=true` or `--backlog` is passed, fleet displays task c
 Fetch and rebase clean vessels onto their remote branch.
 
 ```bash
-fleet update
+fleet update [--align-flags] [--dry-run] [--yes]
 ```
 
 Skips dirty, missing, or already up-to-date vessels with warnings.
+
+| Flag | Description |
+|------|-------------|
+| `--align-flags` | Reflag local `origin` remotes that differ from each vessel's manifest `remote:` before fetching and rebasing. |
+| `--dry-run` | Print the reflag plan without changing remotes, fetching, or rebasing. Requires `--align-flags`. |
+| `-y, --yes` | Skip the one-time reflag confirmation. Required when a mismatching fleet is run without an interactive terminal. Requires `--align-flags`. |
+
+### Migrating a Fleet to a New Git Host
+
+After changing the vessels' `remote:` values in the relevant manifests, preview and apply the migration in one operation:
+
+```bash
+fleet update --align-flags --dry-run
+fleet update --align-flags
+fleet update --align-flags --yes  # non-interactive automation
+```
+
+Fleet aligns the `origin` fetch URL and any explicitly configured `origin` push URL with the manifest remote. When no explicit push URL exists, Fleet preserves Git's normal behavior of pushing to the fetch URL.
 
 ## fleet push
 

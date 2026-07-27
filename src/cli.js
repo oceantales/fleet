@@ -457,15 +457,19 @@ Options:
     }
     case 'update': {
       console.log(`Usage:
-  fleet update
+  fleet update [--align-flags] [--dry-run] [--yes]
 
 Description:
   Fetch and rebase clean vessels onto their remote branch. This keeps your
   entire fleet in sync with upstream changes, automating the process of
-  updating multiple repositories at once.
+  updating multiple repositories at once. With --align-flags, first align
+  each vessel's local origin with the home-port remote in its manifest.
 
 Options:
-  -h, --help    Show this help message`);
+  --align-flags  Reflag mismatching local origins from manifest remotes before updating
+  --dry-run      Preview flag alignment without changing remotes, fetching, or rebasing (requires --align-flags)
+  -y, --yes      Align flags without an interactive confirmation (requires --align-flags)
+  -h, --help     Show this help message`);
       return true;
     }
     case 'push': {
@@ -1158,7 +1162,39 @@ async function main() {
       break;
     }
     case 'update': {
-      await updateVessels(vessels, { fleetCrew: fleet.crew });
+      let alignFlags = false;
+      let dryRun = false;
+      let yes = false;
+
+      for (const arg of commandArgs) {
+        if (arg === '--align-flags') {
+          alignFlags = true;
+        } else if (arg === '--dry-run') {
+          dryRun = true;
+        } else if (arg === '-y' || arg === '--yes') {
+          yes = true;
+        } else {
+          console.error(`Unknown option for update: ${arg}`);
+          process.exitCode = 1;
+          return;
+        }
+      }
+
+      if (!alignFlags && (dryRun || yes)) {
+        console.error('--dry-run and --yes require --align-flags.');
+        process.exitCode = 1;
+        return;
+      }
+
+      const result = await updateVessels(vessels, {
+        fleetCrew: fleet.crew,
+        alignFlags,
+        dryRun,
+        yes,
+      });
+      if (result.exitCode) {
+        process.exitCode = result.exitCode;
+      }
       break;
     }
     case 'push': {

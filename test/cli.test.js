@@ -107,6 +107,22 @@ test('fleet status help includes verbose flag', { concurrency: false }, async ()
   assert.match(output, /-v, --verbose\s+Add target and remote lines for each vessel\./);
 });
 
+test('fleet update help includes align-flags options', { concurrency: false }, async () => {
+  const output = await runCliWithArgs(['update', '--help']);
+  assert.match(output, /fleet update \[--align-flags\] \[--dry-run\] \[--yes\]/);
+  assert.match(output, /--align-flags\s+Reflag mismatching local origins/);
+});
+
+test('fleet update rejects dry-run without align-flags', { concurrency: false }, async () => {
+  const tempDir = await mkdtemp(path.join(os.tmpdir(), 'fleet-cli-'));
+  await writeFile(path.join(tempDir, '.fleet.yml'), 'vessels: []\n', 'utf8');
+
+  const result = await runCliWithArgsDetailed(['update', '--dry-run'], tempDir);
+
+  assert.equal(result.exitCode, 1);
+  assert.match(result.stderr, /--dry-run and --yes require --align-flags/);
+});
+
 test('fleet vessel commission --help shows usage', { concurrency: false }, async () => {
   const output = await runCliWithArgs(['vessel', 'commission', '--help']);
   assert.match(output, /fleet vessel \[vessel\] commission/);

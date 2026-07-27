@@ -81,6 +81,8 @@ fleet version
     fleet vessel app reanchor apps/              # Change vessel target path
     fleet vessel app transfer ../other/.fleet.yml # Transfer vessel to another fleet
    fleet update        # Rebase clean branches onto their origin counterpart
+   fleet update --align-flags --dry-run # Preview reflagging after a Git-host migration
+   fleet update --align-flags           # Confirm, reflag, then update
    fleet push          # Push clean branches that are ahead of origin
    ```
 
@@ -111,7 +113,7 @@ When a vessel omits `target`, Fleet conventionally uses a folder with the same n
 - `fleet vessel [vessel] commission` — bootstrap the vessel (initialize databases, install vendors, compile assets). Runs `bin/bootstrap` by default; override via `scripts.bootstrap` in the manifest.
 - `fleet vessel [vessel] sail` — start the vessel and its dependencies. Runs `bin/start` by default; override via `scripts.start` in the manifest.
 - `fleet vessel [vessel] anchor` — stop the vessel. Runs `bin/stop` by default; override via `scripts.stop` in the manifest.
-- `fleet update` — fetches and rebases clean vessels onto their remote branch, skipping dirty or missing repositories with warnings.
+- `fleet update [--align-flags] [--dry-run] [--yes]` — fetches and rebases clean vessels onto their remote branch, skipping dirty or missing repositories with warnings. `--align-flags` compares each checked-out vessel's local `origin` with its manifest `remote:` and reflags mismatches before fetching. It shows one plan and prompts once; use `--yes` for unattended execution. `--dry-run` previews the plan without changing remotes, fetching, or rebasing.
 - `fleet version` — prints the installed Fleet version.
 - `fleet push` — fetches `origin` and pushes each clean vessel whose branch is ahead of `origin/<branch>`, skipping dirty, missing, or in-sync vessels.
 
