@@ -3,26 +3,113 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+
+## [1.8.0] - 2026-07-27
 ### Added
 - Added `fleet update --align-flags` for safely reflagging a migrated fleet from manifest remotes before its normal fetch/rebase. The workflow supports `--dry-run` previews and `--yes` for non-interactive use, and aligns explicit origin push URLs as well as fetch URLs.
-- Integrated the `backlog.md` CLI, exposing it via `fleet vessel [vessel] backlog …` so backlog commands run inside each vessel’s working tree.
-- Added `--backlog` / `--no-backlog` flags plus the `FLEET_STATUS_BACKLOG` environment variable to control whether `fleet status` prints inline backlog task lists. Vessel summary lines now append counts of open `To Do` / `In Progress` backlog items.
-- Implemented backlog count caching for `fleet status`: the first run shows approximate task totals and spins up a background refresh, later runs reuse cached To Do / In Progress / Done counts (TTL 8h, configurable via `FLEET_BACKLOG_CACHE_TTL`).
+
+## [1.7.0] - 2026-07-13
+### Added
+- Added `fleet flagship bearings`, which emits the stable `mode`, `base_root`, `overlay_root`, and `flagship_vessel` JSON contract used by Content Intelligence tooling.
+- Added base-only split-mode guidance for fleets whose `content-hub` has no flagship.
+
+### Changed
+- Fleets without a Fleet configuration now report legacy bearings instead of failing resolution.
+
+## [1.6.0] - 2026-06-10
+### Added
+- Added vessel lifecycle commands: `fleet vessel <vessel> commission`, `sail`, and `anchor`, with fleet-level defaults and per-vessel script overrides.
+- Added the `flagship` vessel hierarchy, including validation for missing references and cyclic ownership chains.
+- Added Hermes to the default coding-assistant crew initialized by Fleet.
+
+### Changed
+- `fleet checkout` now clones repositories and their submodules recursively.
+- `fleet checkout` and `fleet update` prioritize the crew vessel before the rest of the fleet.
+
+### Fixed
+- Crew muster now follows symlinks while distributing skills and plugins and skips broken symlinks instead of failing.
+
+## [1.5.0] - 2026-05-19
+### Added
+- Added OpenCode `agent`, `model`, and `lsp` passthrough during configuration compilation.
+- Added static `crew.excludes` entries for generated `.git/info/exclude` files.
+- Added `fleet muster --fit-out` to scaffold missing per-vessel `AGENTS.md` files.
+- Added assistant-suffixed command routing, host-specific block discovery, plugin distribution, and Hermes crew support.
+
+### Changed
+- Vessel targets now default to folders beside the manifest that defines them.
+- `fleet update` skips rebasing vessels that are already on their target branch and reports them as up to date.
+
+## [1.4.0] - 2026-04-07
+### Added
+- Added object-form cargo entries for placing crew assets at explicit vessel subpaths.
+- Added baseline Claude and OpenCode configuration scaffolding to `fleet crew init`.
+- Added per-vessel `AGENTS.md` block injection during muster.
+- Added automatic cross-vessel read permissions and coupled write permissions.
+- Added vessel configuration composition and compilation during muster.
+- Added colorized muster output and verbose status details for vessel berths and remotes.
+
+### Fixed
+- Added guards against cargo path traversal and prototype-pollution keys in generated permissions.
+- Improved crew path resolution, generated symlink cleanup, and nested fleet status handling.
+
+## [1.3.0] - 2026-02-16
+### Added
+- Added `fleet vessel reanchor` and `fleet vessel transfer` for moving vessels within and between fleet manifests.
+- Added `fleet acquire --launch` for creating local vessels and optional GitHub or GitLab repositories.
+- Added `.env` fallback defaults for vessel launch settings.
+
+### Changed
+- Consolidated vessel renaming into `fleet vessel reanchor --name` and organized movement commands under the `vessel` namespace.
+
+### Removed
+- Removed `fleet vessel <vessel> rechristen <new-name>` in favor of `fleet vessel <vessel> reanchor . --name <new-name>`.
+
+### Fixed
+- Allowed duplicate vessel names in separate manifests while preserving name uniqueness within each manifest.
+- Added explicit errors for unknown CLI options and made manifest writes atomic during vessel moves.
+
+## [1.2.0] - 2026-02-13
+### Added
+- Added the `fleet crew` namespace and `fleet crew init` for provisioning shared coding-assistant assets.
+- Added `fleet muster` for distributing agents, commands, skills, cargo, and instruction files across vessels.
+- Added fleet-wide logbook listing and search.
+- Added `fleet status --crew` for reporting crew distribution state.
+- Added `fleet vessel <vessel> flag` for assigning vessel remotes and updating manifest entries.
+- Added vessel-name scoping across crew and vessel commands.
+
+## [1.1.0] - 2025-11-30
+### Added
+- Added `fleet acquire` for registering remote repositories, existing working trees, and included sub-fleets.
+- Added `fleet abandon` with adrift and scuttle modes.
+- Added named sub-fleets, grouped `--deep` status output, and status filtering by vessel, sub-fleet, or manifest path.
+- Added direct backlog CLI access through `fleet vessel [vessel] backlog ...`.
+- Added optional backlog task summaries and cached task counts to `fleet status`.
 
 ### Changed
 - `fleet acquire` now uses a single `--name` option for both vessel entries and included sub-fleets; positional name arguments and `--fleet-name` are deprecated.
 - Passing a `.fleet.yml` file directly to `fleet acquire` automatically switches to sub-fleet mode, removing the need for `--fleet` in that case.
+- Renamed manifest terminology from boats to vessels while retaining legacy manifest support.
 
 ### Removed
 - Deprecated `fleet freight:*` commands and their supporting FREIGHT.md tooling in favor of invoking the upstream backlog CLI directly.
-- `fleet vessel <vessel> rechristen <new-name>` has been removed. Use `fleet vessel <vessel> reanchor . --name <new-name>` instead.
 
-## [1.0.0] - 2025-11-13
+## [1.0.0] - 2025-11-14
 ### Added
+- Added the initial Fleet CLI with manifest initialization, checkout, status, update, and push workflows.
 - Project relicensed publicly with an MIT `LICENSE` file.
 - Added publishing metadata (`repository`, `bugs`, `homepage`, and `files`) to `package.json`.
 - Documented installation requirements, troubleshooting tips, and contribution guidelines.
 - Introduced the `fleet version` command along with README references and automated tests.
 - Added community docs (`CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`) and a default `.gitignore`.
 
-[1.0.0]: https://github.com/oceantales/fleet/releases/tag/v1.0.0
+[Unreleased]: https://gitlab.com/tim-heinsohn/fleet/-/compare/v1.8.0...main
+[1.8.0]: https://gitlab.com/tim-heinsohn/fleet/-/compare/v1.7.0...v1.8.0
+[1.7.0]: https://gitlab.com/tim-heinsohn/fleet/-/compare/v1.6.0...v1.7.0
+[1.6.0]: https://gitlab.com/tim-heinsohn/fleet/-/compare/v1.5.0...v1.6.0
+[1.5.0]: https://gitlab.com/tim-heinsohn/fleet/-/compare/v1.4.0...v1.5.0
+[1.4.0]: https://gitlab.com/tim-heinsohn/fleet/-/compare/v1.3.0...v1.4.0
+[1.3.0]: https://gitlab.com/tim-heinsohn/fleet/-/compare/v1.2.0...v1.3.0
+[1.2.0]: https://gitlab.com/tim-heinsohn/fleet/-/compare/v1.1.0...v1.2.0
+[1.1.0]: https://gitlab.com/tim-heinsohn/fleet/-/compare/v1.0.0...v1.1.0
+[1.0.0]: https://gitlab.com/tim-heinsohn/fleet/-/tags/v1.0.0
