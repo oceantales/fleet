@@ -58,7 +58,7 @@ describe('crew config parsing', () => {
     );
 
     const config = await loadFleetConfig({ cwd: tempDir });
-    assert.deepEqual(config.crew.assistants, ['claude', 'opencode', 'codex', 'gemini']);
+    assert.deepEqual(config.crew.assistants, ['claude', 'opencode', 'codex', 'gemini', 'hermes']);
     assert.deepEqual(config.crew.agents, [path.join(tempDir, 'agents')]);
     assert.deepEqual(config.crew.commands, [path.join(tempDir, 'commands')]);
     assert.deepEqual(config.crew.skills, [path.join(tempDir, 'skills')]);
