@@ -188,7 +188,7 @@ export class FleetConfigLoader {
       throw new FleetConfigError(`Invalid vessel entry in ${sourcePath}; expected an object.`);
     }
 
-    const { name, remote, description, branch, target, flagship } = vessel;
+    const { name, remote, description, branch, target, flagship, shadow } = vessel;
 
     if (!name || typeof name !== 'string') {
       throw new FleetConfigError(`Vessel entry in ${sourcePath} is missing a valid name.`);
@@ -203,6 +203,12 @@ export class FleetConfigLoader {
     if (target !== undefined && typeof target !== 'string') {
       throw new FleetConfigError(
         `Vessel "${name}" in ${sourcePath} is missing a valid target directory.`,
+      );
+    }
+
+    if (shadow !== undefined && typeof shadow !== 'boolean') {
+      throw new FleetConfigError(
+        `Vessel "${name}" in ${sourcePath} has an invalid shadow field. Expected a boolean.`,
       );
     }
 
@@ -244,6 +250,7 @@ export class FleetConfigLoader {
       fleetCrew: effectiveFleetCrew ?? null,
       scripts: effectiveScripts,
       flagship: flagship ? flagship.trim() : undefined,
+      shadow: shadow ?? false,
     });
   }
 

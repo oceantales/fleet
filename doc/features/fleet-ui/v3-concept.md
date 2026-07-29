@@ -37,7 +37,7 @@ git state.
 
 - One row per vessel. Rows sorted **alphabetically**, fixed row height,
   no clustering, no flagship archipelago groupings (that hierarchy still
-  exists — see §9 — it just isn't spatial here; a small badge next to the
+  exists — see §6 — it just isn't spatial here; a small badge next to the
   name is enough).
 - A **label column** on the left holds the vessel name, right-aligned,
   ending just before the home-port dot. This is the one thing that never
@@ -195,7 +195,33 @@ legend) with one change to canvas behavior:
   vessel by its alphabetical position" affordance the whole layout is
   built around.
 
-## 9. Worked examples (39 vessels, illustrative state)
+## 9. Shadow Fleet register
+
+The main harbor register omits vessels configured with `shadow: true`.
+A shadow remains a full fleet member; folding its row away changes only
+overview visibility. The operational metaphor is that **a shadow follows
+its body**: checkout, update, push, muster, and other fleet-wide actions
+continue to include every shadow vessel.
+
+When at least one shadow exists, the register chrome offers a conditional
+**`Shadow Fleet (N)`** control, where `N` is the number of configured
+shadows. With no shadows, the control is absent rather than disabled.
+Activating it navigates to a separate Shadow Fleet register instead of
+expanding rows inline.
+
+The Shadow Fleet register:
+
+- lists every shadow vessel alphabetically using the same shipping-lane
+  state grammar as the main register;
+- keeps shadows out of the main register while open or closed;
+- labels itself `Shadow Fleet (N)` so the count remains legible; and
+- provides a clear **`← Main Fleet`** back control that returns to the
+  ordinary harbor register.
+
+This is a navigation boundary, not a lifecycle boundary. The ops bar
+continues to command the complete configured fleet from either register.
+
+## 10. Worked examples (39 vessels, illustrative state)
 
 A sample of what falls out of the rules above, over the illustrative
 fleet the wireframes render:
@@ -237,6 +263,9 @@ Full dataset used in the wireframe: `wireframes/11-shipping-lanes/index.html`.
 6. **Amber retired**, folded into hull light/dark for started/not-started.
 7. **Canvas:** ordinary scroll, not pan/zoom — the layout is a sorted
    column, not a 2D space.
+8. **Shadows:** omitted from the main register, reachable through a
+   conditional `Shadow Fleet (N)` control, and shown in a separate register
+   with explicit back navigation; fleet-wide operations still include them.
 
 ## Open questions
 

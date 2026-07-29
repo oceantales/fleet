@@ -720,7 +720,13 @@ test('muster supports vessel and sub-fleet scoping', async () => {
   await musterVessels(
     [
       { name: 'alpha', target: alphaRoot, source: rootManifest },
-      { name: 'beta', target: betaRoot, source: platformManifest, sourceName: 'platform' },
+      {
+        name: 'beta',
+        target: betaRoot,
+        source: platformManifest,
+        sourceName: 'platform',
+        shadow: true,
+      },
     ],
     {
       fleetCrew,

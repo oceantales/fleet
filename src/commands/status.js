@@ -338,6 +338,7 @@ export async function reportStatus(
     rootManifestPath,
     targetArg,
     manifestGraph,
+    withShadow = false,
     showCrew = false,
     fleetCrew = null,
     backlog = { showSections: false },
@@ -346,7 +347,13 @@ export async function reportStatus(
   const styles = createStyles({ forceColors });
   const cwd = process.cwd();
 
-  const scopedVessels = scopeVessels(vessels, { targetArg, cwd, manifestGraph });
+  const scopedVessels = selectStatusVessels(vessels, {
+    targetArg,
+    cwd,
+    manifestGraph,
+    rootManifestPath,
+    withShadow,
+  });
 
   const entries = [];
   const backlogRuntime = await createBacklogRuntime(backlog);
@@ -507,6 +514,36 @@ export function scopeVessels(vessels, { targetArg, cwd, manifestGraph, rootManif
   throw new FleetConfigError(
     `Target "${targetArg}" not found. Known vessels: ${knownVessels.join(', ')}; fleets: ${knownManifests.join(', ')}`,
   );
+}
+
+export function selectStatusVessels(
+  vessels,
+  {
+    targetArg,
+    cwd,
+    manifestGraph,
+    rootManifestPath,
+    withShadow = false,
+  } = {},
+) {
+  const scopedVessels = scopeVessels(vessels, {
+    targetArg,
+    cwd,
+    manifestGraph,
+    rootManifestPath,
+  });
+
+  if (withShadow) {
+    return scopedVessels;
+  }
+
+  const isExplicitVesselTarget =
+    Boolean(targetArg) && vessels.filter((vessel) => vessel.name === targetArg).length === 1;
+  if (isExplicitVesselTarget) {
+    return scopedVessels;
+  }
+
+  return scopedVessels.filter((vessel) => !vessel.shadow);
 }
 
 function resolveManifestPath(arg, cwd) {

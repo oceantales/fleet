@@ -107,6 +107,45 @@ test('fleet status help includes verbose flag', { concurrency: false }, async ()
   assert.match(output, /-v, --verbose\s+Add target and remote lines for each vessel\./);
 });
 
+test('fleet status help documents independent shadow visibility', { concurrency: false }, async () => {
+  const output = await runCliWithArgs(['status', '--help']);
+  assert.match(output, /--with-shadow\s+Include shadows; combine with --all to show clean shadows\./);
+});
+
+test('fleet status parses --with-shadow with --all and rejects unknown options', { concurrency: false }, async () => {
+  const tempDir = await mkdtemp(path.join(os.tmpdir(), 'fleet-cli-'));
+  await writeFile(
+    path.join(tempDir, '.fleet.yml'),
+    [
+      'vessels:',
+      '  - name: ordinary',
+      '    remote: git@example.com:ordinary.git',
+      '  - name: support-index',
+      '    remote: git@example.com:support-index.git',
+      '    shadow: true',
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+
+  const visible = await runCliWithArgsDetailed(['status', '--all'], tempDir);
+  assert.equal(visible.exitCode, 0);
+  assert.match(visible.stdout, /ordinary/);
+  assert.doesNotMatch(visible.stdout, /support-index/);
+
+  const withShadow = await runCliWithArgsDetailed(
+    ['status', '--with-shadow', '--all'],
+    tempDir,
+  );
+  assert.equal(withShadow.exitCode, 0);
+  assert.match(withShadow.stdout, /ordinary/);
+  assert.match(withShadow.stdout, /support-index/);
+
+  const unknown = await runCliWithArgsDetailed(['status', '--unknown'], tempDir);
+  assert.equal(unknown.exitCode, 1);
+  assert.match(unknown.stderr, /Unknown option for status: --unknown/);
+});
+
 test('fleet update help includes align-flags options', { concurrency: false }, async () => {
   const output = await runCliWithArgs(['update', '--help']);
   assert.match(output, /fleet update \[--align-flags\] \[--dry-run\] \[--yes\]/);

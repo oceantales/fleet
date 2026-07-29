@@ -67,7 +67,7 @@ test('pushVessels pushes only clean repos that are ahead', async () => {
   await writeFile(path.join(dirtyDir, 'README.md'), 'dirty edit\n', 'utf8');
 
   await pushVessels([
-    { name: 'clean-vessel', branch: 'main', target: cleanDir },
+    { name: 'clean-vessel', branch: 'main', target: cleanDir, shadow: true },
     { name: 'dirty-vessel', branch: 'main', target: dirtyDir },
   ]);
 

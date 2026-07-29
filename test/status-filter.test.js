@@ -38,6 +38,18 @@ test('scope by manifest name (sourceName)', () => {
   assert.deepEqual(names, ['lib-app', 'lib-docs', 'tools-app']);
 });
 
+test('shared fleet scoping retains shadow vessels for non-status consumers', () => {
+  const scoped = scopeVessels(
+    [
+      ...vessels,
+      { name: 'shadow-support', source: '/srv/lib/.fleet.yml', sourceName: 'lib', shadow: true },
+    ],
+    { targetArg: 'lib', cwd },
+  );
+
+  assert(scoped.some((vessel) => vessel.name === 'shadow-support'));
+});
+
 test('scope by path to manifest', () => {
   const scoped = scopeVessels(vessels, { targetArg: '/srv/lib', cwd, manifestGraph });
   const names = scoped.map((e) => e.name).sort();

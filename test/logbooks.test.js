@@ -17,13 +17,18 @@ test('resolves fleet and vessel logbooks together', () => {
   assert.deepEqual(merged.logbooks, ['doc/research', 'doc/reviews', 'doc/worklogs']);
 });
 
-test('list mode shows logbooks with existence indicators', async () => {
+test('list mode includes shadow vessels with existence indicators', async () => {
   const tempDir = await createTempDir('fleet-logbooks-');
   const vesselRoot = path.join(tempDir, 'api');
   await mkdir(path.join(vesselRoot, 'doc', 'research'), { recursive: true });
 
   const vessels = [
-    { name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') },
+    {
+      name: 'api',
+      target: vesselRoot,
+      source: path.join(tempDir, '.fleet.yml'),
+      shadow: true,
+    },
   ];
 
   const { logs } = await captureOutput(async () => {
@@ -114,7 +119,7 @@ test('search warns when the search tool fails and includes stderr output', async
   const toolPath = path.join(tempDir, 'failing-search');
   await writeFile(
     toolPath,
-    ['#!/usr/bin/env node', 'process.stderr.write("boom");', 'process.exit(2);', ''].join('\n'),
+    ['#!/bin/sh', 'printf boom >&2', 'exit 2', ''].join('\n'),
     'utf8',
   );
   await chmod(toolPath, 0o755);

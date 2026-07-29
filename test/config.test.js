@@ -22,7 +22,59 @@ test('loads local manifest before home manifest', async () => {
   assert.equal(config.vessels[0].name, 'app');
   assert.equal(config.vessels[0].branch, 'main');
   assert.equal(config.vessels[0].target, path.resolve(tempDir, 'repos/app'));
+  assert.equal(config.vessels[0].shadow, false);
 });
+
+test('normalizes explicit shadow booleans and retains shadows in the canonical fleet collection', async () => {
+  const tempDir = await createTempDir();
+  await writeFile(
+    path.join(tempDir, '.fleet.yml'),
+    [
+      'vessels:',
+      '  - name: ordinary',
+      '    remote: git@example.com:ordinary.git',
+      '    shadow: false',
+      '  - name: support-index',
+      '    remote: git@example.com:support-index.git',
+      '    shadow: true',
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+
+  const config = await loadFleetConfig({ cwd: tempDir });
+
+  assert.deepEqual(
+    config.vessels.map(({ name, shadow }) => ({ name, shadow })),
+    [
+      { name: 'ordinary', shadow: false },
+      { name: 'support-index', shadow: true },
+    ],
+  );
+  assert.equal(config.boats, config.vessels);
+});
+
+for (const invalidShadow of ['"true"', '1', '{}', '[]']) {
+  test(`rejects non-boolean vessel shadow value ${invalidShadow}`, async () => {
+    const tempDir = await createTempDir();
+    await writeFile(
+      path.join(tempDir, '.fleet.yml'),
+      [
+        'vessels:',
+        '  - name: support-index',
+        '    remote: git@example.com:support-index.git',
+        `    shadow: ${invalidShadow}`,
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+
+    await assert.rejects(
+      () => loadFleetConfig({ cwd: tempDir }),
+      /Vessel "support-index".*invalid shadow field.*boolean/,
+    );
+  });
+}
 
 test('defaults missing target to vessel name under manifest directory', async () => {
   const tempDir = await createTempDir();

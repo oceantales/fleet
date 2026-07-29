@@ -135,7 +135,7 @@ test('runVesselScript runs default bootstrap script', { concurrency: false }, as
   await chmod(scriptPath, 0o755);
 
   const result = await runVesselScript({
-    vessels: [{ name: 'app', target: vesselDir }],
+    vessels: [{ name: 'app', target: vesselDir, shadow: true }],
     vesselArg: 'app',
     scriptName: 'bootstrap',
   });

@@ -90,6 +90,7 @@ test('updateVessels fetches dirty repos before skipping rebase', async () => {
       name: 'vessel',
       branch: 'main',
       target: vesselDir,
+      shadow: true,
     },
   ]);
 

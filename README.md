@@ -39,6 +39,7 @@ fleet version
        remote: git@github.com:oceantales/docs-site.git
        target: ~/Projects/work/docs-site
        description: Documentation portal
+       shadow: true # Hide from routine status overviews, but keep in fleet operations
    ```
 
    Legacy manifests that still use the `boats` key are supported, but new manifests should prefer `vessels`.
@@ -72,6 +73,8 @@ fleet version
    fleet status -v     # Add vessel berth path and remote URL lines
    fleet status lib    # Limit status to a vessel/sub-fleet/manifest path
    fleet status --deep # Group by sub-fleet and expand tree (use -a to show clean fleets)
+   fleet status --with-shadow      # Admit shadow vessels under normal attention rules
+   fleet status --with-shadow -a   # Show every ordinary and shadow vessel
    fleet status --backlog      # Show backlog tasks under each vessel (or set FLEET_STATUS_BACKLOG=true)
     fleet vessel app backlog tasks list --plain   # Run backlog inside a vessel (auto-detects from cwd)
     fleet vessel app commission                   # Bootstrap the vessel (DB, vendors, assets)
@@ -90,6 +93,8 @@ By default Fleet looks for `.fleet.yml` in the current directory. If not found, 
 
 When a vessel omits `target`, Fleet conventionally uses a folder with the same name as the vessel in the directory containing the `.fleet.yml` that defined it. For example, `name: api` in `/work/.fleet.yml` resolves to `/work/api`; `name: api` in `/work/platform/.fleet.yml` resolves to `/work/platform/api`.
 
+A vessel may declare the strict boolean `shadow: true` to fold a supporting repository away from routine status overviews. Omission and `shadow: false` both keep ordinary visibility; strings such as `shadow: "true"` are rejected. Shadows still follow the fleet body through checkout, update, push, crew muster, logbooks, and direct vessel operations.
+
 ## Commands
 
 - `fleet init` — scaffolds a commented `.fleet.yml` manifest in the current directory.
@@ -100,8 +105,9 @@ When a vessel omits `target`, Fleet conventionally uses a folder with the same n
 - `fleet vessel <vessel> reanchor <new-target> [--name <new-name>]` — move a vessel's target location within the current fleet. The vessel name is automatically appended to the target path (e.g., `reanchor apps/` moves to `apps/vessel-name/`). Files are moved automatically. Use `--name` to also rename the vessel.
 - `fleet vessel <vessel> transfer <target-manifest> [new-target]` — transfer a vessel from the current fleet to another fleet manifest. The target may be a `.fleet.yml` file or a directory containing one (Fleet uses `<directory>/.fleet.yml`). The new target path is appended with the vessel name (e.g., transfer to `other/` with vessel `f.notes` becomes `other/f.notes`). Files are moved automatically.
 - `fleet checkout` — clones all vessels that are not yet present at their configured targets.
-- `fleet status [vessel|sub-fleet|path]` — prints bold, color-coded lines for each vessel that needs attention (missing, dirty, out-of-sync). Optionally supply a vessel name, include name, or manifest path (directory or `.fleet.yml`) to scope the report to that fleet (descendants included).
-  - `-a, --all` — show every vessel, even if clean and in sync.
+- `fleet status [vessel|sub-fleet|path]` — prints bold, color-coded lines for each ordinary vessel that needs attention (missing, dirty, out-of-sync). Optionally supply a vessel name, include name, or manifest path (directory or `.fleet.yml`) to scope the report to that fleet (descendants included). Explicitly naming a shadow vessel reveals it without another flag; fleet and manifest scopes still hide shadows.
+  - `-a, --all` — show every visible vessel, even if clean and in sync. This does not reveal shadows by itself.
+  - `--with-shadow` — admit shadows into the normal cleanliness, grouping, deep, crew, backlog, and rebase rules. Combine with `--all` to show every configured vessel.
   - `-v, --verbose` — print each vessel's target directory and remote URL on separate lines.
   - `-c, --colors` — force color output (default: auto).
   - `--deep` — expand sub-fleets into grouped vessel listings.

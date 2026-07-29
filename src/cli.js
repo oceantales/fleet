@@ -143,7 +143,7 @@ function printUsage(topic) {
     return;
   }
 
-  console.log(`Fleet CLI\n\nUsage:\n  fleet <command> [options]\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  acquire         Acquire a vessel or include a sub-fleet (.fleet.yml)\n  abandon         Remove a vessel (adrift or scuttle)\n  checkout        Clone all missing vessels to their target paths\n  crew            Manage coding assistant crew (init, muster)\n  muster          Alias for \"crew muster\"\n  logbooks        Manage and search agent logbooks (research, reviews, etc.)\n  status          Show branch and git status per vessel (flags: -a|--all, -v|--verbose, --show-rebase, --backlog, --crew)\n  update          Rebase clean vessels onto their origin branch\n  push            Push clean branches that are ahead of origin\n  vessel          Vessel operations (flag, backlog, reanchor, transfer, commission, sail, anchor)\n  version         Print the installed Fleet version\n\nUse \"fleet help <command>\" for detailed examples and flags.`);
+  console.log(`Fleet CLI\n\nUsage:\n  fleet <command> [options]\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  acquire         Acquire a vessel or include a sub-fleet (.fleet.yml)\n  abandon         Remove a vessel (adrift or scuttle)\n  checkout        Clone all missing vessels to their target paths\n  crew            Manage coding assistant crew (init, muster)\n  muster          Alias for \"crew muster\"\n  logbooks        Manage and search agent logbooks (research, reviews, etc.)\n  status          Show visible vessel status (flags: -a|--all, --with-shadow, -v|--verbose, --show-rebase, --backlog, --crew)\n  update          Rebase clean vessels onto their origin branch\n  push            Push clean branches that are ahead of origin\n  vessel          Vessel operations (flag, backlog, reanchor, transfer, commission, sail, anchor)\n  version         Print the installed Fleet version\n\nUse \"fleet help <command>\" for detailed examples and flags.`);
   console.log('  flagship        Resolve content-hub and flagship bearings');
 }
 
@@ -443,7 +443,8 @@ Description:
   to scope the report to that fleet and its descendants.
 
 Options:
-  -a, --all        Show every vessel/fleet, even if clean and in sync.
+  -a, --all        Show every visible vessel/fleet, even if clean and in sync.
+  --with-shadow    Include shadows; combine with --all to show clean shadows.
   -v, --verbose    Add target and remote lines for each vessel.
   --crew           Append crew muster state and logbook counts.
   --show-rebase    Include rebase guidance vs origin/main.
@@ -1081,6 +1082,7 @@ async function main() {
       let deep = false;
       let forceColors = false;
       let showCrew = false;
+      let withShadow = false;
       let targetArg = null;
       let backlogFlag = null;
 
@@ -1095,6 +1097,8 @@ async function main() {
           showRebase = true;
         } else if (arg === '--crew') {
           showCrew = true;
+        } else if (arg === '--with-shadow') {
+          withShadow = true;
         } else if (arg === '--deep') {
           deep = true;
         } else if (arg === '--backlog') {
@@ -1149,6 +1153,7 @@ async function main() {
         deep,
         forceColors,
         showCrew,
+        withShadow,
         fleetCrew: statusFleet.crew,
         rootManifestPath: statusFleet.manifestPath,
         manifestGraph: statusFleet.manifestGraph,
