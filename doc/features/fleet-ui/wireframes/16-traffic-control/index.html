@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fleet UI v3 · № 16 — Traffic Control</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --panel:#14171c;         /* instrument housing */
+  --panel-2:#1a1e25;
+  --grid:#22262e;
+  --tick:#3a4150;
+  --text:#aeb7c4;
+  --bright:#e8edf4;
+  --phos:#b8e62e;          /* acid phosphor — active/OK */
+  --alarm:#ff4d3d;         /* alarm red — divergence */
+  --dimtx:#5b6472;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'IBM Plex Mono',monospace;background:var(--panel);color:var(--text)}
+/* engineering grid */
+body::before{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;
+  background:
+    repeating-linear-gradient(0deg,transparent 0 23px,var(--grid) 23px 24px),
+    repeating-linear-gradient(90deg,transparent 0 23px,var(--grid) 23px 24px)}
+::selection{background:var(--phos);color:var(--panel)}
+
+header{position:fixed;inset:0 0 auto 0;z-index:20;display:flex;align-items:center;gap:24px;
+  padding:16px 40px;background:var(--panel);border-bottom:1px solid var(--tick)}
+header .brand{font-weight:600;font-size:.85rem;letter-spacing:.3em;color:var(--bright)}
+header .brand i{color:var(--phos);font-style:normal}
+.op{font-family:'IBM Plex Mono',monospace;font-size:.62rem;letter-spacing:.18em;text-transform:uppercase;
+  color:var(--dimtx);background:none;border:1px solid var(--tick);cursor:pointer;padding:6px 13px}
+.op:hover{color:var(--phos);border-color:var(--phos)}
+header .spacer{flex:1}
+.iconbtn{background:none;border:1px solid var(--tick);cursor:pointer;color:var(--dimtx);padding:6px;margin-left:8px;line-height:0}
+.iconbtn:hover{color:var(--phos);border-color:var(--phos)}
+.iconbtn svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round}
+
+.page{position:relative;z-index:1;max-width:1000px;margin:0 auto;padding:96px 24px 110px}
+.titleblock{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:16px}
+.titleblock h1{font-weight:300;font-size:clamp(1.4rem,3.4vw,2rem);letter-spacing:.14em;text-transform:uppercase;color:var(--bright)}
+.titleblock h1 b{font-weight:600;color:var(--phos)}
+.titleblock p{font-size:.62rem;letter-spacing:.14em;text-transform:uppercase;color:var(--dimtx);line-height:2}
+
+/* fixed HUD readout — populated on hover */
+#hud{position:fixed;top:78px;right:32px;z-index:24;width:270px;background:var(--panel-2);border:1px solid var(--tick);
+  padding:16px 18px;font-size:.64rem;line-height:1.9;letter-spacing:.06em}
+#hud .hudtitle{font-size:.58rem;letter-spacing:.26em;color:var(--dimtx);text-transform:uppercase;
+  border-bottom:1px solid var(--tick);padding-bottom:8px;margin-bottom:8px;display:flex;justify-content:space-between}
+#hud .hudtitle .live{color:var(--phos);animation:blink 1.4s steps(2) infinite}
+@keyframes blink{50%{opacity:.25}}
+#hud .k{color:var(--dimtx)}
+#hud .v{color:var(--bright);float:right}
+#hud .v.phos{color:var(--phos)}
+#hud .v.alarm{color:var(--alarm)}
+#hud .idle{color:var(--dimtx);font-style:italic}
+
+.chartwrap{margin-top:36px;overflow-x:auto}
+svg#lanes{display:block}
+.colhead{font-size:8.5px;letter-spacing:.3em;fill:var(--dimtx);text-transform:uppercase}
+.axis{stroke:var(--tick);stroke-width:1}
+.axistick{stroke:var(--tick);stroke-width:1}
+.rowlabel{font-size:10px;fill:var(--text);text-anchor:end;letter-spacing:.05em}
+.rowlabel.hot{fill:var(--phos)}
+.stlabel{font-size:8px;letter-spacing:.12em;fill:var(--dimtx);text-anchor:middle;text-transform:uppercase}
+.lane{stroke:var(--tick);stroke-width:1}
+.station{fill:var(--panel);stroke:var(--text);stroke-width:1.2}
+.station.sync{fill:var(--text)}
+.station.hollow{stroke-dasharray:2 2;stroke:var(--dimtx)}
+.tether{stroke:var(--dimtx);stroke-width:1;fill:none}
+.tether.diverged{stroke:var(--alarm);stroke-width:1.4}
+.marker{fill:var(--panel);stroke:var(--text);stroke-width:1.3}
+.vessel.started .marker{fill:var(--phos);stroke:var(--phos)}
+.vessel.hazy{opacity:.35}
+.vessel .hit{fill:transparent;stroke:none;pointer-events:all}
+.vessel{cursor:pointer}
+.vessel:hover .marker{stroke:var(--bright);stroke-width:2}
+.posdot{fill:var(--phos);animation:posblink 2.2s steps(2) infinite}
+@keyframes posblink{50%{opacity:.15}}
+.drift{animation:drift 6s ease-in-out infinite}
+.drift2{animation:drift 7.4s ease-in-out infinite reverse}
+@keyframes drift{0%,100%{transform:translateX(0)}50%{transform:translateX(5px)}}
+.trail{stroke:var(--phos);stroke-width:1.2;opacity:0;animation:trail 3.2s linear infinite}
+.trail:nth-child(2){animation-delay:1.1s}
+@keyframes trail{0%{opacity:0;transform:translateX(0)}15%{opacity:.5}100%{opacity:0;transform:translateX(-18px)}}
+.anchorline{stroke:var(--dimtx);stroke-width:1;fill:none}
+.divbadge{font-size:7.5px;letter-spacing:.14em;fill:var(--alarm)}
+
+/* radar sweep — a horizontal scanline travelling down the board */
+#sweep{position:absolute;left:0;right:0;height:56px;pointer-events:none;z-index:0;
+  background:linear-gradient(180deg,transparent,rgba(184,230,46,.045) 82%,rgba(184,230,46,.12));
+  animation:sweep 14s linear infinite}
+@keyframes sweep{from{transform:translateY(-60px)}to{transform:translateY(2620px)}}
+
+/* inline expansion row (no modal at all) */
+.expand{overflow:visible}
+.expand rect{fill:var(--panel-2);stroke:var(--tick)}
+.expand text{font-size:9.5px;letter-spacing:.06em}
+.expand .xk{fill:var(--dimtx)}
+.expand .xv{fill:var(--bright)}
+.expand .xv.phos{fill:var(--phos)}
+.expand .xv.alarm{fill:var(--alarm)}
+.expand .xact{fill:var(--phos);text-decoration:underline;cursor:pointer}
+
+#legend{position:fixed;left:32px;bottom:56px;z-index:25;width:280px;background:var(--panel-2);border:1px solid var(--tick);
+  padding:18px 20px;font-size:.64rem;line-height:1.75;display:none}
+#legend.open{display:block}
+#legend h3{font-size:.68rem;letter-spacing:.26em;text-transform:uppercase;color:var(--bright);margin-bottom:8px}
+#legend dt{color:var(--text);margin-top:6px}
+#legend dd{color:var(--dimtx)}
+
+#switcher{position:fixed;top:56px;right:80px;z-index:35;background:var(--panel-2);border:1px solid var(--tick);
+  padding:6px;display:none;min-width:210px}
+#switcher.open{display:block}
+#switcher button{display:block;width:100%;text-align:left;padding:8px 12px;border:none;background:none;cursor:pointer;
+  color:var(--text);font-family:'IBM Plex Mono',monospace;font-size:.66rem}
+#switcher button:hover{color:var(--phos)}
+
+#log{position:fixed;left:0;right:0;bottom:0;z-index:22;background:#0c0e12;color:var(--text);
+  font-family:'IBM Plex Mono',monospace;font-size:.64rem;line-height:1.7;max-height:0;overflow:hidden;transition:max-height .3s;
+  border-top:1px solid var(--tick)}
+#log.open{max-height:190px}
+#log .loghead{display:flex;justify-content:space-between;padding:9px 40px 0;font-size:.58rem;
+  letter-spacing:.26em;text-transform:uppercase;color:var(--bright)}
+#log .loghead button{background:none;border:none;color:var(--dimtx);cursor:pointer}
+#log pre{padding:6px 40px 14px;overflow-y:auto;max-height:145px;white-space:pre-wrap}
+#log .ok{color:var(--phos)}#log .warn{color:var(--alarm)}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">FLEET<i>·</i>TC</div>
+  <button class="op" onclick="runOp('checkout')">Checkout</button>
+  <button class="op" onclick="runOp('update')">Update</button>
+  <button class="op" onclick="runOp('push')">Push</button>
+  <button class="op" onclick="runOp('muster')">Muster</button>
+  <div class="spacer"></div>
+  <button class="iconbtn" title="Legend" onclick="toggle('legend')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5A2.5 2.5 0 1 1 12 13v1.5M12 18h.01"/></svg></button>
+  <button class="iconbtn" title="Switch fleet" onclick="toggle('switcher')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14 0 18M12 3c-3 3.5-3 14 0 18"/></svg></button>
+  <button class="iconbtn" title="Acquire vessel" onclick="acquire()"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+</header>
+
+<div class="page">
+  <div class="titleblock">
+    <h1>Traffic <b>Control</b></h1>
+    <p id="stats"></p>
+  </div>
+  <div class="chartwrap" style="position:relative">
+    <div id="sweep"></div>
+    <svg id="lanes" width="940" height="100" viewBox="0 0 940 100"></svg>
+  </div>
+</div>
+
+<div id="hud">
+  <div class="hudtitle"><span>CONTACT READOUT</span><span class="live">●&nbsp;LIVE</span></div>
+  <div id="hudbody"><span class="idle">hover a contact —<br>click to expand its row</span></div>
+</div>
+
+<div id="legend">
+  <h3>Symbology</h3>
+  <dl>
+    <dt>◇ / ◆ marker</dt><dd>process stopped / running (filled phosphor)</dd>
+    <dt>filled·open·dashed dot</dt><dd>in sync · off station · no upstream</dd>
+    <dt>left / right of dot</dt><dd>behind / ahead of its remote</dd>
+    <dt>red tether + DIV flag</dt><dd>diverged, both directions</dd>
+    <dt>zigzag tether</dt><dd>dirty working tree</dd>
+    <dt>drift + phosphor trail</dt><dd>commit within 7 days</dd>
+    <dt>anchor symbol</dt><dd>station-keeping, no recent commits</dd>
+  </dl>
+</div>
+
+<div id="switcher">
+  <button>◉ ia (this board) — 39 contacts</button>
+  <button>○ Work — 12 contacts</button>
+  <button>○ Freelance — 4 contacts</button>
+</div>
+
+<div id="log">
+  <div class="loghead"><span id="logtitle">fleet update</span><button onclick="document.getElementById('log').classList.remove('open')">DISMISS ✕</button></div>
+  <pre id="logbody"></pre>
+</div>
+
+<script>
+/* Representative fleet state, in the shape of `fleet status --all` output. `started` illustrative. */
+const VESSELS = [
+  {name:'anchor-watch', branch:null, ahead:0, behind:14, dirty:{staged:41,unstaged:9}, days:5},
+  {name:'astrolabe', branch:null, ahead:0, behind:0, dirty:null, days:51},
+  {name:'barometer', branch:null, ahead:0, behind:0, dirty:{staged:0,unstaged:1}, days:23},
+  {name:'beacon-relay', branch:null, ahead:0, behind:0, dirty:{staged:0,unstaged:1}, days:23},
+  {name:'bilge', branch:'keystore-fix-sandbox', ahead:3, behind:1, dirty:{staged:0,unstaged:1}, days:0, started:true},
+  {name:'binnacle', branch:null, ahead:0, behind:0, dirty:null, days:23},
+  {name:'bowsprit', branch:'PROJ-101-host-dependent-start-stop', ahead:7, behind:137, dirty:{staged:0,unstaged:1}, days:48},
+  {name:'capstan-server', branch:'sandbox-cli', ahead:0, behind:0, dirty:null, days:2, started:true},
+  {name:'chart-room', branch:null, ahead:0, behind:0, dirty:null, days:23},
+  {name:'compass_rose', branch:null, ahead:0, behind:0, dirty:null, days:16},
+  {name:'cross-staff-navigator', branch:null, ahead:0, behind:0, dirty:{staged:1,unstaged:0}, days:16},
+  {name:'davit-requests', branch:null, ahead:0, behind:0, dirty:null, days:23},
+  {name:'dinghy.dotfiles', branch:null, ahead:2, behind:8, dirty:{staged:2,unstaged:0}, days:44},
+  {name:'dogwatch', branch:null, ahead:0, behind:0, dirty:null, days:16},
+  {name:'drift-net-browser', branch:null, ahead:0, behind:0, dirty:null, days:16},
+  {name:'ebbtide', branch:null, ahead:0, behind:0, dirty:null, days:11, noUp:'main'},
+  {name:'fathom', branch:null, ahead:0, behind:0, dirty:null, days:1476},
+  {name:'figurehead', branch:null, ahead:0, behind:0, dirty:null, days:23},
+  {name:'flotsam-profile', branch:null, ahead:0, behind:0, dirty:null, days:2},
+  {name:'forecastle', branch:null, ahead:1, behind:10, dirty:{staged:0,unstaged:2}, days:38},
+  {name:'galley', branch:null, ahead:0, behind:0, dirty:null, days:16},
+  {name:'gangway', branch:null, ahead:0, behind:0, dirty:null, days:16},
+  {name:'grapnel', branch:null, ahead:0, behind:2, dirty:{staged:0,unstaged:1}, days:30},
+  {name:'halyard', branch:null, ahead:2, behind:0, dirty:null, days:0},
+  {name:'harbor-master-index', branch:null, ahead:1, behind:2175, dirty:null, days:11},
+  {name:'hawser-server', branch:null, ahead:0, behind:0, dirty:null, days:2, started:true},
+  {name:'helm', branch:null, ahead:2, behind:0, dirty:null, days:5},
+  {name:'jetsam', branch:null, ahead:1, behind:0, dirty:null, days:0, started:true},
+  {name:'keelson-workflows', branch:null, ahead:0, behind:0, dirty:null, days:30},
+  {name:'landfall', branch:null, ahead:0, behind:0, dirty:null, days:16},
+  {name:'lanyard', branch:null, ahead:0, behind:0, dirty:{staged:0,unstaged:1}, days:23},
+  {name:'leeward-smart-title', branch:'show-cwd-and-host+use-shared-editor-config', ahead:0, behind:0, dirty:{staged:1,unstaged:0}, days:47, noUp:'branch'},
+  {name:'mainsail', branch:null, ahead:0, behind:0, dirty:null, days:2},
+  {name:'mizzen-docs', branch:null, ahead:0, behind:2, dirty:{staged:0,unstaged:1}, days:37},
+  {name:'moor', branch:null, ahead:0, behind:0, dirty:null, days:16},
+  {name:'quarterdeck', branch:null, ahead:0, behind:0, dirty:null, days:30},
+  {name:'rudder_postings', branch:null, ahead:0, behind:4, dirty:{staged:0,unstaged:1}, days:37},
+  {name:'sextant', branch:'PROJ-102-rotate-service-port', ahead:41, behind:0, dirty:null, days:26},
+  {name:'spinnaker-server', branch:'PROJ-102-rotate-service-port', ahead:0, behind:5, dirty:{staged:0,unstaged:1}, days:37},
+];
+function shortBranch(b){
+  const t = b.match(/^[A-Za-z]+-\d+/);
+  if(t) return t[0].toUpperCase();
+  return b.length > 13 ? b.slice(0,12) + '…' : b;
+}
+const ROW_H = 46, EXP_H = 96, TOP = 44, LIFT = 13;
+const MAIN_X = 290, BRANCH_X = 620;
+const CAP_MAIN = 92, CAP_BRANCH = 80, BASE = 9, SCALE = 15;
+
+function offset(a,b,cap){ if(!a&&!b) return 0;
+  const net = Math.log2(1+a)-Math.log2(1+b); if(!net) return 0;
+  return Math.sign(net)*Math.min(BASE+SCALE*Math.abs(net),cap); }
+function dirtySize(d){ if(!d) return null; return ((d.staged||0)+(d.unstaged||0))>10?'large':'small'; }
+function tetherPath(x,y0,y1,size){
+  if(!size) return `M${x} ${y0} L${x} ${y1}`;
+  const amp=size==='large'?5:2.6, n=size==='large'?4:3, step=(y1-y0)/n;
+  let d=`M${x} ${y0}`;
+  for(let i=1;i<=n;i++){const xx=x+(i%2?amp:-amp)*(i<n?1:0);d+=` L${xx.toFixed(1)} ${(y0+step*i).toFixed(1)}`;}
+  return d;
+}
+/* instrument marker: heading chevron, prow → right */
+function markerSVG(x,y){
+  return `<path class="marker" d="M${x-11} ${y-5} h14 l8 5 l-8 5 h-14 z"/>
+    <line class="marker" x1="${x-11}" y1="${y}" x2="${x-15}" y2="${y}"/>`;
+}
+const svg = document.getElementById('lanes');
+const moving = VESSELS.filter(v=>v.days<=7).length;
+const diverged = VESSELS.filter(v=>v.ahead>0&&v.behind>0).length;
+const started = VESSELS.filter(v=>v.started).length;
+document.getElementById('stats').innerHTML =
+  `BOARD ia — ${VESSELS.length} CONTACTS<br>${moving} MOVING · ${diverged} DIV ALARMS · ${started} ACTIVE`;
+
+let expanded = -1;
+function detail(v){
+  const station = v.branch || 'main';
+  const sync = v.noUp ? 'NO UPSTREAM'
+    : (v.ahead>0&&v.behind>0) ? `DIV +${v.ahead}/−${v.behind}`
+    : v.ahead>0 ? `AHEAD ${v.ahead}` : v.behind>0 ? `BEHIND ${v.behind}` : 'IN SYNC';
+  const dirty = v.dirty ? `DIRTY ${(v.dirty.staged||0)}S/${(v.dirty.unstaged||0)}U` : 'CLEAN';
+  const act = (v.days<=7?'MOVING':'HOLDING') + ` · T−${v.days}D`;
+  return {station,sync,dirty,act,proc:v.started?'ACTIVE':'STOPPED'};
+}
+
+function render(){
+  const svgH = TOP + VESSELS.length*ROW_H + (expanded>=0?EXP_H:0) + 26;
+  svg.setAttribute('height',svgH);
+  svg.setAttribute('viewBox',`0 0 940 ${svgH}`);
+  let out = `
+    <line class="axis" x1="${MAIN_X}" y1="${TOP-16}" x2="${MAIN_X}" y2="${svgH-10}"/>
+    <line class="axis" x1="${BRANCH_X}" y1="${TOP-16}" x2="${BRANCH_X}" y2="${svgH-10}" stroke-dasharray="2 5"/>
+    <text class="colhead" x="${MAIN_X}" y="${TOP-24}" text-anchor="middle">MAIN</text>
+    <text class="colhead" x="${BRANCH_X}" y="${TOP-24}" text-anchor="middle">BRANCH</text>`;
+  /* scale ticks under the main axis */
+  [-80,-40,40,80].forEach(t=>{
+    out += `<line class="axistick" x1="${MAIN_X+t}" y1="${TOP-16}" x2="${MAIN_X+t}" y2="${TOP-11}"/>`;
+  });
+
+  let y = TOP;
+  VESSELS.forEach((v,i)=>{
+    const baseY = y + ROW_H - 12;
+    const hasBranch = !!v.branch;
+    const stationX = hasBranch ? BRANCH_X : MAIN_X;
+    const noUp = v.noUp === (hasBranch?'branch':'main');
+    const dx = noUp ? 0 : offset(v.ahead, v.behind, hasBranch?CAP_BRANCH:CAP_MAIN);
+    const vx = stationX + dx;
+    const div = v.ahead>0 && v.behind>0;
+    const isMoving = v.days<=7;
+    const dsize = dirtySize(v.dirty);
+    const laneEnd = Math.max(MAIN_X+14, stationX, vx)+16;
+    const keelY = baseY - LIFT;
+    const inSync = !v.ahead && !v.behind && !noUp;
+
+    out += `<g class="rowg" data-i="${i}">`;
+    out += `<text class="rowlabel${expanded===i?' hot':''}" x="${MAIN_X-20}" y="${baseY+3}">${v.name}</text>`;
+    out += `<line class="lane" x1="${MAIN_X}" y1="${baseY}" x2="${laneEnd}" y2="${baseY}"/>`;
+    out += `<circle class="station${!hasBranch&&inSync?' sync':''}${v.noUp==='main'?' hollow':''}" cx="${MAIN_X}" cy="${baseY}" r="3.4"/>`;
+    if(hasBranch){
+      out += `<circle class="station${inSync?' sync':''}${v.noUp==='branch'?' hollow':''}" cx="${BRANCH_X}" cy="${baseY}" r="3.4"/>`;
+      out += `<text class="stlabel" x="${BRANCH_X}" y="${baseY+13}">${shortBranch(v.branch)}</text>`;
+    }
+    out += `<path class="tether${div?' diverged':''}" d="${tetherPath(vx,keelY,baseY,dsize)}"/>`;
+    if(div) out += `<text class="divbadge" x="${vx+16}" y="${keelY-8}">DIV</text>`;
+    out += `<g class="vessel${v.started?' started':''}${noUp?' hazy':''}" data-i="${i}">`;
+    out += `<rect class="hit" x="${vx-24}" y="${keelY-26}" width="52" height="32"/>`;
+    if(isMoving){
+      out += `<g class="drift${i%2?'2':''}">${markerSVG(vx,keelY-7)}</g>`;
+      out += `<line class="trail" x1="${vx-16}" y1="${keelY-7}" x2="${vx-28}" y2="${keelY-7}"/>
+        <line class="trail" x1="${vx-16}" y1="${keelY-4}" x2="${vx-25}" y2="${keelY-4}"/>`;
+      out += `<circle class="posdot" cx="${vx}" cy="${baseY}" r="1.8"/>`;
+    } else {
+      out += markerSVG(vx,keelY-7);
+      out += `<g class="anchorline" transform="translate(${vx+18},${keelY-13})">
+        <circle cx="0" cy="-1.3" r="1.3"/><path d="M0 0 v5.5 M-2.6 2 h5.2 M0 5.5 c-2.3 0 -3.6 -1.4 -3.6 -2.7 M0 5.5 c2.3 0 3.6 -1.4 3.6 -2.7"/></g>`;
+    }
+    out += `</g>`;
+
+    if(expanded===i){
+      const d = detail(v);
+      const ey = baseY + 14;
+      const acts = div?['RESOLVE','UPDATE','TERMINAL']
+        : v.behind>0?['UPDATE','EDITOR'] : v.ahead>0?['PUSH','EDITOR'] : ['EDITOR','TERMINAL'];
+      out += `<g class="expand">
+        <rect x="120" y="${ey}" width="740" height="${EXP_H-16}"/>
+        <text class="xk" x="145" y="${ey+24}">STATION</text><text class="xv" x="145" y="${ey+40}">${d.station.length>22?d.station.slice(0,21)+'…':d.station}</text>
+        <text class="xk" x="330" y="${ey+24}">SYNC</text><text class="xv${div?' alarm':''}" x="330" y="${ey+40}">${d.sync}</text>
+        <text class="xk" x="480" y="${ey+24}">TREE</text><text class="xv" x="480" y="${ey+40}">${d.dirty}</text>
+        <text class="xk" x="620" y="${ey+24}">ACTIVITY</text><text class="xv" x="620" y="${ey+40}">${d.act}</text>
+        <text class="xk" x="760" y="${ey+24}">PROC</text><text class="xv${v.started?' phos':''}" x="760" y="${ey+40}">${d.proc}</text>
+        ${acts.map((a,k)=>`<text class="xact" x="${145+k*110}" y="${ey+66}" data-act="1">▸ ${a}</text>`).join('')}
+      </g>`;
+      y += EXP_H;
+    }
+    out += `</g>`;
+    y += ROW_H;
+  });
+  svg.innerHTML = out;
+  bind();
+}
+function hudFor(v){
+  const d = detail(v);
+  const div = d.sync.startsWith('DIV');
+  return `
+    <span class="k">CONTACT</span><span class="v">${v.name}</span><br>
+    <span class="k">STATION</span><span class="v">${d.station.length>18?d.station.slice(0,17)+'…':d.station}</span><br>
+    <span class="k">SYNC</span><span class="v${div?' alarm':''}">${d.sync}</span><br>
+    <span class="k">TREE</span><span class="v">${d.dirty}</span><br>
+    <span class="k">ACTIVITY</span><span class="v">${d.act}</span><br>
+    <span class="k">PROC</span><span class="v${v.started?' phos':''}">${d.proc}</span>`;
+}
+const hudbody = document.getElementById('hudbody');
+function bind(){
+  document.querySelectorAll('.vessel').forEach(g=>{
+    const v = VESSELS[+g.dataset.i];
+    g.addEventListener('mouseenter',()=>{hudbody.innerHTML=hudFor(v);});
+    g.addEventListener('mouseleave',()=>{hudbody.innerHTML='<span class="idle">hover a contact —<br>click to expand its row</span>';});
+    g.addEventListener('click',()=>{
+      expanded = (expanded === +g.dataset.i) ? -1 : +g.dataset.i;
+      render();
+    });
+  });
+}
+render();
+
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){expanded=-1;render();
+  document.getElementById('legend').classList.remove('open');document.getElementById('switcher').classList.remove('open');}});
+function toggle(id){document.getElementById(id).classList.toggle('open');}
+function acquire(){
+  hudbody.innerHTML = `<span class="k">MODE</span><span class="v">REMOTE</span><br>
+    <span class="k">URL</span><span class="v">…example/repo.git</span><br>
+    <span class="k">TARGET</span><span class="v">~/fleet/repo</span><br>
+    <span class="k">CLONE</span><span class="v phos">READY</span>`;
+}
+function runOp(op){
+  const log=document.getElementById('log'),body=document.getElementById('logbody');
+  document.getElementById('logtitle').textContent='fleet '+op;log.classList.add('open');body.textContent='';
+  const lines=[`⚓ fleet ${op} — ${VESSELS.length} contacts`];
+  VESSELS.forEach(v=>{
+    if(v.noUp) lines.push(`  ${v.name.padEnd(24)} <warn>⚠ NO UPSTREAM — SKIP</warn>`);
+    else if(v.ahead>0&&v.behind>0) lines.push(`  ${v.name.padEnd(24)} <warn>⚠ DIV — HOLD</warn>`);
+    else lines.push(`  ${v.name.padEnd(24)} <ok>✓ OK</ok>`);
+  });
+  const held=lines.filter(l=>l.includes('warn')).length;
+  lines.push(`DONE · ${VESSELS.length-held} OK · ${held} HELD`);
+  let i=0;const t=setInterval(()=>{if(i>=lines.length){clearInterval(t);return}
+    body.innerHTML+=lines[i].replace('<ok>','<span class="ok">').replace('</ok>','</span>')
+      .replace('<warn>','<span class="warn">').replace('</warn>','</span>')+'\n';
+    body.scrollTop=1e5;i++;},20);
+}
+</script>
+</body>
+</html>

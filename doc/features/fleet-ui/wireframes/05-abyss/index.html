@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fleet UI — The Abyss · Overview</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Josefin+Sans:wght@200;300;400;600&family=Spline+Sans+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --surface:#0b3954; --mid:#062338; --deep:#020c18; --glow:#7df9ff; --glow-soft:rgba(125,249,255,.35);
+  --bio:#64ffb4; --coral:#ff7e6b; --sand:#ffd97d; --text:#cfeef5; --dim:#5f93a8;
+  --glass:rgba(125,249,255,.06); --glass-bd:rgba(125,249,255,.18);
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Josefin Sans',sans-serif;color:var(--text);min-height:100vh;
+  background:linear-gradient(180deg,var(--surface) 0%,var(--mid) 34%,var(--deep) 100%);
+  background-attachment:fixed}
+a{color:inherit;text-decoration:none}
+/* drifting particles */
+.motes{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+.mote{position:absolute;width:3px;height:3px;border-radius:50%;background:var(--glow-soft);animation:drift 14s linear infinite}
+@keyframes drift{from{transform:translateY(20px)}to{transform:translateY(-105vh)}}
+.wrap{max-width:1200px;margin:0 auto;padding:28px 24px;position:relative;z-index:2}
+
+/* surface header */
+header{display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:16px;
+  padding-bottom:18px;border-bottom:1px solid var(--glass-bd);position:relative}
+header::after{content:"";position:absolute;left:0;right:0;bottom:-3px;height:5px;
+  background:radial-gradient(ellipse 50% 100% at 50% 0, var(--glow-soft), transparent 70%);filter:blur(3px)}
+h1{font-weight:200;font-size:2.5rem;letter-spacing:.24em;text-transform:uppercase;color:#fff}
+h1 b{font-weight:600;color:var(--glow);text-shadow:0 0 24px var(--glow-soft)}
+.tagline{font-family:'Spline Sans Mono',monospace;font-size:.72rem;color:var(--dim);letter-spacing:.14em;margin-top:8px}
+.tabs{display:flex;gap:10px}
+.tab{padding:9px 20px;border-radius:999px;border:1px solid var(--glass-bd);font-size:.8rem;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--dim);background:var(--glass);backdrop-filter:blur(6px);transition:all .2s}
+.tab:hover{color:var(--text)}
+.tab.active{color:var(--deep);background:var(--glow);border-color:var(--glow);box-shadow:0 0 24px var(--glow-soft);font-weight:600}
+
+/* ops row = bubbles */
+.ops{display:flex;gap:12px;flex-wrap:wrap;margin:22px 0 8px}
+.op{padding:10px 22px;border-radius:999px;border:1px solid var(--glass-bd);background:var(--glass);
+  font-size:.78rem;letter-spacing:.18em;text-transform:uppercase;backdrop-filter:blur(6px);transition:all .2s}
+.op:hover{border-color:var(--glow);color:var(--glow);box-shadow:0 0 18px var(--glow-soft);transform:translateY(-2px)}
+.op.acq{border-color:var(--bio);color:var(--bio)}
+.op.acq:hover{box-shadow:0 0 18px rgba(100,255,180,.4)}
+.meta{font-family:'Spline Sans Mono',monospace;font-size:.68rem;color:var(--dim);letter-spacing:.1em;margin:6px 2px 0}
+
+/* depth chart layout */
+.chart{display:grid;grid-template-columns:110px 1fr 320px;gap:0 26px;margin-top:18px}
+@media(max-width:960px){.chart{grid-template-columns:70px 1fr}.side{grid-column:1/-1;margin-top:26px}}
+.depth-scale{position:relative;border-right:1px dashed var(--glass-bd)}
+.tick{position:absolute;right:10px;transform:translateY(-50%);font-family:'Spline Sans Mono',monospace;
+  font-size:.64rem;color:var(--dim);letter-spacing:.12em;text-align:right;line-height:1.7}
+.tick::after{content:"";position:absolute;right:-14px;top:50%;width:8px;height:1px;background:var(--dim)}
+.tick b{display:block;color:var(--text);font-weight:400}
+
+/* vessels floating at depth */
+.column{position:relative;min-height:660px}
+.vessel{position:absolute;left:0;right:0;display:flex;align-items:center;gap:18px;padding:14px 20px;
+  border-radius:16px;border:1px solid var(--glass-bd);background:var(--glass);backdrop-filter:blur(8px);
+  transition:all .25s;animation:bob 6s ease-in-out infinite}
+.vessel:hover{border-color:var(--glow);box-shadow:0 0 34px var(--glow-soft);transform:scale(1.015)}
+@keyframes bob{0%,100%{margin-top:0}50%{margin-top:-7px}}
+.vessel .orb{width:44px;height:44px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;
+  font-size:1.1rem;box-shadow:0 0 20px currentColor;background:radial-gradient(circle at 32% 30%, rgba(255,255,255,.55), transparent 45%), currentColor}
+.vessel .orb span{filter:grayscale(1) brightness(3)}
+.o-clean{color:#2ee6a8}.o-dirty{color:#ff7e6b}.o-behind{color:#ffd97d}.o-ahead{color:#7df9ff}.o-missing{color:#3d5a6b}.o-conflict{color:#ff5c7a}
+.vessel .info{flex:1}
+.vessel .nm{font-size:1.15rem;letter-spacing:.14em;text-transform:uppercase;font-weight:400;color:#fff}
+.vessel .nm .fs{font-size:.6rem;color:var(--sand);border:1px solid var(--sand);border-radius:999px;padding:2px 9px;margin-left:10px;letter-spacing:.2em;vertical-align:2px}
+.vessel .st{font-family:'Spline Sans Mono',monospace;font-size:.68rem;color:var(--dim);margin-top:4px;letter-spacing:.08em}
+.pill{font-family:'Spline Sans Mono',monospace;font-size:.62rem;letter-spacing:.14em;border-radius:999px;
+  border:1px solid var(--glass-bd);padding:6px 14px;color:var(--dim)}
+.pill.on{color:var(--deep);background:var(--bio);border-color:var(--bio);box-shadow:0 0 16px rgba(100,255,180,.5);font-weight:500}
+.tether{position:absolute;width:1px;background:linear-gradient(180deg,var(--sand),transparent);opacity:.5}
+
+/* side panels */
+.side .panel{border:1px solid var(--glass-bd);border-radius:16px;background:var(--glass);backdrop-filter:blur(8px);
+  padding:16px 20px;margin-bottom:18px}
+.side h2{font-size:.72rem;letter-spacing:.26em;text-transform:uppercase;color:var(--dim);margin-bottom:12px}
+.tree{list-style:none;font-size:.9rem;line-height:2.2;letter-spacing:.06em}
+.tree ul{list-style:none;margin-left:10px;padding-left:16px;border-left:1px dashed var(--glass-bd)}
+.tree .glowlink{color:var(--glow)}
+.log{font-family:'Spline Sans Mono',monospace;font-size:.68rem;line-height:2;color:var(--text)}
+.log .t{color:var(--dim);margin-right:8px}
+.log .ok{color:var(--bio)}.log .er{color:var(--coral)}
+footer{margin-top:26px;padding-top:14px;border-top:1px solid var(--glass-bd);display:flex;justify-content:space-between;
+  font-family:'Spline Sans Mono',monospace;font-size:.64rem;color:var(--dim);letter-spacing:.12em}
+footer a{color:var(--glow)}
+</style>
+</head>
+<body>
+<div class="motes">
+  <span class="mote" style="left:8%;animation-delay:0s"></span>
+  <span class="mote" style="left:22%;animation-delay:3s"></span>
+  <span class="mote" style="left:41%;animation-delay:6s"></span>
+  <span class="mote" style="left:57%;animation-delay:1.5s"></span>
+  <span class="mote" style="left:73%;animation-delay:8s"></span>
+  <span class="mote" style="left:88%;animation-delay:4.5s"></span>
+</div>
+
+<div class="wrap">
+  <header>
+    <div>
+      <h1>The <b>Abyss</b></h1>
+      <p class="tagline">FLEET UI · WIREFRAME № 5 · VESSELS FLOAT AT THE DEPTH OF THEIR STATUS · ~/work/.fleet.yml</p>
+    </div>
+    <nav class="tabs">
+      <a class="tab active" href="#">work</a>
+      <a class="tab" href="#">personal</a>
+      <a class="tab" href="#">oss</a>
+      <a class="tab" href="#">＋</a>
+    </nav>
+  </header>
+
+  <div class="ops">
+    <a class="op" href="#">⇣ checkout</a>
+    <a class="op" href="#">⟳ update</a>
+    <a class="op" href="#">⇡ push</a>
+    <a class="op" href="#">☰ muster crew</a>
+    <a class="op acq" href="#">＋ acquire vessel</a>
+  </div>
+  <p class="meta">SOUNDING 8s AGO · POLL 5s · 6 VESSELS · CLEAN VESSELS RIDE THE SURFACE — TROUBLE SINKS TOWARD THE TRENCH</p>
+
+  <div class="chart">
+    <div class="depth-scale">
+      <span class="tick" style="top:6%"><b>0 m</b>surface · clean</span>
+      <span class="tick" style="top:26%"><b>−200 m</b>ahead / drift</span>
+      <span class="tick" style="top:48%"><b>−1000 m</b>behind / dirty</span>
+      <span class="tick" style="top:72%"><b>−4000 m</b>missing</span>
+      <span class="tick" style="top:92%"><b>−6000 m</b>trench · conflict</span>
+    </div>
+
+    <div class="column">
+      <span class="tether" style="left:30%;top:9%;height:16%"></span>
+      <span class="tether" style="left:60%;top:9%;height:37%"></span>
+
+      <a class="vessel" style="top:2%;animation-delay:0s" href="vessel.html">
+        <span class="orb o-clean"><span>⛵</span></span>
+        <span class="info">
+          <span class="nm">api<span class="fs">🚩 FLAGSHIP</span></span>
+          <span class="st">main · ● clean · surfaced</span>
+        </span>
+        <span class="pill on">SAILING :3000</span>
+      </a>
+
+      <a class="vessel" style="top:22%;left:42%;right:2%;animation-delay:1.2s" href="vessel.html">
+        <span class="orb o-ahead"><span>◈</span></span>
+        <span class="info">
+          <span class="nm">crew</span>
+          <span class="st">main · ▲ ahead +2 · carries the agent harness</span>
+        </span>
+        <span class="pill">push ⇡</span>
+      </a>
+
+      <a class="vessel" style="top:40%;left:6%;right:34%;animation-delay:2.1s" href="vessel.html">
+        <span class="orb o-dirty"><span>✕</span></span>
+        <span class="info">
+          <span class="nm">web</span>
+          <span class="st">feat/checkout-flow · ✕ dirty ×4 · tethered to 🚩 api</span>
+        </span>
+        <span class="pill">⚓ anchored</span>
+      </a>
+
+      <a class="vessel" style="top:55%;left:30%;right:8%;animation-delay:.6s" href="vessel.html">
+        <span class="orb o-behind"><span>▼</span></span>
+        <span class="info">
+          <span class="nm">mobile</span>
+          <span class="st">main · ▼ behind −3 · tethered to 🚩 api</span>
+        </span>
+        <span class="pill">update ⟳</span>
+      </a>
+
+      <a class="vessel" style="top:72%;left:10%;right:30%;animation-delay:3s;border-style:dashed;opacity:.75" href="vessel.html">
+        <span class="orb o-missing"><span>◌</span></span>
+        <span class="info">
+          <span class="nm">infra</span>
+          <span class="st">main · ◌ missing — hull not yet cloned</span>
+        </span>
+        <span class="pill">commission</span>
+      </a>
+
+      <a class="vessel" style="top:88%;left:26%;right:4%;animation-delay:1.8s" href="vessel.html">
+        <span class="orb o-conflict"><span>⚠</span></span>
+        <span class="info">
+          <span class="nm">docs</span>
+          <span class="st">main · ⚠ conflict — caught in the trench</span>
+        </span>
+        <span class="pill">resolve</span>
+      </a>
+    </div>
+
+    <aside class="side">
+      <div class="panel">
+        <h2>Squadron tethers — flagship view</h2>
+        <ul class="tree">
+          <li>🚩 <a class="glowlink" href="vessel.html">api</a>
+            <ul>
+              <li><a href="vessel.html">web</a> · dirty</li>
+              <li><a href="vessel.html">mobile</a> · behind</li>
+            </ul>
+          </li>
+          <li>◈ <a href="vessel.html">crew</a> — agent harness</li>
+          <li>◌ <a href="vessel.html">infra</a> · ⚠ <a href="vessel.html">docs</a></li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h2>Hydrophone — operation log</h2>
+        <div class="log">
+          <div><span class="t">14:02</span><span class="ok">✓</span> fleet update · mobile rose to surface</div>
+          <div><span class="t">13:47</span><span class="ok">✓</span> crew muster · 12 skills → 5 vessels</div>
+          <div><span class="t">13:12</span><span class="er">✗</span> push · web refused (dirty)</div>
+          <div><span class="t">11:30</span><span class="ok">✓</span> api sail · port 3000</div>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>Depth legend</h2>
+        <div class="log">
+          the deeper a vessel floats,<br>the more attention it needs.<br>
+          click any vessel to dive to<br>its detail station.
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <footer>
+    <span>LOCAL-FIRST · NO CLOUD · UI NEVER WRITES .fleet.yml</span>
+    <span><a href="../index.html">← all wireframes</a></span>
+  </footer>
+</div>
+</body>
+</html>

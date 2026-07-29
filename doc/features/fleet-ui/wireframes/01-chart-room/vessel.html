@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fleet UI — Chart Room · Vessel “web”</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IM+Fell+English:ital@0;1&family=IM+Fell+English+SC&family=Cormorant+Garamond:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<style>
+:root{
+  --parchment:#f2e8d0; --parchment-deep:#e8dab8; --ink:#3b2f1e; --ink-faint:#7a6a4d;
+  --rust:#9e3b23; --gold:#b8860b; --line:rgba(59,47,30,.35);
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'IM Fell English',serif;color:var(--ink);min-height:100vh;
+  background:radial-gradient(ellipse at 20% 10%, rgba(255,250,230,.55), transparent 55%),
+             radial-gradient(ellipse at 85% 90%, rgba(120,90,40,.18), transparent 50%),var(--parchment)}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;opacity:.5;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.06'/%3E%3C/svg%3E");}
+.frame{max-width:1080px;margin:24px auto;padding:0 20px}
+.chart-border{border:3px double var(--ink);padding:6px;background:rgba(255,252,240,.25)}
+.chart-inner{border:1px solid var(--line);padding:26px 32px}
+.crumb{font-style:italic;color:var(--ink-faint);margin-bottom:14px;font-size:1rem}
+.crumb a{color:var(--ink-faint)}
+header{display:flex;align-items:flex-start;justify-content:space-between;border-bottom:2px solid var(--ink);padding-bottom:16px}
+h1{font-family:'IM Fell English SC',serif;font-size:2.4rem;letter-spacing:.05em;line-height:1.05}
+h1 .fs{font-size:1rem;vertical-align:middle;border:1px solid var(--gold);color:var(--gold);padding:2px 10px;letter-spacing:.12em;margin-left:12px}
+.sub{font-style:italic;color:var(--ink-faint);margin-top:8px}
+.sub code{font-family:'Cormorant Garamond',serif;font-style:normal}
+.headacts{display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+.btn{font-family:'IM Fell English SC',serif;font-size:.92rem;letter-spacing:.1em;color:var(--ink);
+  background:linear-gradient(#f7efd8,#e9dcba);border:1.5px solid var(--ink);padding:8px 16px;cursor:pointer;
+  box-shadow:2px 2px 0 rgba(59,47,30,.35);text-decoration:none;display:inline-block}
+.btn:hover{transform:translate(-1px,-1px)}
+.btn.dark{background:var(--ink);color:#f7ecd8}
+.grid{display:grid;grid-template-columns:1.15fr .85fr;gap:26px;margin-top:24px}
+.panel{border:1px solid var(--ink);padding:18px 22px;background:rgba(255,252,238,.65);margin-bottom:24px}
+.panel h2{font-family:'IM Fell English SC',serif;font-size:1.02rem;letter-spacing:.14em;border-bottom:1px solid var(--line);padding-bottom:8px;margin-bottom:14px;color:var(--ink-faint)}
+dl{display:grid;grid-template-columns:34% 1fr;row-gap:9px;font-size:1.02rem}
+dt{font-family:'IM Fell English SC',serif;font-size:.85rem;letter-spacing:.1em;color:var(--ink-faint);align-self:baseline}
+dd{font-family:'Cormorant Garamond',serif;font-size:1.08rem}
+.status-seal{float:right;width:110px;height:110px;border:2px solid var(--rust);border-radius:50%;color:var(--rust);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;transform:rotate(8deg);
+  font-family:'IM Fell English SC',serif;letter-spacing:.12em;margin:0 0 10px 16px;opacity:.9}
+.status-seal b{font-size:1.5rem}
+.status-seal span{font-size:.68rem}
+.files{font-family:'Cormorant Garamond',serif;line-height:1.85;font-size:1.02rem}
+.files .m{color:var(--rust)}.files .a{color:#3f6d4e}
+.squad{list-style:none;font-size:1.05rem}
+.squad li{padding:5px 0}
+.squad a{color:var(--ink);border-bottom:1px dotted var(--gold);text-decoration:none}
+.lifecycle{display:flex;align-items:center;gap:16px}
+.wheel{width:64px;height:64px;flex:none;animation:turn 14s linear infinite}
+@keyframes turn{to{transform:rotate(360deg)}}
+.log{font-family:'Cormorant Garamond',serif;font-size:1rem;line-height:1.8}
+.log .t{color:var(--ink-faint);margin-right:10px;font-variant-numeric:tabular-nums}
+.log .ok{color:#3f6d4e}.log .warn{color:var(--rust)}
+.logbox{background:#f7efd8;border:1px dashed var(--line);padding:10px 14px;margin-top:10px;font-size:.92rem;font-family:'Cormorant Garamond',serif}
+footer{margin-top:8px;text-align:center;font-style:italic;color:var(--ink-faint);font-size:.9rem}
+@media(max-width:860px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="frame"><div class="chart-border"><div class="chart-inner">
+
+  <p class="crumb"><a href="index.html">⚓ work fleet</a> → vessel <b>web</b> · <em>squadron of</em> 🚩 api</p>
+
+  <header>
+    <div>
+      <h1>S.V. “web”</h1>
+      <p class="sub">Under the flag of <a href="index.html" style="color:var(--gold)">🚩 api</a> · moored at <code>~/work/web</code></p>
+    </div>
+    <div class="headacts">
+      <a class="btn dark" href="#">⛵ Set Sail</a>
+      <a class="btn" href="#">Commission</a>
+      <a class="btn" href="#">Open in Terminal</a>
+      <a class="btn" href="#">Open Folder</a>
+    </div>
+  </header>
+
+  <div class="grid">
+    <div>
+      <section class="panel">
+        <h2>Manifest Entry</h2>
+        <div class="status-seal"><b>✕</b><span>DIRTY</span><span>4 files</span></div>
+        <dl>
+          <dt>Remote</dt><dd>git@github.com:oceantales/web.git</dd>
+          <dt>Heading (branch)</dt><dd><em>feat/checkout-flow</em> — 2 ahead of origin</dd>
+          <dt>Flagship</dt><dd>🚩 api</dd>
+          <dt>Crew</dt><dd>crew repo → <code>.claude/</code> harness, 12 skills mustered</dd>
+          <dt>Scripts</dt><dd>start: <code>bin/start</code> · stop: <code>bin/stop</code></dd>
+          <dt>Last sounding</dt><dd>8 seconds ago</dd>
+        </dl>
+      </section>
+
+      <section class="panel">
+        <h2>Cargo Adrift — uncommitted changes</h2>
+        <div class="files">
+          <div><span class="m">modified</span> — src/checkout/form.tsx</div>
+          <div><span class="m">modified</span> — src/checkout/summary.tsx</div>
+          <div><span class="a">added</span> — src/checkout/anchor-rates.ts</div>
+          <div><span class="m">modified</span> — package.json</div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Vessel Log — operations</h2>
+        <div class="log">
+          <div><span class="t">13:12</span><span class="warn">✗</span> fleet push — refused: dirty working tree</div>
+          <div><span class="t">10:44</span><span class="ok">✓</span> fleet crew muster — 12 skills, 3 commands refreshed</div>
+          <div><span class="t">09:02</span><span class="ok">✓</span> fleet vessel web anchor — stopped cleanly</div>
+        </div>
+        <div class="logbox">$ bin/stop<br>› vite dev server stopped (pid 48112)<br>› exit 0</div>
+      </section>
+    </div>
+
+    <div>
+      <section class="panel">
+        <h2>Lifecycle</h2>
+        <div class="lifecycle">
+          <svg class="wheel" viewBox="0 0 100 100" aria-hidden="true">
+            <circle cx="50" cy="50" r="30" fill="none" stroke="#3b2f1e" stroke-width="6"/>
+            <circle cx="50" cy="50" r="12" fill="none" stroke="#3b2f1e" stroke-width="5"/>
+            <g stroke="#3b2f1e" stroke-width="5" stroke-linecap="round">
+              <line x1="50" y1="4" x2="50" y2="20"/><line x1="50" y1="80" x2="50" y2="96"/>
+              <line x1="4" y1="50" x2="20" y2="50"/><line x1="80" y1="50" x2="96" y2="50"/>
+              <line x1="18" y1="18" x2="29" y2="29"/><line x1="71" y1="71" x2="82" y2="82"/>
+              <line x1="18" y1="82" x2="29" y2="71"/><line x1="71" y1="29" x2="82" y2="18"/>
+            </g>
+          </svg>
+          <div>
+            <p style="font-style:italic">Currently <b>at anchor</b>.</p>
+            <p style="font-family:'Cormorant Garamond',serif;color:var(--ink-faint);font-size:.95rem;margin-top:4px">
+              Setting sail runs <code>bin/start</code>; the log will stream below deck.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Squadron — under 🚩 api</h2>
+        <ul class="squad">
+          <li>🚩 <a href="index.html">api</a> — flagship · ● clean · sailing</li>
+          <li>⛵ <b>web</b> — this vessel · ✕ dirty</li>
+          <li>⛵ <a href="index.html">mobile</a> — ▼ behind by 3</li>
+        </ul>
+      </section>
+
+      <section class="panel">
+        <h2>Standing Orders</h2>
+        <p style="font-family:'Cormorant Garamond',serif;font-size:1rem;line-height:1.7">
+          Commit or stow the drifting cargo before <em>push</em>.
+          The crew harness lives in the <a href="index.html" style="color:var(--gold)">crew</a> vessel —
+          feature branches stay unpolluted by agent config.</p>
+      </section>
+    </div>
+  </div>
+
+  <footer>← <a href="index.html" style="color:var(--ink-faint)">Return to the Chart Room</a></footer>
+</div></div></div>
+</body>
+</html>

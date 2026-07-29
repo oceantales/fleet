@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fleet UI v2 · № 10 — Quiet Signal</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300;0,9..144,500;1,9..144,300&family=Albert+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#f6f3ec;         /* broken white — the page is the sky */
+  --sea:#dbe7ec;           /* one pale sea shape */
+  --sea-deep:#c3d6de;
+  --land:#cdd2d5;          /* quiet light-grey land, recedes behind the water */
+  --land-edge:#82898f;     /* thin shoreline stroke */
+  --hull:#23292f;
+  --cargo:#5c646c;
+  --ink:#23292f;
+  --dim:#9aa0a5;
+  --amber:#cf9a3b;
+  --coral:#c05a4c;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%}
+body{font-family:'Albert Sans',sans-serif;background:var(--paper);color:var(--ink);overflow:hidden}
+
+/* whisper-quiet chrome: text only */
+header{position:fixed;inset:0 0 auto 0;z-index:20;display:flex;align-items:baseline;gap:26px;padding:26px 44px}
+header .brand{font-family:'Fraunces',serif;font-size:1rem;font-weight:500;margin-right:26px}
+.op{font-family:'Albert Sans',sans-serif;font-size:.74rem;font-weight:500;letter-spacing:.16em;text-transform:uppercase;
+  color:var(--dim);background:none;border:none;cursor:pointer;padding:0}
+.op:hover{color:var(--ink)}
+header .spacer{flex:1}
+.iconbtn{background:none;border:none;cursor:pointer;color:var(--dim);padding:0;margin-left:18px}
+.iconbtn:hover{color:var(--ink)}
+.iconbtn svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+
+/* huge editorial title, overlapping the sea */
+#masthead{position:fixed;left:44px;top:96px;z-index:8;pointer-events:none}
+#masthead h1{font-family:'Fraunces',serif;font-weight:300;font-size:clamp(3rem,7.5vw,6.2rem);line-height:.98;letter-spacing:-.01em}
+#masthead h1 em{font-style:italic;font-weight:300}
+#masthead p{margin-top:18px;font-size:.72rem;letter-spacing:.22em;text-transform:uppercase;color:var(--dim);line-height:2.1}
+#masthead p b{color:var(--ink);font-weight:600}
+
+#ocean{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:grab}
+#ocean:active{cursor:grabbing}
+.island{fill:var(--land);stroke:var(--land-edge);stroke-width:1.25}
+.island-label{font-family:'Albert Sans',sans-serif;font-size:11px;font-weight:600;letter-spacing:.22em;fill:var(--ink);text-transform:uppercase}
+.island-sub{font-size:9.5px;font-weight:400;letter-spacing:.08em;fill:var(--dim)}
+.vessel-label{font-size:11.5px;font-weight:500;letter-spacing:.1em;fill:var(--ink)}
+
+.vessel{cursor:pointer}
+.vessel .hull{fill:var(--hull)}
+.vessel .cargo{fill:var(--cargo)}
+.vessel:hover .hull{fill:var(--amber)}
+.bob{animation:bob 4.6s ease-in-out infinite}
+.bob2{animation:bob 5.6s ease-in-out infinite reverse}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+.wake path{stroke:var(--paper);stroke-width:2;fill:none;stroke-linecap:round;animation:wake 3.8s ease-in-out infinite}
+.wake path:nth-child(2){animation-delay:1.3s}
+@keyframes wake{0%{opacity:0;transform:translateX(0)}30%{opacity:1}100%{opacity:0;transform:translateX(-14px)}}
+.chop path{stroke:var(--coral);stroke-width:1.8;fill:none;stroke-linecap:round;animation:chop 1.8s ease-in-out infinite alternate}
+@keyframes chop{from{transform:translateY(0)}to{transform:translateY(-2px)}}
+.fogbank{fill:var(--paper);opacity:.9}
+.hazy{opacity:.42}
+.ghost .hull{fill:none!important;stroke:var(--dim);stroke-dasharray:4 4;stroke-width:1.3}
+.ghost .cargo{fill:none!important;stroke:var(--dim);stroke-dasharray:3 3;stroke-width:1}
+
+#tip{position:fixed;z-index:30;pointer-events:none;display:none;background:var(--ink);color:var(--paper);
+  padding:9px 14px;font-size:.74rem;line-height:1.6;max-width:250px}
+#tip b{font-family:'Fraunces',serif;font-weight:500;font-size:.92rem}
+#tip .t-dim{color:#9fa8af}
+
+#dim{position:fixed;inset:0;z-index:40;background:rgba(246,243,236,.82);display:none;align-items:center;justify-content:center}
+#dim.open{display:flex}
+.modal{background:var(--paper);border:1px solid var(--ink);width:min(500px,92vw);padding:36px 40px}
+.modal h2{font-family:'Fraunces',serif;font-size:2.4rem;font-weight:300;display:flex;align-items:baseline;gap:14px}
+.badge{font-family:'Albert Sans',sans-serif;font-size:.56rem;font-weight:600;letter-spacing:.24em;padding:4px 0;
+  border-bottom:2px solid var(--amber);text-transform:uppercase}
+.modal .rows{margin:22px 0 26px}
+.modal .row{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px solid #e2ddd0;font-size:.84rem}
+.modal .row .k{color:var(--dim);font-size:.68rem;letter-spacing:.16em;text-transform:uppercase;padding-top:3px}
+.modal .row .v{font-weight:500;text-align:right}
+.modal .row .v.coral{color:var(--coral)}
+.modal .row .v.amber{color:#a1741e}
+.modal .acts{display:flex;flex-wrap:wrap;gap:18px}
+.modal .acts button{font-family:'Albert Sans',sans-serif;font-size:.7rem;font-weight:600;letter-spacing:.16em;text-transform:uppercase;
+  padding:0 0 3px;border:none;border-bottom:1px solid var(--ink);background:none;color:var(--ink);cursor:pointer}
+.modal .acts button.primary{border-bottom:2px solid var(--amber)}
+.modal .close{margin-top:24px;background:none;border:none;font-size:.66rem;color:var(--dim);cursor:pointer;letter-spacing:.2em}
+
+#legend{position:fixed;right:44px;bottom:74px;z-index:25;width:270px;background:var(--paper);border:1px solid var(--ink);
+  padding:22px 24px;font-size:.73rem;line-height:1.6;display:none}
+#legend.open{display:block}
+#legend h3{font-family:'Fraunces',serif;font-size:1.05rem;font-weight:500;margin-bottom:10px}
+#legend dt{font-weight:600;margin-top:8px;letter-spacing:.02em}
+#legend dd{color:var(--dim)}
+
+#switcher{position:fixed;top:64px;right:86px;z-index:35;background:var(--paper);border:1px solid var(--ink);
+  padding:10px;display:none;min-width:200px}
+#switcher.open{display:block}
+#switcher button{display:block;width:100%;text-align:left;padding:9px 12px;border:none;background:none;cursor:pointer;
+  font-family:'Albert Sans',sans-serif;font-size:.78rem;letter-spacing:.03em}
+#switcher button:hover{background:#ece7da}
+#switcher button.active{font-weight:600}
+
+#log{position:fixed;left:0;right:0;bottom:0;z-index:22;background:var(--ink);color:#b9c1c8;
+  font-family:ui-monospace,Menlo,monospace;font-size:.72rem;line-height:1.7;max-height:0;overflow:hidden;transition:max-height .3s}
+#log.open{max-height:180px}
+#log .loghead{display:flex;justify-content:space-between;padding:8px 44px 0;color:var(--paper);
+  font-family:'Albert Sans',sans-serif;font-size:.66rem;letter-spacing:.22em;text-transform:uppercase}
+#log .loghead button{background:none;border:none;color:#828a91;cursor:pointer}
+#log pre{padding:6px 44px 14px;overflow-y:auto;max-height:140px;white-space:pre-wrap}
+#log .ok{color:#98bd88}#log .warn{color:var(--amber)}
+footer{position:fixed;left:44px;bottom:22px;z-index:5;font-size:.62rem;letter-spacing:.24em;color:var(--dim);text-transform:uppercase}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">Fleet</div>
+  <button class="op" onclick="runOp('checkout')">Checkout</button>
+  <button class="op" onclick="runOp('update')">Update</button>
+  <button class="op" onclick="runOp('push')">Push</button>
+  <button class="op" onclick="runOp('muster')">Muster</button>
+  <div class="spacer"></div>
+  <button class="iconbtn" title="Legend" onclick="toggle('legend')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5A2.5 2.5 0 1 1 12 13v1.5M12 18h.01"/></svg></button>
+  <button class="iconbtn" title="Switch ocean" onclick="toggle('switcher')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14 0 18M12 3c-3 3.5-3 14 0 18"/></svg></button>
+  <button class="iconbtn" title="Acquire vessel" onclick="acquire()"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+</header>
+
+<div id="masthead">
+  <h1>Home<br><em>Waters</em></h1>
+  <p><b>six vessels</b> · flagship api · two under way<br>one fog · one coral · one ghost</p>
+</div>
+
+<svg id="ocean" viewBox="0 0 1400 800" preserveAspectRatio="xMidYMid meet">
+  <defs>
+    <!-- the sea shape doubles as a clip so the mainland can run off its western edge -->
+    <clipPath id="seaClip">
+      <path d="M330 110 C620 30 1080 60 1280 210 C1440 335 1400 570 1180 680 C940 795 520 790 350 660 C170 525 130 340 210 230 C240 190 280 130 330 110 Z"/>
+    </clipPath>
+    <!-- uniform silhouette: long cargo hull, bridge house aft, containers midship, sail forward -->
+    <g id="shipUp">
+      <path class="hull" d="M2 30 h62 l-8 9 h-47 z"/>
+      <path class="hull" d="M53 21 h8 v9 h-8 z"/>
+      <path class="cargo" d="M27 24 h10 v6 h-10 z M39 24 h10 v6 h-10 z M33 17.5 h10 v6 h-10 z"/>
+      <path d="M15 30 V6" stroke="var(--hull)" stroke-width="1.8"/>
+      <path d="M15 7 L15 26 L29 24 Z" fill="var(--hull)"/>
+    </g>
+    <g id="shipDown">
+      <path class="hull" d="M2 30 h62 l-8 9 h-47 z"/>
+      <path class="hull" d="M53 21 h8 v9 h-8 z"/>
+      <path class="cargo" d="M27 24 h10 v6 h-10 z M39 24 h10 v6 h-10 z"/>
+      <path d="M15 30 V9" stroke="var(--hull)" stroke-width="1.8"/>
+      <path d="M9 11 h12" stroke="var(--hull)" stroke-width="3.2"/>
+    </g>
+    <g id="anchorGlyph">
+      <path d="M0 0 v10 M-4 3 h8 M0 10 c-4 0 -6 -3 -6 -5 M0 10 c4 0 6 -3 6 -5" stroke="var(--dim)" stroke-width="1.3" fill="none"/>
+      <circle cx="0" cy="-2.5" r="2" stroke="var(--dim)" stroke-width="1.3" fill="none"/>
+    </g>
+  </defs>
+
+  <g id="world">
+    <!-- one quiet sea shape on the page -->
+    <path d="M330 110 C620 30 1080 60 1280 210 C1440 335 1400 570 1180 680 C940 795 520 790 350 660 C170 525 130 340 210 230 C240 190 280 130 330 110 Z" fill="var(--sea)"/>
+    <path d="M900 560 C1050 520 1230 545 1240 620 C1248 690 1050 730 900 700 C790 678 780 592 900 560 Z" fill="var(--sea-deep)"/>
+
+    <!-- MAINLAND: a continental coast running off the sea's western edge.
+         Overshoots west, clipped by the sea shape, so land meets the boundary exactly. -->
+    <g clip-path="url(#seaClip)">
+      <path class="island" d="M250 60
+        C340 96 396 128 408 174
+        C416 208 366 220 372 252
+        C378 288 452 282 496 330
+        C520 358 508 380 462 388
+        C430 396 414 418 432 448
+        C448 476 492 486 486 528
+        C480 566 428 574 408 606
+        C392 632 412 660 396 690
+        C386 714 362 734 348 758
+        L0 758 L0 60 Z"/>
+      <!-- offshore fragments along the coast -->
+      <path class="island" d="M540 322 C556 314 574 322 574 334 C574 346 556 352 544 346 C534 340 532 328 540 322 Z"/>
+      <path class="island" d="M516 596 C528 590 542 596 542 606 C542 615 528 620 519 615 C511 611 510 601 516 596 Z"/>
+    </g>
+    <text class="island-label" x="230" y="418">MAIN</text>
+    <text class="island-sub" x="230" y="434">mainland · always ashore</text>
+
+    <!-- mobile: moored at the peninsula, anchored, dark -->
+    <g class="vessel" data-v="mobile" transform="translate(506,342)">
+      <use href="#shipDown"/>
+      <use href="#anchorGlyph" transform="translate(76,32)"/>
+      <text class="vessel-label" x="2" y="56">mobile</text>
+    </g>
+
+    <!-- crew: small drift, hazy -->
+    <g class="vessel hazy" data-v="crew" transform="translate(608,462)">
+      <g class="bob2"><use href="#shipDown"/></g>
+      <use href="#anchorGlyph" transform="translate(76,32)"/>
+      <text class="vessel-label" x="2" y="56">crew</text>
+    </g>
+
+    <!-- docs: ghost at empty mooring -->
+    <g class="vessel ghost" data-v="docs" transform="translate(500,508)">
+      <path class="hull" d="M2 30 h62 l-8 9 h-47 z"/>
+      <path class="hull" d="M53 21 h8 v9 h-8 z"/>
+      <path d="M15 30 V9" stroke="var(--dim)" stroke-width="1.3" stroke-dasharray="4 4"/>
+      <text class="vessel-label" x="2" y="56" fill="var(--dim)">docs</text>
+    </g>
+
+    <!-- flagship island: feat/graphql-sync — a real coastline: bay, peninsulas, skerries -->
+    <path class="island" d="M836 216
+      C858 192 906 180 948 194
+      C986 206 1024 230 1030 258
+      C1058 266 1062 292 1034 306
+      C1044 330 1016 344 988 338
+      C962 356 928 342 906 352
+      C876 366 838 356 828 330
+      C812 312 830 300 818 282
+      C806 258 816 234 836 216 Z"/>
+    <path class="island" d="M1046 348 C1060 340 1078 346 1078 358 C1078 369 1060 375 1050 369 C1041 364 1039 353 1046 348 Z"/>
+    <path class="island" d="M985 372 C995 366 1008 371 1008 380 C1008 388 996 392 988 388 C981 384 979 376 985 372 Z"/>
+    <text class="island-label" x="856" y="264">GRAPHQL-SYNC</text>
+    <text class="island-sub" x="856" y="280">feat/ · +412 −88 · 14 files</text>
+
+    <!-- api: far drift, prow out, sail + wake, lights -->
+    <g class="vessel" data-v="api" transform="translate(1030,432)">
+      <g class="bob">
+        <g transform="scale(-1,1) translate(-66,0)"><use href="#shipUp"/></g>
+        <circle cx="20" cy="34" r="1.7" fill="var(--amber)"/>
+        <circle cx="30" cy="34" r="1.7" fill="var(--amber)"/>
+        <circle cx="40" cy="34" r="1.7" fill="var(--amber)"/>
+      </g>
+      <g class="wake"><path d="M-4 38 q-10 3 -22 1"/><path d="M-2 33 q-12 -2 -20 -5"/></g>
+      <text class="vessel-label" x="2" y="58">api ⚑</text>
+    </g>
+
+    <!-- squadron islet: feat/onboarding (small — a simple blob is fine) -->
+    <path class="island" d="M1128 186 C1160 172 1198 184 1202 210 C1206 236 1172 250 1144 242 C1120 234 1108 200 1128 186 Z"/>
+    <text class="island-label" x="1112" y="272">ONBOARDING</text>
+    <text class="island-sub" x="1112" y="288">feat/ · +36 −9 · 3 files</text>
+
+    <!-- web: fog bank + moored -->
+    <rect class="fogbank" x="1114" y="298" width="102" height="12" rx="6"/>
+    <g class="vessel" data-v="web" transform="translate(1126,316)">
+      <g class="bob2">
+        <use href="#shipUp"/>
+        <circle cx="20" cy="34" r="1.7" fill="var(--amber)"/>
+        <circle cx="30" cy="34" r="1.7" fill="var(--amber)"/>
+      </g>
+      <text class="vessel-label" x="2" y="56">web</text>
+    </g>
+
+    <!-- fix/tf-state (small — blob with one notch) -->
+    <path class="island" d="M790 553 C818 532 868 538 890 562 C904 578 894 596 872 604 C846 614 806 616 790 598 C778 584 778 566 790 553 Z"/>
+    <text class="island-label" x="770" y="648">TF-STATE</text>
+    <text class="island-sub" x="770" y="664">fix/ · +58 −41 · 6 files</text>
+
+    <g class="vessel" data-v="infra" transform="translate(920,588)">
+      <g class="bob"><use href="#shipUp"/></g>
+      <g class="chop"><path d="M-6 43 l6 -4 6 4 6 -4 6 4 6 -4 6 4 6 -4 6 4 6 -4 6 4 6 -4 6 4"/></g>
+      <text class="vessel-label" x="2" y="60">infra</text>
+    </g>
+  </g>
+</svg>
+
+<div id="tip"></div>
+
+<div id="dim" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="modal">
+    <h2 id="m-name"></h2>
+    <div class="rows" id="m-rows"></div>
+    <div class="acts" id="m-acts"></div>
+    <button class="close" onclick="document.getElementById('dim').classList.remove('open')">CLOSE — ESC</button>
+  </div>
+</div>
+
+<div id="legend">
+  <h3>Reading the page</h3>
+  <dl>
+    <dt>Distance from shore</dt><dd>Working tree — moored = clean, drift scales with diff.</dd>
+    <dt>Pale fog bar</dt><dd>Behind remote — needs pull.</dd>
+    <dt>Prow turned outward</dt><dd>Ahead — ready to push.</dd>
+    <dt>Coral chop</dt><dd>Diverged / conflict.</dd>
+    <dt>Faded hull</dt><dd>No upstream tracked.</dd>
+    <dt>Dashed ghost</dt><dd>Missing — not checked out.</dd>
+    <dt>Sail up · wake</dt><dd>Commit within 7 days.</dd>
+    <dt>Amber portholes</dt><dd>Process running.</dd>
+  </dl>
+</div>
+
+<div id="switcher">
+  <button class="active">◉ Home Waters (this page)</button>
+  <button>○ Work — 12 vessels</button>
+  <button>○ Freelance — 4 vessels</button>
+  <button>○ Personal Finance — 3 vessels</button>
+</div>
+
+<div id="log">
+  <div class="loghead"><span id="logtitle">fleet update</span><button onclick="document.getElementById('log').classList.remove('open')">dismiss ✕</button></div>
+  <pre id="logbody"></pre>
+</div>
+
+<footer>v2 concept · № 10 / quiet signal · drag to pan · scroll to zoom · click a vessel</footer>
+
+<script>
+const V = {
+  api:{name:'api', flag:'FLAGSHIP', rows:[['Branch','feat/graphql-sync'],['Working tree','Dirty · +412 −88 · 14 files','coral'],['Sync','Ahead 3 — ready to push','amber'],['Activity','Last commit 2 d ago'],['Process','Dev server running · :4211','amber'],['Squadron','web, mobile']], acts:['Anchor','Commission','Push','Open in editor','Open terminal'], tip:'<b>api</b> ⚑ flagship<br>feat/graphql-sync · dirty · ahead 3<br><span class="t-dim">running · committed 2 d ago</span>'},
+  web:{name:'web', flag:'SQUADRON · API', rows:[['Branch','feat/onboarding'],['Working tree','Clean'],['Sync','Behind 5 — fog on the mooring','coral'],['Activity','Last commit 5 d ago'],['Process','OpenCode session · :7801','amber']], acts:['Anchor','Update','Open in editor','Open terminal'], tip:'<b>web</b> · squadron of api<br>feat/onboarding · clean · behind 5<br><span class="t-dim">session running · committed 5 d ago</span>'},
+  mobile:{name:'mobile', flag:'SQUADRON · API', rows:[['Branch','main'],['Working tree','Clean'],['Sync','Up to date'],['Activity','Anchored · last commit 3 w ago'],['Process','Not running']], acts:['Sail','Commission','Open in editor'], tip:'<b>mobile</b> · squadron of api<br>main · clean · up to date<br><span class="t-dim">anchored · 3 w quiet</span>'},
+  crew:{name:'crew', flag:'', rows:[['Branch','main'],['Working tree','Dirty · +9 −2 · 2 files'],['Sync','No upstream — hazy','coral'],['Activity','Anchored · last commit 2 w ago'],['Process','Not running']], acts:['Sail','Muster crew','Open in editor'], tip:'<b>crew</b><br>main · small drift · no upstream<br><span class="t-dim">anchored</span>'},
+  infra:{name:'infra', flag:'', rows:[['Branch','fix/tf-state'],['Working tree','Dirty · +58 −41 · 6 files'],['Sync','Diverged · ahead 1 / behind 2 — CONFLICT','coral'],['Activity','Last commit 1 d ago'],['Process','Not running']], acts:['Resolve…','Update','Open terminal'], tip:'<b>infra</b><br>fix/tf-state · <span style="color:#d98d7f">diverged / conflict</span><br><span class="t-dim">coral water off the bow</span>'},
+  docs:{name:'docs', flag:'', rows:[['Branch','main (declared)'],['Working tree','Missing — directory absent','coral'],['Sync','—'],['Activity','—'],['Process','—']], acts:['Checkout','Abandon'], tip:'<b>docs</b> · ghost mooring<br>target directory absent<br><span class="t-dim">run checkout to summon her</span>'},
+};
+const tip=document.getElementById('tip');
+document.querySelectorAll('.vessel').forEach(g=>{
+  g.addEventListener('mousemove',e=>{tip.style.display='block';tip.innerHTML=V[g.dataset.v].tip;
+    tip.style.left=(e.clientX+16)+'px';tip.style.top=(e.clientY+14)+'px';});
+  g.addEventListener('mouseleave',()=>tip.style.display='none');
+  g.addEventListener('click',()=>openModal(g.dataset.v));
+});
+function openModal(id){const v=V[id];
+  document.getElementById('m-name').innerHTML=v.name+(v.flag?' <span class="badge">'+v.flag+'</span>':'');
+  document.getElementById('m-rows').innerHTML=v.rows.map(r=>'<div class="row"><span class="k">'+r[0]+'</span><span class="v '+(r[2]||'')+'">'+r[1]+'</span></div>').join('');
+  document.getElementById('m-acts').innerHTML=v.acts.map((a,i)=>'<button class="'+(i==0?'primary':'')+'">'+a+'</button>').join('');
+  document.getElementById('dim').classList.add('open');tip.style.display='none';}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){document.getElementById('dim').classList.remove('open');
+  document.getElementById('legend').classList.remove('open');document.getElementById('switcher').classList.remove('open');}});
+function toggle(id){document.getElementById(id).classList.toggle('open');}
+function acquire(){document.getElementById('dim').classList.add('open');
+  document.getElementById('m-name').innerHTML='Acquire vessel <span class="badge">GUIDED</span>';
+  document.getElementById('m-rows').innerHTML='<div class="row"><span class="k">Mode</span><span class="v">◉ Remote · ○ Local path · ○ Launch new</span></div><div class="row"><span class="k">Remote URL</span><span class="v">https://github.com/org/repo.git</span></div><div class="row"><span class="k">Target</span><span class="v">~/work/repo</span></div><div class="row"><span class="k">Clone now</span><span class="v">☑</span></div>';
+  document.getElementById('m-acts').innerHTML='<button class="primary">Acquire</button><button>Cancel</button>';}
+function runOp(op){const log=document.getElementById('log'),body=document.getElementById('logbody');
+  document.getElementById('logtitle').textContent='fleet '+op;log.classList.add('open');body.textContent='';
+  const lines=['⚓ fleet '+op+' — 6 vessels','  api      … '+op+' feat/graphql-sync','  api      <ok>✓ done (1.2s)</ok>','  web      … '+op,'  web      <ok>✓ done (0.8s)</ok>','  mobile   <ok>✓ skipped — up to date</ok>','  crew     <warn>⚠ no upstream — skipped</warn>','  infra    <warn>⚠ conflict — held position</warn>','  docs     <warn>◌ missing — run checkout</warn>','done · 2 ok · 3 held · 1 skipped'];
+  let i=0;const t=setInterval(()=>{if(i>=lines.length){clearInterval(t);return}
+    body.innerHTML+=lines[i].replace('<ok>','<span class="ok">').replace('</ok>','</span>').replace('<warn>','<span class="warn">').replace('</warn>','</span>')+'\n';
+    body.scrollTop=1e4;i++;},260);}
+const svg=document.getElementById('ocean');let vb=[0,0,1400,800],drag=null;
+function setVB(){svg.setAttribute('viewBox',vb.join(' '));}
+svg.addEventListener('wheel',e=>{e.preventDefault();const s=e.deltaY>0?1.08:0.93;
+  const mx=vb[0]+vb[2]*e.clientX/innerWidth,my=vb[1]+vb[3]*e.clientY/innerHeight;
+  vb=[mx-(mx-vb[0])*s,my-(my-vb[1])*s,vb[2]*s,vb[3]*s];setVB();},{passive:false});
+svg.addEventListener('mousedown',e=>{if(e.target.closest('.vessel'))return;drag=[e.clientX,e.clientY];});
+addEventListener('mousemove',e=>{if(!drag)return;vb[0]-=(e.clientX-drag[0])*vb[2]/innerWidth;
+  vb[1]-=(e.clientY-drag[1])*vb[3]/innerHeight;drag=[e.clientX,e.clientY];setVB();});
+addEventListener('mouseup',()=>drag=null);
+</script>
+</body>
+</html>

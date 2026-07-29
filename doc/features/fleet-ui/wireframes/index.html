@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fleet UI — Wireframe Harbor · v1 + v2 Archipelago + v3 Shipping Lanes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300;0,9..144,600;1,9..144,300&family=Spline+Sans+Mono:wght@300;400&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0e1a26;--card:#13232f;--edge:#27414f;--fg:#dce9ef;--dim:#7d99a8;--gold:#e3b341}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Fraunces',serif;background:var(--bg);color:var(--fg);min-height:100vh;padding:48px 24px}
+.wrap{max-width:1080px;margin:0 auto}
+h1{font-weight:300;font-size:clamp(2rem,5vw,3.2rem);line-height:1.1}
+h1 b{font-weight:600;color:var(--gold)}
+.sub{font-family:'Spline Sans Mono',monospace;font-size:.75rem;color:var(--dim);letter-spacing:.14em;margin:14px 0 40px;line-height:2}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:20px}
+a.card{display:block;background:var(--card);border:1px solid var(--edge);border-radius:14px;overflow:hidden;
+  color:inherit;text-decoration:none;transition:transform .18s, box-shadow .18s, border-color .18s}
+a.card:hover{transform:translateY(-4px);border-color:var(--gold);box-shadow:0 16px 40px rgba(0,0,0,.4)}
+.swatch{height:110px;display:flex;align-items:center;justify-content:center;font-size:2.4rem}
+.s1{background:linear-gradient(135deg,#f2e8d0,#e8dab8);color:#3b2f1e}
+.s2{background:#03100b;color:#39ff9c;text-shadow:0 0 18px #39ff9c}
+.s3{background:linear-gradient(135deg,#d81e2c 50%,#ffcf00 50%);color:#0b2545}
+.s4{background:#faf6ec;color:#b3392e}
+.s5{background:linear-gradient(180deg,#0b3954,#020c18);color:#7df9ff;text-shadow:0 0 18px #7df9ff}
+.body{padding:18px 20px 20px}
+.n{font-family:'Spline Sans Mono',monospace;font-size:.62rem;letter-spacing:.26em;color:var(--dim)}
+h2{font-weight:600;font-size:1.3rem;margin:6px 0 8px}
+p{font-size:.88rem;font-weight:300;line-height:1.65;color:var(--dim);font-style:italic}
+.links{margin-top:12px;font-family:'Spline Sans Mono',monospace;font-size:.68rem;letter-spacing:.1em}
+.links span{color:var(--gold)}
+footer{margin-top:44px;font-family:'Spline Sans Mono',monospace;font-size:.68rem;color:var(--dim);letter-spacing:.1em;line-height:2}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Fleet UI — <b>Wireframe Harbor</b></h1>
+  <p class="sub">V3 — THE SHIPPING LANES (CURRENT) · ONE ROW PER VESSEL, SORTED ALPHABETICALLY, HORIZONTAL POSITION = SYNC STATE<br>
+  BASED ON doc/features/fleet-ui/v3-concept.md · ILLUSTRATIVE DATA, 39 VESSELS · № 12–16 ARE FIVE ART DIRECTIONS OF № 11</p>
+
+  <div class="grid">
+    <a class="card" href="11-shipping-lanes/index.html">
+      <div class="swatch" style="background:#f6f3ec;color:#23292f">▤</div>
+      <div class="body">
+        <span class="n">№ 11 · LIGHT · LEDGER LIST</span>
+        <h2>Shipping Lanes</h2>
+        <p>The base execution: every vessel gets its own horizontal lane from a shared home-port dot; position left/right of a station is ahead/behind, a coral tether flags divergence.</p>
+        <div class="links"><span>ledger</span> ▸ hover tooltip ▸ <span>vessel modal</span> ▸ ops log</div>
+      </div>
+    </a>
+
+    <a class="card" href="12-cobalt-semaphore/index.html">
+      <div class="swatch" style="background:#0026a3;color:#f4f6ff">⚑</div>
+      <div class="body">
+        <span class="n">№ 12 · VIVID BLUE · POSTER</span>
+        <h2>Cobalt Semaphore</h2>
+        <p>One relentless cobalt ocean, white freighters with smoke puffs, signal-orange divergence; hover spotlights the row, click slides in a white side panel.</p>
+        <div class="links"><span>row spotlight</span> ▸ <span>slide-in panel</span> ▸ ops log</div>
+      </div>
+    </a>
+
+    <a class="card" href="13-night-passage/index.html">
+      <div class="swatch" style="background:#070b14;color:#ffc26e">🌙</div>
+      <div class="body">
+        <span class="n">№ 13 · DARK · NIGHT LUXE</span>
+        <h2>Night Passage</h2>
+        <p>Outline hulls on a starfield sea, lamplit portholes when running, a searchlight follows the cursor; click raises a tide-table bottom sheet.</p>
+        <div class="links"><span>searchlight</span> ▸ <span>bottom sheet</span> ▸ ops log</div>
+      </div>
+    </a>
+
+    <a class="card" href="14-tide-ledger/index.html">
+      <div class="swatch" style="background:#f3eddd;color:#a33b2e">✒︎</div>
+      <div class="body">
+        <span class="n">№ 14 · LIGHT · ENGRAVED PRINT</span>
+        <h2>Tide Ledger</h2>
+        <p>Iron-gall ink on laid paper, hatched sails, fluttering pennants; hovering writes a handwritten remark in the margin, click stamps a specimen card.</p>
+        <div class="links"><span>marginalia</span> ▸ <span>stamped card</span> ▸ ops log</div>
+      </div>
+    </a>
+
+    <a class="card" href="15-paper-regatta/index.html">
+      <div class="swatch" style="background:#fdf8ef;color:#e4572e">⛵</div>
+      <div class="body">
+        <span class="n">№ 15 · LIGHT · PLAYFUL TOY</span>
+        <h2>Paper Regatta</h2>
+        <p>Origami boats rounding red buoys on candy-blue lanes; speech-bubble tooltips, a springy pop modal, bubbles in the wake.</p>
+        <div class="links"><span>speech bubble</span> ▸ <span>pop modal</span> ▸ ops log</div>
+      </div>
+    </a>
+
+    <a class="card" href="16-traffic-control/index.html">
+      <div class="swatch" style="background:#14171c;color:#b8e62e">◇</div>
+      <div class="body">
+        <span class="n">№ 16 · DARK · INSTRUMENT HUD</span>
+        <h2>Traffic Control</h2>
+        <p>Heading markers on an engineering grid with a travelling radar sweep; hover feeds a fixed HUD readout, click expands the row inline — no modal at all.</p>
+        <div class="links"><span>HUD readout</span> ▸ <span>inline expand</span> ▸ ops log</div>
+      </div>
+    </a>
+  </div>
+
+  <p class="sub" style="margin-top:48px">V2 — THE ARCHIPELAGO · SUPERSEDED BY v3-concept.md · FIVE EXECUTIONS OF ONE METAPHOR: BRANCHES ARE LAND, VESSELS MOOR OR DRIFT BY GIT STATE<br>
+  BASED ON doc/features/fleet-ui/v2-concept.md · SAME SAMPLE FLEET IN ALL: 🚩 api → web, mobile · crew · infra · docs</p>
+
+  <div class="grid">
+    <a class="card" href="06-poster-atlas/index.html">
+      <div class="swatch" style="background:linear-gradient(135deg,#cfe0e8 55%,#98a0a6 55%);color:#2e343a">⛵</div>
+      <div class="body">
+        <span class="n">№ 6 · LIGHT · FLAT POSTER</span>
+        <h2>Poster Atlas</h2>
+        <p>The canonical spec execution: flat travel-poster ocean in depth-banded blues, graphite land, amber portholes.</p>
+        <div class="links"><span>ocean</span> ▸ hover tooltip ▸ <span>vessel modal</span> ▸ ops log</div>
+      </div>
+    </a>
+
+    <a class="card" href="07-engravers-chart/index.html">
+      <div class="swatch" style="background:#f2ede1;color:#54748c">🧭</div>
+      <div class="body">
+        <span class="n">№ 7 · LIGHT · ENGRAVED</span>
+        <h2>Engraver's Chart</h2>
+        <p>Printed survey chart: the paper is the sea, contour lines ring each island, hatched land, stippled fog.</p>
+        <div class="links"><span>chart</span> ▸ hover tooltip ▸ <span>vessel modal</span> ▸ ops log</div>
+      </div>
+    </a>
+
+    <a class="card" href="08-harbor-nocturne/index.html">
+      <div class="swatch" style="background:#0b1620;color:#e8b04a">🌙</div>
+      <div class="body">
+        <span class="n">№ 8 · DARK · NIGHT WATCH</span>
+        <h2>Harbor Nocturne</h2>
+        <p>The same water at 02:14 — near-black graphite silhouettes, a flat moon, and running lights that carry the story.</p>
+        <div class="links"><span>night ocean</span> ▸ hover tooltip ▸ <span>vessel modal</span> ▸ ops log</div>
+      </div>
+    </a>
+
+    <a class="card" href="09-isometric-atoll/index.html">
+      <div class="swatch" style="background:#f3efe7;color:#6797ae">◇</div>
+      <div class="body">
+        <span class="n">№ 9 · LIGHT · ISOMETRIC</span>
+        <h2>Isometric Atoll</h2>
+        <p>The ocean as a floating iso plane: extruded island slabs, hard-shadow chrome, toy-map clarity.</p>
+        <div class="links"><span>plane</span> ▸ hover tooltip ▸ <span>vessel modal</span> ▸ ops log</div>
+      </div>
+    </a>
+
+    <a class="card" href="10-quiet-signal/index.html">
+      <div class="swatch" style="background:#f6f3ec;color:#3a4148">༄</div>
+      <div class="body">
+        <span class="n">№ 10 · LIGHT · EDITORIAL MINIMAL</span>
+        <h2>Quiet Signal</h2>
+        <p>One pale sea on a broken-white page, a mainland coast running off its western edge, quiet grey islands, cargo vessels under sail.</p>
+        <div class="links"><span>page</span> ▸ hover tooltip ▸ <span>vessel modal</span> ▸ ops log</div>
+      </div>
+    </a>
+  </div>
+
+  <p class="sub" style="margin-top:48px">V1 — SUPERSEDED BY v2-concept.md · FIVE EARLIER DIRECTIONS, KEPT FOR REFERENCE<br>
+  EACH HAS A START PAGE (FLEET OVERVIEW) AND A DETAIL PAGE (VESSEL "WEB") · BASED ON brief.md + prd.md</p>
+
+  <div class="grid">
+    <a class="card" href="01-chart-room/index.html">
+      <div class="swatch s1">🧭</div>
+      <div class="body">
+        <span class="n">№ 1 · LIGHT · PARCHMENT</span>
+        <h2>The Chart Room</h2>
+        <p>Vintage cartography: a ship's registry on aged parchment, engraved buttons, compass rose, captain's log.</p>
+        <div class="links"><span>overview</span> ▸ registry row ▸ <span>vessel chart</span></div>
+      </div>
+    </a>
+
+    <a class="card" href="02-bridge-console/index.html">
+      <div class="swatch s2">◉</div>
+      <div class="body">
+        <span class="n">№ 2 · DARK · PHOSPHOR</span>
+        <h2>Bridge Console</h2>
+        <p>Naval ops terminal: sonar plot with live sweep, contact board, throttle lifecycle control, streaming comms.</p>
+        <div class="links"><span>bridge</span> ▸ blip / contact ▸ <span>contact detail</span></div>
+      </div>
+    </a>
+
+    <a class="card" href="03-signal-flags/index.html">
+      <div class="swatch s3">⚑</div>
+      <div class="body">
+        <span class="n">№ 3 · LIGHT · BRUTALIST</span>
+        <h2>Signal Flags</h2>
+        <p>International signal flags as UI language: pennant buttons, flag-coded status cards, hard shadows, Anton type.</p>
+        <div class="links"><span>signal deck</span> ▸ flag card ▸ <span>vessel sheet</span></div>
+      </div>
+    </a>
+
+    <a class="card" href="04-harbor-ledger/index.html">
+      <div class="swatch s4">✒︎</div>
+      <div class="body">
+        <span class="n">№ 4 · LIGHT · EDITORIAL</span>
+        <h2>Harbormaster's Ledger</h2>
+        <p>Port-authority paperwork: ruled ledger paper, rubber-stamped statuses, typewriter annotations, signed day book.</p>
+        <div class="links"><span>register</span> ▸ ledger entry ▸ <span>vessel page</span></div>
+      </div>
+    </a>
+
+    <a class="card" href="05-abyss/index.html">
+      <div class="swatch s5">༄</div>
+      <div class="body">
+        <span class="n">№ 5 · DARK · DEPTH-MAPPED</span>
+        <h2>The Abyss</h2>
+        <p>Vessels float at the depth of their status — clean rides the surface, conflicts sink to the trench. Bioluminescent glass.</p>
+        <div class="links"><span>depth chart</span> ▸ floating vessel ▸ <span>dive station</span></div>
+      </div>
+    </a>
+  </div>
+
+  <footer>
+    SHARED IA IN V3 (№ 11): one row per vessel, alphabetical · label column never moves · home-port dot (left) + way-station
+    dot (mid-lane, only if checked out elsewhere) · position left/right of a dot = behind/ahead, log-scaled and capped ·
+    coral tether = diverged · zigzag tether = dirty · wake/bob = moving · anchor fused to hull = anchored · light hull =
+    process running · hollow dot + hazy = no upstream · ordinary vertical scroll, no pan/zoom.<br><br>
+    SHARED IA IN V2 (№ 6–10): one ocean per fleet · slim ops bar (checkout / update / push / muster) · globe switcher + acquire ·
+    hover tooltip → click modal · drift = dirty · fog = behind · coral chop = conflict · ghost = missing · sail/wake = recent commits ·
+    amber lights = running · ⚑ flagship archipelago · streaming ops log — ONLY THE RENDERING STYLE CHANGES.<br><br>
+    SHARED IA IN V1 (№ 1–5): fleet tabs · ops toolbar · vessel list with status glyphs ● ✕ ▲ ▼ ◌ ⚠ · sail–anchor lifecycle toggle ·
+    flagship hierarchy 🚩 · operation log.
+  </footer>
+</div>
+</body>
+</html>

@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FLEET//BRIDGE — Overview</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Michroma&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#03100b; --panel:#06231733; --grid:#0c3a28; --green:#39ff9c; --green-dim:#1d8f5c;
+  --amber:#ffb347; --red:#ff5c5c; --cyan:#5cd6ff; --text:#b8ffd9;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Share Tech Mono',monospace;background:var(--bg);color:var(--text);min-height:100vh;
+  background-image:linear-gradient(rgba(12,58,40,.25) 1px, transparent 1px),
+                   linear-gradient(90deg, rgba(12,58,40,.25) 1px, transparent 1px);
+  background-size:34px 34px}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:9;
+  background:repeating-linear-gradient(0deg, rgba(0,0,0,.16) 0 1px, transparent 1px 3px);}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:8;
+  background:radial-gradient(ellipse at 50% 40%, transparent 55%, rgba(0,0,0,.55));}
+a{color:inherit}
+.wrap{max-width:1240px;margin:0 auto;padding:22px 24px;position:relative;z-index:10}
+
+header{display:flex;justify-content:space-between;align-items:center;border:1px solid var(--green-dim);
+  padding:12px 18px;background:var(--panel);box-shadow:0 0 24px rgba(57,255,156,.07) inset}
+.brand{font-family:'Michroma',sans-serif;font-size:1.25rem;letter-spacing:.3em;color:var(--green);text-shadow:0 0 12px rgba(57,255,156,.6)}
+.brand small{display:block;font-family:'Share Tech Mono',monospace;font-size:.68rem;letter-spacing:.22em;color:var(--green-dim);margin-top:4px}
+.sysline{font-size:.75rem;text-align:right;color:var(--green-dim);line-height:1.6}
+.sysline b{color:var(--green)}
+.blink{animation:blink 1.4s steps(2) infinite}
+@keyframes blink{50%{opacity:.15}}
+
+.tabs{display:flex;gap:2px;margin-top:16px}
+.tab{padding:8px 20px;font-size:.8rem;letter-spacing:.18em;text-transform:uppercase;text-decoration:none;
+  border:1px solid var(--green-dim);border-bottom:none;color:var(--green-dim);background:rgba(3,26,17,.7)}
+.tab.active{color:var(--bg);background:var(--green);text-shadow:none;font-weight:bold;box-shadow:0 0 18px rgba(57,255,156,.5)}
+.tab.add{border-style:dashed}
+
+.console{border:1px solid var(--green-dim);background:var(--panel);padding:20px}
+.layout{display:grid;grid-template-columns:340px 1fr;gap:20px}
+@media(max-width:900px){.layout{grid-template-columns:1fr}}
+
+/* Radar */
+.radar-panel{border:1px solid var(--grid);padding:14px;background:rgba(2,14,9,.8)}
+.radar-title{font-size:.7rem;letter-spacing:.24em;color:var(--green-dim);margin-bottom:10px}
+.radar{position:relative;width:100%;aspect-ratio:1;border-radius:50%;
+  border:1px solid var(--green-dim);
+  background:radial-gradient(circle, rgba(57,255,156,.06) 0%, rgba(3,16,11,.9) 70%);overflow:hidden}
+.radar .ring{position:absolute;border:1px solid rgba(57,255,156,.18);border-radius:50%}
+.r1{inset:16%}.r2{inset:32%}.r3{inset:48%}
+.radar .axis{position:absolute;background:rgba(57,255,156,.12)}
+.ax{left:0;right:0;top:50%;height:1px}.ay{top:0;bottom:0;left:50%;width:1px}
+.sweep{position:absolute;inset:0;border-radius:50%;
+  background:conic-gradient(from 0deg, rgba(57,255,156,.45), transparent 18%);
+  animation:sweep 5s linear infinite;mix-blend-mode:screen}
+@keyframes sweep{to{transform:rotate(360deg)}}
+.blip{position:absolute;width:10px;height:10px;border-radius:50%;transform:translate(-50%,-50%);
+  box-shadow:0 0 10px currentColor;animation:pulse 2.4s ease-out infinite}
+.blip::after{content:attr(data-l);position:absolute;left:12px;top:-4px;font-size:.62rem;letter-spacing:.1em;color:inherit;white-space:nowrap}
+@keyframes pulse{0%{box-shadow:0 0 4px currentColor}50%{box-shadow:0 0 16px currentColor}100%{box-shadow:0 0 4px currentColor}}
+.b-clean{background:var(--green);color:var(--green)}
+.b-dirty{background:var(--red);color:var(--red)}
+.b-behind{background:var(--amber);color:var(--amber)}
+.b-ahead{background:var(--cyan);color:var(--cyan)}
+.b-missing{background:transparent;border:1px dashed var(--green-dim);color:var(--green-dim)}
+.legend{margin-top:12px;font-size:.68rem;color:var(--green-dim);line-height:1.9;letter-spacing:.08em}
+.legend i{font-style:normal}
+
+/* Ops strip */
+.ops{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+.op{flex:1;min-width:130px;text-align:center;padding:10px 8px;border:1px solid var(--green-dim);
+  color:var(--green);text-decoration:none;font-size:.78rem;letter-spacing:.2em;text-transform:uppercase;
+  background:rgba(3,26,17,.6);transition:all .15s}
+.op:hover{background:var(--green);color:var(--bg);box-shadow:0 0 22px rgba(57,255,156,.55)}
+.op.alert{border-color:var(--amber);color:var(--amber)}
+.op.alert:hover{background:var(--amber);color:var(--bg)}
+
+/* Contact board */
+.board-title{font-size:.7rem;letter-spacing:.24em;color:var(--green-dim);margin:4px 0 8px}
+table{width:100%;border-collapse:collapse;font-size:.85rem}
+th{font-weight:normal;text-align:left;font-size:.66rem;letter-spacing:.22em;color:var(--green-dim);
+  border-bottom:1px solid var(--green-dim);padding:6px 10px;text-transform:uppercase}
+td{padding:9px 10px;border-bottom:1px dotted rgba(29,143,92,.4)}
+tr.v{cursor:pointer}
+tr.v:hover{background:rgba(57,255,156,.08)}
+tr.v:hover td:first-child::before{content:"▸ ";color:var(--green)}
+.callsign{color:var(--green);text-decoration:none;letter-spacing:.06em}
+.fs-badge{font-size:.62rem;border:1px solid var(--cyan);color:var(--cyan);padding:1px 7px;margin-left:8px;letter-spacing:.15em}
+.sub-ind{color:var(--green-dim);margin-right:6px}
+.stat{letter-spacing:.08em}
+.s-clean{color:var(--green)}.s-dirty{color:var(--red)}.s-behind{color:var(--amber)}
+.s-ahead{color:var(--cyan)}.s-missing{color:var(--green-dim)}.s-conflict{color:var(--red);animation:blink 1.4s steps(2) infinite}
+.sw{position:relative;display:inline-block;width:56px;height:22px;border:1px solid var(--green-dim);cursor:pointer;vertical-align:middle}
+.sw i{position:absolute;top:2px;left:2px;width:24px;height:16px;background:var(--green-dim);font-style:normal;font-size:.56rem;
+  display:flex;align-items:center;justify-content:center;color:var(--bg);transition:all .2s}
+.sw.on i{left:28px;background:var(--green);box-shadow:0 0 10px rgba(57,255,156,.7)}
+
+/* Comms log */
+.comms{margin-top:18px;border:1px solid var(--grid);background:rgba(2,14,9,.85);padding:12px 14px}
+.comms h3{font-size:.7rem;letter-spacing:.24em;color:var(--green-dim);margin-bottom:8px}
+.comms pre{font-family:inherit;font-size:.78rem;line-height:1.75;white-space:pre-wrap;color:var(--text)}
+.ok{color:var(--green)}.er{color:var(--red)}.wr{color:var(--amber)}
+.cursor::after{content:"█";animation:blink 1s steps(2) infinite;color:var(--green)}
+footer{margin-top:14px;font-size:.68rem;letter-spacing:.14em;color:var(--green-dim);display:flex;justify-content:space-between}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">FLEET//BRIDGE<small>MULTI-REPO COMMAND · WIREFRAME № 2</small></div>
+    <div class="sysline">
+      MANIFEST <b>~/work/.fleet.yml</b> · CLI v2.4.1 --json ✓<br>
+      POLL 5s · LAST SOUNDING <b>00:00:08</b> · <span class="blink">● LIVE</span>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <a class="tab active" href="#">WORK</a>
+    <a class="tab" href="#">PERSONAL</a>
+    <a class="tab" href="#">OSS</a>
+    <a class="tab add" href="#">+ MANIFEST</a>
+  </nav>
+
+  <div class="console">
+    <div class="layout">
+      <aside class="radar-panel">
+        <div class="radar-title">SONAR — SQUADRON PLOT</div>
+        <div class="radar">
+          <div class="ring r1"></div><div class="ring r2"></div><div class="ring r3"></div>
+          <div class="axis ax"></div><div class="axis ay"></div>
+          <div class="sweep"></div>
+          <a class="blip b-clean"  style="left:50%;top:50%"  data-l="API ★" href="vessel.html"></a>
+          <a class="blip b-dirty"  style="left:34%;top:38%"  data-l="WEB" href="vessel.html"></a>
+          <a class="blip b-behind" style="left:63%;top:32%"  data-l="MOBILE" href="vessel.html"></a>
+          <a class="blip b-ahead"  style="left:70%;top:64%"  data-l="CREW" href="vessel.html"></a>
+          <a class="blip b-missing"style="left:30%;top:70%"  data-l="INFRA" href="vessel.html"></a>
+          <a class="blip b-dirty"  style="left:52%;top:80%"  data-l="DOCS" href="vessel.html"></a>
+        </div>
+        <div class="legend">
+          <i class="s-clean">●</i> CLEAN &nbsp; <i class="s-dirty">●</i> DIRTY/CONFLICT &nbsp; <i class="s-behind">●</i> BEHIND<br>
+          <i class="s-ahead">●</i> AHEAD &nbsp; <i class="s-missing">◌</i> MISSING · FLAGSHIP AT PLOT CENTER
+        </div>
+      </aside>
+
+      <main>
+        <div class="ops">
+          <a class="op" href="#">⇣ Checkout</a>
+          <a class="op" href="#">⟳ Update</a>
+          <a class="op" href="#">⇡ Push</a>
+          <a class="op" href="#">☰ Muster Crew</a>
+          <a class="op alert" href="#">+ Acquire Vessel</a>
+        </div>
+
+        <div class="board-title">CONTACT BOARD — 6 VESSELS TRACKED</div>
+        <table>
+          <thead><tr><th>Callsign</th><th>Bearing / Branch</th><th>Status</th><th>Drive</th></tr></thead>
+          <tbody>
+            <tr class="v" onclick="location.href='vessel.html'">
+              <td><a class="callsign" href="vessel.html">API</a><span class="fs-badge">🚩 FLAGSHIP</span></td>
+              <td>main</td><td class="stat s-clean">● CLEAN</td>
+              <td><span class="sw on"><i>ON</i></span> SAILING :3000</td>
+            </tr>
+            <tr class="v" onclick="location.href='vessel.html'">
+              <td><span class="sub-ind">└─</span><a class="callsign" href="vessel.html">WEB</a></td>
+              <td>feat/checkout-flow</td><td class="stat s-dirty">✕ DIRTY [4]</td>
+              <td><span class="sw"><i>OFF</i></span> ANCHORED</td>
+            </tr>
+            <tr class="v" onclick="location.href='vessel.html'">
+              <td><span class="sub-ind">└─</span><a class="callsign" href="vessel.html">MOBILE</a></td>
+              <td>main</td><td class="stat s-behind">▼ BEHIND -3</td><td>—</td>
+            </tr>
+            <tr class="v" onclick="location.href='vessel.html'">
+              <td><a class="callsign" href="vessel.html">CREW</a></td>
+              <td>main</td><td class="stat s-ahead">▲ AHEAD +2</td><td>—</td>
+            </tr>
+            <tr class="v" onclick="location.href='vessel.html'">
+              <td><a class="callsign" href="vessel.html">INFRA</a></td>
+              <td>main</td><td class="stat s-missing">◌ NO CONTACT</td><td>COMMISSION ▸</td>
+            </tr>
+            <tr class="v" onclick="location.href='vessel.html'">
+              <td><a class="callsign" href="vessel.html">DOCS</a></td>
+              <td>main</td><td class="stat s-conflict">⚠ CONFLICT</td><td>—</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div class="comms">
+          <h3>COMMS — OPERATION LOG (STREAMING)</h3>
+          <pre><span class="ok">[14:02:11] ✓ fleet update --json</span>
+           mobile   ▼→●  pulled 3 commits (ff)
+           web      ✕    skipped: dirty working tree
+<span class="ok">[13:47:40] ✓ fleet crew muster</span>  12 skills → 5 vessels
+<span class="er">[13:12:05] ✗ fleet push</span>          web: refusing dirty tree
+<span class="wr">[11:30:22] ● fleet vessel api sail</span> pid 47810 · port 3000
+<span class="cursor"></span></pre>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <footer>
+    <span>LOCAL-FIRST · NO CLOUD · UI NEVER WRITES .fleet.yml</span>
+    <span><a href="../index.html">← ALL WIREFRAMES</a> · SELECT CONTACT FOR DETAIL ▸</span>
+  </footer>
+</div>
+</body>
+</html>

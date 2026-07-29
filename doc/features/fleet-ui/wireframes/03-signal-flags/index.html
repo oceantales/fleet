@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FLEET — Signal Flags · Overview</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo:wght@400;600;800&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#f4f1ea; --navy:#0b2545; --red:#d81e2c; --gold:#ffcf00; --sea:#1d6f9e; --white:#fff;
+  --bd:4px solid var(--navy);
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Archivo',sans-serif;background:var(--paper);color:var(--navy);min-height:100vh}
+a{color:inherit;text-decoration:none}
+.wrap{max-width:1220px;margin:0 auto;padding:26px 22px}
+
+/* Masthead */
+header{border:var(--bd);background:var(--white);display:flex;align-items:stretch}
+.mast-title{flex:1;padding:22px 26px;border-right:var(--bd)}
+h1{font-family:'Anton',sans-serif;font-size:clamp(2.4rem,6vw,4.2rem);line-height:.95;letter-spacing:.01em;text-transform:uppercase}
+h1 span{color:var(--red)}
+.mast-sub{font-family:'IBM Plex Mono',monospace;font-size:.78rem;margin-top:10px;letter-spacing:.06em}
+.mast-flags{display:grid;grid-template-rows:1fr 1fr;width:170px}
+.mf{position:relative}
+.mf1{background:linear-gradient(135deg,var(--gold) 50%,var(--red) 50%)}
+.mf2{background:repeating-linear-gradient(90deg,var(--navy) 0 22px,var(--white) 22px 44px);border-top:var(--bd)}
+
+/* Fleet tabs = flag hoist */
+.hoist{display:flex;gap:0;margin-top:18px;border:var(--bd);background:var(--white)}
+.htab{flex:1;text-align:center;padding:14px 10px;font-family:'Anton',sans-serif;font-size:1.05rem;
+  letter-spacing:.08em;text-transform:uppercase;border-right:var(--bd);position:relative}
+.htab:last-child{border-right:none}
+.htab.active{background:var(--navy);color:var(--gold)}
+.htab.active::after{content:"▼";position:absolute;left:50%;bottom:-19px;transform:translateX(-50%);color:var(--navy)}
+.htab.add{background:repeating-linear-gradient(45deg,transparent 0 8px,rgba(11,37,69,.07) 8px 16px);font-size:.9rem}
+
+/* Ops = signal pennants */
+.ops{display:grid;grid-template-columns:repeat(5,1fr);gap:14px;margin-top:26px}
+.pennant{border:var(--bd);background:var(--white);padding:0;cursor:pointer;display:block;transition:transform .12s, box-shadow .12s}
+.pennant:hover{transform:translate(-3px,-3px);box-shadow:6px 6px 0 var(--navy)}
+.pennant .flag{height:52px;border-bottom:var(--bd)}
+.pennant .lbl{font-family:'Anton',sans-serif;letter-spacing:.1em;text-transform:uppercase;padding:10px 12px;font-size:.95rem;display:block}
+.f-checkout{background:linear-gradient(180deg,var(--sea) 50%,var(--white) 50%)}
+.f-update{background:radial-gradient(circle at center,var(--red) 26%,var(--white) 27%)}
+.f-push{background:linear-gradient(90deg,var(--navy) 33%,var(--white) 33% 66%,var(--navy) 66%)}
+.f-muster{background:repeating-linear-gradient(0deg,var(--gold) 0 13px,var(--navy) 13px 26px)}
+.f-acquire{background:linear-gradient(135deg,var(--red) 50%,var(--gold) 50%)}
+
+/* Vessel cards = flag grid */
+.section-t{display:flex;align-items:baseline;justify-content:space-between;margin:30px 0 12px}
+.section-t h2{font-family:'Anton',sans-serif;font-size:1.5rem;text-transform:uppercase;letter-spacing:.05em}
+.section-t .meta{font-family:'IBM Plex Mono',monospace;font-size:.72rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px}
+.card{border:var(--bd);background:var(--white);display:block;transition:transform .12s, box-shadow .12s;position:relative}
+.card:hover{transform:translate(-3px,-3px);box-shadow:7px 7px 0 var(--navy)}
+.card .top{display:flex;align-items:stretch;border-bottom:var(--bd)}
+.card .sigflag{width:64px;flex:none;border-right:var(--bd)}
+.sig-clean{background:linear-gradient(180deg,#1a7f4e 50%,var(--white) 50%)}
+.sig-dirty{background:repeating-linear-gradient(45deg,var(--red) 0 12px,var(--white) 12px 24px)}
+.sig-behind{background:linear-gradient(0deg,var(--gold) 50%,var(--navy) 50%)}
+.sig-ahead{background:linear-gradient(180deg,var(--sea) 33%,var(--white) 33% 66%,var(--sea) 66%)}
+.sig-missing{background:repeating-linear-gradient(90deg,#b9b3a5 0 10px,var(--paper) 10px 20px)}
+.sig-conflict{background:conic-gradient(var(--red) 0 25%,var(--gold) 25% 50%,var(--red) 50% 75%,var(--gold) 75%)}
+.card .nm{padding:12px 14px;flex:1}
+.card .nm b{font-family:'Anton',sans-serif;font-size:1.35rem;text-transform:uppercase;letter-spacing:.04em;display:block}
+.card .nm i{font-family:'IBM Plex Mono',monospace;font-style:normal;font-size:.68rem;opacity:.75}
+.fsband{position:absolute;top:-4px;right:14px;background:var(--red);color:var(--white);
+  font-family:'Anton',sans-serif;font-size:.68rem;letter-spacing:.14em;padding:6px 8px 8px;text-transform:uppercase;
+  clip-path:polygon(0 0,100% 0,100% 100%,50% 82%,0 100%)}
+.card .body{padding:12px 14px;font-size:.82rem;display:flex;justify-content:space-between;align-items:center}
+.stamp{font-family:'Anton',sans-serif;text-transform:uppercase;font-size:.82rem;letter-spacing:.1em;padding:4px 10px;border:3px solid currentColor}
+.st-clean{color:#1a7f4e}.st-dirty{color:var(--red)}.st-behind{color:#8a6d00}.st-ahead{color:var(--sea)}.st-missing{color:#8d8574}.st-conflict{color:var(--red);background:var(--gold)}
+.toggle{font-family:'IBM Plex Mono',monospace;font-size:.68rem;font-weight:600;border:3px solid var(--navy);padding:5px 10px;background:var(--white)}
+.toggle.on{background:var(--navy);color:var(--gold)}
+.card.sub{margin-left:26px}
+.card.sub::before{content:"";position:absolute;left:-26px;top:50%;width:22px;height:4px;background:var(--navy)}
+
+/* Bottom band: hierarchy + log */
+.band{display:grid;grid-template-columns:1fr 1.2fr;gap:16px;margin-top:30px}
+@media(max-width:860px){.band{grid-template-columns:1fr}.ops{grid-template-columns:repeat(2,1fr)}}
+.panel{border:var(--bd);background:var(--white)}
+.panel h3{font-family:'Anton',sans-serif;text-transform:uppercase;letter-spacing:.08em;font-size:1.05rem;
+  padding:10px 16px;border-bottom:var(--bd);background:var(--gold)}
+.panel .in{padding:14px 18px}
+.tree{list-style:none;font-weight:600;font-size:.95rem;line-height:2}
+.tree ul{list-style:none;margin-left:14px;padding-left:16px;border-left:4px solid var(--navy)}
+.tree a{border-bottom:3px solid var(--gold)}
+.log{font-family:'IBM Plex Mono',monospace;font-size:.76rem;line-height:2}
+.log .ok{color:#1a7f4e;font-weight:600}.log .er{color:var(--red);font-weight:600}
+footer{margin-top:26px;font-family:'IBM Plex Mono',monospace;font-size:.7rem;display:flex;justify-content:space-between;letter-spacing:.05em}
+footer a{border-bottom:2px solid var(--red)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="mast-title">
+      <h1>Fleet <span>Signal</span> Deck</h1>
+      <p class="mast-sub">WIREFRAME № 3 · ~/work/.fleet.yml · 6 VESSELS · SOUNDING 8s AGO · CLI v2.4.1</p>
+    </div>
+    <div class="mast-flags"><div class="mf mf1"></div><div class="mf mf2"></div></div>
+  </header>
+
+  <nav class="hoist">
+    <a class="htab active" href="#">Work</a>
+    <a class="htab" href="#">Personal</a>
+    <a class="htab" href="#">OSS</a>
+    <a class="htab add" href="#">+ Open manifest</a>
+  </nav>
+
+  <div class="ops">
+    <a class="pennant" href="#"><span class="flag f-checkout"></span><span class="lbl">Checkout</span></a>
+    <a class="pennant" href="#"><span class="flag f-update"></span><span class="lbl">Update</span></a>
+    <a class="pennant" href="#"><span class="flag f-push"></span><span class="lbl">Push</span></a>
+    <a class="pennant" href="#"><span class="flag f-muster"></span><span class="lbl">Muster Crew</span></a>
+    <a class="pennant" href="#"><span class="flag f-acquire"></span><span class="lbl">+ Acquire</span></a>
+  </div>
+
+  <div class="section-t">
+    <h2>Vessels flying the flag</h2>
+    <span class="meta">CLICK A CARD FOR THE VESSEL SHEET · 🚩 = FLAGSHIP · INDENT = SQUADRON</span>
+  </div>
+
+  <div class="grid">
+    <a class="card" href="vessel.html">
+      <span class="fsband">🚩 Flagship</span>
+      <div class="top"><span class="sigflag sig-clean"></span>
+        <div class="nm"><b>api</b><i>main · oceantales/api</i></div></div>
+      <div class="body"><span class="stamp st-clean">● Clean</span><span class="toggle on">⛵ SAILING</span></div>
+    </a>
+    <a class="card" href="vessel.html">
+      <div class="top"><span class="sigflag sig-dirty"></span>
+        <div class="nm"><b>web</b><i>feat/checkout-flow · ⚑ under api</i></div></div>
+      <div class="body"><span class="stamp st-dirty">✕ Dirty ×4</span><span class="toggle">⚓ ANCHORED</span></div>
+    </a>
+    <a class="card" href="vessel.html">
+      <div class="top"><span class="sigflag sig-behind"></span>
+        <div class="nm"><b>mobile</b><i>main · ⚑ under api</i></div></div>
+      <div class="body"><span class="stamp st-behind">▼ Behind 3</span></div>
+    </a>
+    <a class="card" href="vessel.html">
+      <div class="top"><span class="sigflag sig-ahead"></span>
+        <div class="nm"><b>crew</b><i>main · agent harness carrier</i></div></div>
+      <div class="body"><span class="stamp st-ahead">▲ Ahead 2</span></div>
+    </a>
+    <a class="card" href="vessel.html">
+      <div class="top"><span class="sigflag sig-missing"></span>
+        <div class="nm"><b>infra</b><i>main · not yet cloned</i></div></div>
+      <div class="body"><span class="stamp st-missing">◌ Missing</span><span class="toggle">COMMISSION</span></div>
+    </a>
+    <a class="card" href="vessel.html">
+      <div class="top"><span class="sigflag sig-conflict"></span>
+        <div class="nm"><b>docs</b><i>main · merge stalled</i></div></div>
+      <div class="body"><span class="stamp st-conflict">⚠ Conflict</span></div>
+    </a>
+  </div>
+
+  <div class="band">
+    <section class="panel">
+      <h3>Flagship hierarchy</h3>
+      <div class="in">
+        <ul class="tree">
+          <li>🚩 <a href="vessel.html">API</a>
+            <ul>
+              <li>⛵ <a href="vessel.html">WEB</a></li>
+              <li>⛵ <a href="vessel.html">MOBILE</a></li>
+            </ul>
+          </li>
+          <li>⛵ <a href="vessel.html">CREW</a> · <a href="vessel.html">INFRA</a> · <a href="vessel.html">DOCS</a> — unattached</li>
+        </ul>
+      </div>
+    </section>
+    <section class="panel">
+      <h3>Signal log — operations</h3>
+      <div class="in log">
+        <div><span class="ok">✓ 14:02</span> fleet update — mobile ▼→● · web skipped (dirty)</div>
+        <div><span class="ok">✓ 13:47</span> fleet crew muster — 12 skills → 5 vessels</div>
+        <div><span class="er">✗ 13:12</span> fleet push — web refused: dirty tree</div>
+        <div><span class="ok">✓ 11:30</span> fleet vessel api sail — port 3000</div>
+      </div>
+    </section>
+  </div>
+
+  <footer>
+    <span>LOCAL-FIRST · NO CLOUD · MANIFEST MUTATIONS VIA CLI ONLY</span>
+    <span><a href="../index.html">← ALL WIREFRAMES</a></span>
+  </footer>
+</div>
+</body>
+</html>

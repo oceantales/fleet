@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harbormaster's Ledger — Fleet Overview</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,700;0,900;1,500&family=Libre+Caslon+Text:ital@0;1&family=Special+Elite&display=swap" rel="stylesheet">
+<style>
+:root{
+  --cream:#faf6ec; --rule:#c9beA6; --ink:#1b2a4a; --ink-soft:#54617f; --stamp-red:#b3392e;
+  --stamp-green:#2e6e4e; --stamp-blue:#2b5d8a; --stamp-amber:#9a7418; --margin-red:#d9a49a;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Libre Caslon Text',serif;background:#e7e0cf;color:var(--ink);min-height:100vh;padding:34px 16px}
+.ledger{max-width:1060px;margin:0 auto;background:var(--cream);
+  box-shadow:0 1px 3px rgba(27,42,74,.25), 0 18px 50px rgba(27,42,74,.28);
+  background-image:repeating-linear-gradient(0deg, transparent 0 31px, rgba(201,190,166,.5) 31px 32px);
+  position:relative;padding:44px 60px 40px 84px}
+.ledger::before{content:"";position:absolute;top:0;bottom:0;left:56px;width:1px;background:var(--margin-red)}
+.ledger::after{content:"";position:absolute;top:0;bottom:0;left:60px;width:1px;background:var(--margin-red)}
+a{color:inherit}
+
+header{text-align:center;border-bottom:3px double var(--ink);padding-bottom:18px;margin-bottom:8px}
+.port{font-family:'Special Elite',monospace;font-size:.72rem;letter-spacing:.34em;color:var(--ink-soft);text-transform:uppercase}
+h1{font-family:'Playfair Display',serif;font-weight:900;font-size:2.9rem;letter-spacing:.01em;margin:6px 0 2px}
+h1 em{font-style:italic;font-weight:500}
+.sub{font-style:italic;color:var(--ink-soft);font-size:.95rem}
+.docket{position:absolute;top:26px;right:34px;font-family:'Special Elite',monospace;font-size:.68rem;color:var(--stamp-red);
+  border:2px solid var(--stamp-red);padding:6px 10px;transform:rotate(4deg);opacity:.85;text-align:center;line-height:1.6}
+
+.registers{display:flex;justify-content:center;gap:26px;margin:16px 0 4px;font-family:'Special Elite',monospace;font-size:.8rem}
+.registers a{text-decoration:none;color:var(--ink-soft);padding:2px 4px}
+.registers a.open{color:var(--ink);border-bottom:3px double var(--ink)}
+.registers a.new{font-style:italic}
+
+.opsline{display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin:18px 0 6px}
+.opbtn{font-family:'Special Elite',monospace;font-size:.76rem;letter-spacing:.06em;text-decoration:none;
+  border:1.5px solid var(--ink);border-radius:3px;padding:7px 16px;background:#f3edd9;
+  box-shadow:1px 2px 0 rgba(27,42,74,.3);transition:transform .1s}
+.opbtn:hover{transform:translateY(-2px);background:#fff9e6}
+.opbtn.seal{border-color:var(--stamp-red);color:var(--stamp-red)}
+
+table{width:100%;border-collapse:collapse;margin-top:20px}
+caption{font-family:'Playfair Display',serif;font-style:italic;font-size:1.05rem;text-align:left;padding-bottom:10px;color:var(--ink-soft)}
+caption b{font-style:normal;color:var(--ink)}
+th{font-family:'Special Elite',monospace;font-weight:400;font-size:.68rem;letter-spacing:.2em;text-transform:uppercase;
+  color:var(--ink-soft);text-align:left;padding:6px 10px;border-top:2px solid var(--ink);border-bottom:1px solid var(--ink)}
+td{padding:13px 10px;border-bottom:1px solid var(--rule);vertical-align:middle;font-size:.94rem}
+tr.entry{cursor:pointer}
+tr.entry:hover{background:rgba(43,93,138,.06)}
+.no{font-family:'Special Elite',monospace;color:var(--ink-soft);font-size:.8rem}
+.vname{font-family:'Playfair Display',serif;font-weight:700;font-size:1.16rem;text-decoration:none}
+.vname:hover{text-decoration:underline}
+tr.sub .vname{font-weight:500}
+tr.sub td:nth-child(2){padding-left:30px}
+.flagship-note{font-family:'Special Elite',monospace;font-size:.62rem;color:var(--stamp-blue);border:1px solid var(--stamp-blue);
+  padding:1px 6px;margin-left:8px;vertical-align:2px;letter-spacing:.1em}
+.branch{font-style:italic;color:var(--ink-soft)}
+.stamp{font-family:'Special Elite',monospace;font-size:.74rem;letter-spacing:.16em;text-transform:uppercase;
+  border:2.5px solid currentColor;border-radius:4px;padding:3px 9px;display:inline-block;transform:rotate(-2.5deg);opacity:.9}
+tr:nth-child(2n) .stamp{transform:rotate(1.8deg)}
+.sc{color:var(--stamp-green)}.sd{color:var(--stamp-red)}.sb{color:var(--stamp-amber)}
+.sa{color:var(--stamp-blue)}.sm{color:#8a8265}.sx{color:var(--stamp-red);background:rgba(179,57,46,.08)}
+.berth{font-family:'Special Elite',monospace;font-size:.72rem}
+.berth a{text-decoration:none;border:1px solid var(--ink-soft);border-radius:3px;padding:3px 8px;color:var(--ink-soft)}
+.berth a:hover{color:var(--ink);border-color:var(--ink)}
+.berth .out{background:var(--ink);color:var(--cream) !important;border-color:var(--ink)}
+
+.twocol{display:grid;grid-template-columns:1fr 1fr;gap:44px;margin-top:34px}
+@media(max-width:800px){.twocol{grid-template-columns:1fr}.ledger{padding:34px 22px 30px 48px}}
+h2{font-family:'Playfair Display',serif;font-size:1.25rem;font-weight:700;border-bottom:1px solid var(--ink);padding-bottom:6px;margin-bottom:12px}
+h2 span{font-family:'Special Elite',monospace;font-weight:400;font-size:.66rem;color:var(--ink-soft);letter-spacing:.2em;float:right;margin-top:8px}
+.tree{list-style:none;line-height:2.1;font-size:.95rem}
+.tree ul{list-style:none;margin-left:12px;padding-left:20px;border-left:1px dotted var(--ink-soft)}
+.tree .lead{font-family:'Playfair Display',serif;font-weight:700}
+.logline{display:flex;gap:12px;font-size:.88rem;line-height:1.55;padding:7px 0;border-bottom:1px dotted var(--rule)}
+.logline time{font-family:'Special Elite',monospace;font-size:.72rem;color:var(--ink-soft);flex:none;padding-top:2px}
+.logline .ok{color:var(--stamp-green)}.logline .er{color:var(--stamp-red)}
+.footnote{margin-top:30px;padding-top:12px;border-top:3px double var(--ink);display:flex;justify-content:space-between;
+  font-family:'Special Elite',monospace;font-size:.66rem;color:var(--ink-soft);letter-spacing:.08em}
+.signature{font-family:'Playfair Display',serif;font-style:italic;font-size:1.1rem;color:var(--ink);transform:rotate(-2deg)}
+</style>
+</head>
+<body>
+<div class="ledger">
+  <div class="docket">FORM F-1<br>REGISTER OF<br>VESSELS</div>
+
+  <header>
+    <p class="port">Port Authority of the Local Filesystem</p>
+    <h1>The <em>Harbormaster's</em> Ledger</h1>
+    <p class="sub">Fleet UI · wireframe № 4 · register "work" · kept in accordance with ~/work/.fleet.yml</p>
+  </header>
+
+  <nav class="registers">
+    <a class="open" href="#">📖 Register: WORK</a>
+    <a href="#">Register: PERSONAL</a>
+    <a href="#">Register: OSS</a>
+    <a class="new" href="#">+ open another register…</a>
+  </nav>
+
+  <div class="opsline">
+    <a class="opbtn" href="#">⇩ CHECKOUT ALL</a>
+    <a class="opbtn" href="#">⟲ UPDATE FLEET</a>
+    <a class="opbtn" href="#">⇧ PUSH FLEET</a>
+    <a class="opbtn" href="#">☰ MUSTER CREW</a>
+    <a class="opbtn seal" href="#">✚ ACQUIRE VESSEL</a>
+  </div>
+
+  <table>
+    <caption>Entries as of <b>July 5, <s style="opacity:.5">1926</s> 2026</b> — six vessels on the books, soundings 8 s old. Click an entry for its full page.</caption>
+    <thead><tr>
+      <th style="width:6%">No.</th><th style="width:30%">Vessel &amp; registry</th>
+      <th style="width:22%">Heading</th><th style="width:20%">Condition (stamped)</th><th>Berth</th>
+    </tr></thead>
+    <tbody>
+      <tr class="entry" onclick="location.href='vessel.html'">
+        <td class="no">001</td>
+        <td><a class="vname" href="vessel.html">api</a><span class="flagship-note">🚩 FLAGSHIP</span></td>
+        <td class="branch">main</td>
+        <td><span class="stamp sc">● Clean</span></td>
+        <td class="berth"><a class="out" href="#">⛵ AT SEA :3000</a></td>
+      </tr>
+      <tr class="entry sub" onclick="location.href='vessel.html'">
+        <td class="no">001a</td>
+        <td><a class="vname" href="vessel.html">web</a> <span style="font-size:.75rem;color:var(--ink-soft)">— tender to api</span></td>
+        <td class="branch">feat/checkout-flow</td>
+        <td><span class="stamp sd">✕ Dirty ×4</span></td>
+        <td class="berth"><a href="#">⚓ MOORED</a></td>
+      </tr>
+      <tr class="entry sub" onclick="location.href='vessel.html'">
+        <td class="no">001b</td>
+        <td><a class="vname" href="vessel.html">mobile</a> <span style="font-size:.75rem;color:var(--ink-soft)">— tender to api</span></td>
+        <td class="branch">main</td>
+        <td><span class="stamp sb">▼ Behind 3</span></td>
+        <td class="berth">—</td>
+      </tr>
+      <tr class="entry" onclick="location.href='vessel.html'">
+        <td class="no">002</td>
+        <td><a class="vname" href="vessel.html">crew</a> <span style="font-size:.75rem;color:var(--ink-soft)">— carries the agent harness</span></td>
+        <td class="branch">main</td>
+        <td><span class="stamp sa">▲ Ahead 2</span></td>
+        <td class="berth">—</td>
+      </tr>
+      <tr class="entry" onclick="location.href='vessel.html'">
+        <td class="no">003</td>
+        <td><a class="vname" href="vessel.html">infra</a></td>
+        <td class="branch">main</td>
+        <td><span class="stamp sm">◌ Not arrived</span></td>
+        <td class="berth"><a href="#">COMMISSION</a></td>
+      </tr>
+      <tr class="entry" onclick="location.href='vessel.html'">
+        <td class="no">004</td>
+        <td><a class="vname" href="vessel.html">docs</a></td>
+        <td class="branch">main</td>
+        <td><span class="stamp sx">⚠ Impounded</span></td>
+        <td class="berth">—</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="twocol">
+    <section>
+      <h2>Order of the Flag <span>HIERARCHY</span></h2>
+      <ul class="tree">
+        <li class="lead">🚩 <a href="vessel.html">api</a> — flagship of the register
+          <ul>
+            <li><a href="vessel.html">web</a> — tender, dirty</li>
+            <li><a href="vessel.html">mobile</a> — tender, behind</li>
+          </ul>
+        </li>
+        <li class="lead">⚓ <a href="vessel.html">crew</a>, <a href="vessel.html">infra</a>, <a href="vessel.html">docs</a> — independent</li>
+      </ul>
+    </section>
+    <section>
+      <h2>Day Book <span>OPERATION LOG</span></h2>
+      <div class="logline"><time>14:02</time><span class="ok">✓</span><span><i>fleet update</i> — mobile brought current; web skipped, cargo adrift.</span></div>
+      <div class="logline"><time>13:47</time><span class="ok">✓</span><span><i>fleet crew muster</i> — twelve skills issued to five vessels.</span></div>
+      <div class="logline"><time>13:12</time><span class="er">✗</span><span><i>fleet push</i> — web refused; dirty working tree noted.</span></div>
+      <div class="logline"><time>11:30</time><span class="ok">✓</span><span><i>fleet vessel api sail</i> — cleared the harbor on port 3000.</span></div>
+    </section>
+  </div>
+
+  <div class="footnote">
+    <span>KEPT LOCAL-FIRST · THE LEDGER NEVER AMENDS .fleet.yml — CLERKS (CLI) ONLY · <a href="../index.html">ALL WIREFRAMES</a></span>
+    <span class="signature">— T. Harbormaster</span>
+  </div>
+</div>
+</body>
+</html>

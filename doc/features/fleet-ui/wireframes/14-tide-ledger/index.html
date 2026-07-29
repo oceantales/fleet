@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fleet UI v3 · № 14 — Tide Ledger</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;1,400&family=Caveat:wght@500&family=IM+Fell+English+SC&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#f3eddd;
+  --paper-2:#ece4cf;
+  --ink:#2b2a24;          /* iron-gall ink */
+  --ink-faded:#8a8574;
+  --rule:#d8cfb6;         /* ledger ruling */
+  --redink:#a33b2e;       /* correction ink — divergence */
+  --pencil:#6b675a;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'EB Garamond',serif;background:var(--paper);color:var(--ink)}
+/* laid-paper texture: fine horizontal chain lines */
+body::before{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;opacity:.5;
+  background:repeating-linear-gradient(180deg,transparent 0 3px,rgba(43,42,36,.022) 3px 4px)}
+::selection{background:var(--ink);color:var(--paper)}
+
+header{position:fixed;inset:0 0 auto 0;z-index:20;display:flex;align-items:baseline;gap:26px;
+  padding:22px 48px;background:linear-gradient(var(--paper) 70%,transparent)}
+header .brand{font-family:'IM Fell English SC',serif;font-size:1.15rem;margin-right:12px}
+.op{font-family:'EB Garamond',serif;font-size:.86rem;font-style:italic;color:var(--ink-faded);
+  background:none;border:none;cursor:pointer;padding:0}
+.op:hover{color:var(--ink);text-decoration:underline}
+header .spacer{flex:1}
+.iconbtn{background:none;border:none;cursor:pointer;color:var(--ink-faded);padding:0;margin-left:16px}
+.iconbtn:hover{color:var(--ink)}
+.iconbtn svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.2;stroke-linecap:round}
+
+.page{position:relative;z-index:1;max-width:1010px;margin:0 auto;padding:104px 24px 110px}
+.titleblock{text-align:center;position:relative}
+.titleblock h1{font-family:'IM Fell English SC',serif;font-weight:400;font-size:clamp(2.2rem,5.5vw,3.6rem);letter-spacing:.02em}
+.titleblock .rulewrap{display:flex;align-items:center;gap:14px;justify-content:center;margin-top:8px}
+.titleblock .rulewrap::before,.titleblock .rulewrap::after{content:'';height:1px;width:110px;background:var(--ink)}
+.titleblock p{font-size:.9rem;font-style:italic;color:var(--ink-faded)}
+.titleblock p b{color:var(--ink);font-weight:500}
+#rose{position:absolute;right:-8px;top:-6px;width:74px;height:74px;opacity:.5;animation:rose 240s linear infinite}
+@keyframes rose{to{transform:rotate(360deg)}}
+#rose path,#rose circle{stroke:var(--ink);fill:none;stroke-width:.8}
+#rose .pt{fill:var(--ink);stroke:none}
+
+.chartwrap{margin-top:44px;overflow-x:auto}
+svg#lanes{display:block;margin:0 auto}
+.guide{stroke:var(--ink);stroke-width:.6;opacity:.4}
+.guide.dash{stroke-dasharray:1 4;opacity:.35}
+.colhead{font-family:'IM Fell English SC',serif;font-size:11px;fill:var(--ink);letter-spacing:.1em}
+.rowrule{stroke:var(--rule);stroke-width:1}
+.rowlabel{font-family:'EB Garamond',serif;font-size:13.5px;fill:var(--ink);text-anchor:end}
+.stlabel{font-family:'EB Garamond',serif;font-style:italic;font-size:10.5px;fill:var(--ink-faded);text-anchor:middle}
+.lane{stroke:var(--ink);stroke-width:.9;stroke-linecap:round;opacity:.75}
+.station{fill:var(--paper);stroke:var(--ink);stroke-width:1}
+.station.sync{fill:var(--ink)}
+.station.hollow{stroke-dasharray:2 2;stroke:var(--ink-faded)}
+.tether{stroke:var(--ink);stroke-width:.8;fill:none;opacity:.75}
+.tether.diverged{stroke:var(--redink);stroke-width:1.2;opacity:1}
+.shipline{stroke:var(--ink);stroke-width:1;fill:none}
+.sail{fill:none;stroke:var(--ink);stroke-width:1}
+.vessel.started .sail{fill:url(#hatch)}
+.vessel.hazy{opacity:.4}
+.vessel .hit{fill:transparent;stroke:none;pointer-events:all}
+.vessel{cursor:pointer}
+.vessel:hover .shipline,.vessel:hover .sail{stroke:var(--redink)}
+.heave{animation:heave 5.4s ease-in-out infinite;transform-box:fill-box;transform-origin:center bottom}
+.heave2{animation:heave 6.6s ease-in-out infinite reverse;transform-box:fill-box;transform-origin:center bottom}
+@keyframes heave{0%,100%{transform:translateY(0) rotate(-1.2deg)}50%{transform:translateY(-3px) rotate(1.4deg)}}
+.pennant{animation:pennant 2.6s ease-in-out infinite;transform-box:fill-box;transform-origin:left center}
+@keyframes pennant{0%,100%{transform:skewY(0deg)}50%{transform:skewY(9deg)}}
+.wakedraw{stroke:var(--ink);stroke-width:.8;fill:none;stroke-dasharray:30;stroke-dashoffset:30;opacity:.6;
+  animation:wakedraw 3.6s ease-out infinite}
+@keyframes wakedraw{0%{stroke-dashoffset:30;opacity:0}12%{opacity:.6}70%{stroke-dashoffset:0;opacity:.5}100%{stroke-dashoffset:0;opacity:0}}
+.anchorline{stroke:var(--ink);stroke-width:.9;fill:none;opacity:.7}
+
+/* marginalia — hover note handwritten in the right margin */
+.margin-note{font-family:'Caveat',cursive;font-size:15.5px;fill:var(--pencil);opacity:0;transition:opacity .25s}
+.margin-note.redink{fill:var(--redink)}
+.rowg:hover .margin-note{opacity:1}
+
+/* specimen-card modal, rubber-stamped */
+#dim{position:fixed;inset:0;z-index:40;background:rgba(43,42,36,.35);display:none;align-items:center;justify-content:center}
+#dim.open{display:flex}
+.card{background:var(--paper-2);border:1px solid var(--ink);width:min(470px,92vw);padding:40px 44px;position:relative;
+  transform:rotate(-.7deg);box-shadow:6px 8px 0 rgba(43,42,36,.18)}
+.card::before{content:'';position:absolute;inset:6px;border:1px solid var(--ink);pointer-events:none}
+.card h2{font-family:'IM Fell English SC',serif;font-weight:400;font-size:2rem}
+.card .sub{font-style:italic;color:var(--ink-faded);margin-top:2px}
+.stamp{position:absolute;top:26px;right:30px;font-family:'IM Fell English SC',serif;font-size:.78rem;letter-spacing:.14em;
+  color:var(--redink);border:2px solid var(--redink);border-radius:4px;padding:5px 12px;transform:rotate(7deg);opacity:.85}
+.stamp.okst{color:var(--pencil);border-color:var(--pencil);opacity:.6}
+.card .rows{margin:26px 0 22px}
+.card .row{display:flex;justify-content:space-between;gap:16px;padding:8px 0;border-bottom:1px dotted var(--ink-faded);font-size:.95rem}
+.card .row .k{font-style:italic;color:var(--ink-faded)}
+.card .row .v{text-align:right}
+.card .row .v.redink{color:var(--redink)}
+.card .acts{display:flex;flex-wrap:wrap;gap:20px}
+.card .acts button{font-family:'EB Garamond',serif;font-size:.9rem;font-style:italic;background:none;border:none;
+  border-bottom:1px solid var(--ink);color:var(--ink);cursor:pointer;padding:0 0 2px}
+.card .acts button:hover{color:var(--redink);border-color:var(--redink)}
+.card .close{margin-top:22px;background:none;border:none;font-size:.78rem;font-style:italic;color:var(--ink-faded);cursor:pointer}
+
+#legend{position:fixed;right:44px;bottom:60px;z-index:25;width:280px;background:var(--paper-2);border:1px solid var(--ink);
+  padding:20px 24px;font-size:.85rem;line-height:1.55;display:none;box-shadow:4px 5px 0 rgba(43,42,36,.15)}
+#legend.open{display:block}
+#legend h3{font-family:'IM Fell English SC',serif;font-size:1.05rem;margin-bottom:8px}
+#legend dt{font-weight:500;margin-top:6px}
+#legend dd{color:var(--ink-faded);font-style:italic}
+
+#switcher{position:fixed;top:58px;right:84px;z-index:35;background:var(--paper-2);border:1px solid var(--ink);
+  padding:8px;display:none;min-width:210px;box-shadow:4px 5px 0 rgba(43,42,36,.15)}
+#switcher.open{display:block}
+#switcher button{display:block;width:100%;text-align:left;padding:8px 12px;border:none;background:none;cursor:pointer;
+  font-family:'EB Garamond',serif;font-size:.9rem}
+#switcher button:hover{background:rgba(43,42,36,.06)}
+
+#log{position:fixed;left:0;right:0;bottom:0;z-index:22;background:var(--ink);color:#c9c3b0;
+  font-family:ui-monospace,Menlo,monospace;font-size:.68rem;line-height:1.65;max-height:0;overflow:hidden;transition:max-height .3s}
+#log.open{max-height:190px}
+#log .loghead{display:flex;justify-content:space-between;padding:9px 48px 0;color:var(--paper);
+  font-family:'IM Fell English SC',serif;font-size:.78rem;letter-spacing:.1em}
+#log .loghead button{background:none;border:none;color:#8a8574;cursor:pointer;font-family:'EB Garamond',serif;font-style:italic}
+#log pre{padding:6px 48px 14px;overflow-y:auto;max-height:145px;white-space:pre-wrap}
+#log .ok{color:#9aa384}#log .warn{color:#d98d7f}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">Fleet</div>
+  <button class="op" onclick="runOp('checkout')">checkout</button>
+  <button class="op" onclick="runOp('update')">update</button>
+  <button class="op" onclick="runOp('push')">push</button>
+  <button class="op" onclick="runOp('muster')">muster</button>
+  <div class="spacer"></div>
+  <button class="iconbtn" title="Legend" onclick="toggle('legend')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5A2.5 2.5 0 1 1 12 13v1.5M12 18h.01"/></svg></button>
+  <button class="iconbtn" title="Switch fleet" onclick="toggle('switcher')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14 0 18M12 3c-3 3.5-3 14 0 18"/></svg></button>
+  <button class="iconbtn" title="Acquire vessel" onclick="acquire()"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+</header>
+
+<div class="page">
+  <div class="titleblock">
+    <svg id="rose" viewBox="0 0 80 80">
+      <circle cx="40" cy="40" r="30"/><circle cx="40" cy="40" r="22"/>
+      <path class="pt" d="M40 8 L44 36 L40 40 L36 36 Z"/><path class="pt" d="M40 72 L44 44 L40 40 L36 44 Z"/>
+      <path class="pt" d="M8 40 L36 36 L40 40 L36 44 Z"/><path class="pt" d="M72 40 L44 36 L40 40 L44 44 Z"/>
+      <path d="M40 14 v-6 M40 72 v-6 M14 40 h-6 M72 40 h-6"/>
+    </svg>
+    <h1>Tide Ledger</h1>
+    <div class="rulewrap"><p id="stats"></p></div>
+  </div>
+  <div class="chartwrap">
+    <svg id="lanes" width="960" height="100" viewBox="0 0 960 100">
+      <defs>
+        <pattern id="hatch" width="3.4" height="3.4" patternTransform="rotate(45)" patternUnits="userSpaceOnUse">
+          <line x1="0" y1="0" x2="0" y2="3.4" stroke="#2b2a24" stroke-width=".8"/>
+        </pattern>
+      </defs>
+      <g id="content"></g>
+    </svg>
+  </div>
+</div>
+
+<div id="dim" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="card">
+    <div id="c-stamp"></div>
+    <h2 id="c-name"></h2>
+    <p class="sub" id="c-sub"></p>
+    <div class="rows" id="c-rows"></div>
+    <div class="acts" id="c-acts"></div>
+    <button class="close" onclick="document.getElementById('dim').classList.remove('open')">— close, or press escape —</button>
+  </div>
+</div>
+
+<div id="legend">
+  <h3>Reading the ledger</h3>
+  <dl>
+    <dt>Filled / open / dashed dot</dt><dd>in sync · out of sync · no upstream</dd>
+    <dt>Left or right of a dot</dt><dd>behind, or ahead of, its remote</dd>
+    <dt>Red-ink tether</dt><dd>diverged — corrected in red</dd>
+    <dt>Zigzag tether</dt><dd>uncommitted work aboard</dd>
+    <dt>Heave, pennant &amp; wake</dt><dd>a commit within seven days</dd>
+    <dt>Anchor beneath the keel</dt><dd>lying quiet</dd>
+    <dt>Hatched sail</dt><dd>her engines running</dd>
+  </dl>
+</div>
+
+<div id="switcher">
+  <button>◉ ia (this ledger) — 39 vessels</button>
+  <button>○ Work — 12 vessels</button>
+  <button>○ Freelance — 4 vessels</button>
+</div>
+
+<div id="log">
+  <div class="loghead"><span id="logtitle">fleet update</span><button onclick="document.getElementById('log').classList.remove('open')">dismiss</button></div>
+  <pre id="logbody"></pre>
+</div>
+
+<script>
+/* Representative fleet state, in the shape of `fleet status --all` output. `started` illustrative. */
+const VESSELS = [
+  {name:'anchor-watch', branch:null, ahead:0, behind:14, dirty:{staged:41,unstaged:9}, days:5},
+  {name:'astrolabe', branch:null, ahead:0, behind:0, dirty:null, days:51},
+  {name:'barometer', branch:null, ahead:0, behind:0, dirty:{staged:0,unstaged:1}, days:23},
+  {name:'beacon-relay', branch:null, ahead:0, behind:0, dirty:{staged:0,unstaged:1}, days:23},
+  {name:'bilge', branch:'keystore-fix-sandbox', ahead:3, behind:1, dirty:{staged:0,unstaged:1}, days:0, started:true},
+  {name:'binnacle', branch:null, ahead:0, behind:0, dirty:null, days:23},
+  {name:'bowsprit', branch:'PROJ-101-host-dependent-start-stop', ahead:7, behind:137, dirty:{staged:0,unstaged:1}, days:48},
+  {name:'capstan-server', branch:'sandbox-cli', ahead:0, behind:0, dirty:null, days:2, started:true},
+  {name:'chart-room', branch:null, ahead:0, behind:0, dirty:null, days:23},
+  {name:'compass_rose', branch:null, ahead:0, behind:0, dirty:null, days:16},
+  {name:'cross-staff-navigator', branch:null, ahead:0, behind:0, dirty:{staged:1,unstaged:0}, days:16},
+  {name:'davit-requests', branch:null, ahead:0, behind:0, dirty:null, days:23},
+  {name:'dinghy.dotfiles', branch:null, ahead:2, behind:8, dirty:{staged:2,unstaged:0}, days:44},
+  {name:'dogwatch', branch:null, ahead:0, behind:0, dirty:null, days:16},
+  {name:'drift-net-browser', branch:null, ahead:0, behind:0, dirty:null, days:16},
+  {name:'ebbtide', branch:null, ahead:0, behind:0, dirty:null, days:11, noUp:'main'},
+  {name:'fathom', branch:null, ahead:0, behind:0, dirty:null, days:1476},
+  {name:'figurehead', branch:null, ahead:0, behind:0, dirty:null, days:23},
+  {name:'flotsam-profile', branch:null, ahead:0, behind:0, dirty:null, days:2},
+  {name:'forecastle', branch:null, ahead:1, behind:10, dirty:{staged:0,unstaged:2}, days:38},
+  {name:'galley', branch:null, ahead:0, behind:0, dirty:null, days:16},
+  {name:'gangway', branch:null, ahead:0, behind:0, dirty:null, days:16},
+  {name:'grapnel', branch:null, ahead:0, behind:2, dirty:{staged:0,unstaged:1}, days:30},
+  {name:'halyard', branch:null, ahead:2, behind:0, dirty:null, days:0},
+  {name:'harbor-master-index', branch:null, ahead:1, behind:2175, dirty:null, days:11},
+  {name:'hawser-server', branch:null, ahead:0, behind:0, dirty:null, days:2, started:true},
+  {name:'helm', branch:null, ahead:2, behind:0, dirty:null, days:5},
+  {name:'jetsam', branch:null, ahead:1, behind:0, dirty:null, days:0, started:true},
+  {name:'keelson-workflows', branch:null, ahead:0, behind:0, dirty:null, days:30},
+  {name:'landfall', branch:null, ahead:0, behind:0, dirty:null, days:16},
+  {name:'lanyard', branch:null, ahead:0, behind:0, dirty:{staged:0,unstaged:1}, days:23},
+  {name:'leeward-smart-title', branch:'show-cwd-and-host+use-shared-editor-config', ahead:0, behind:0, dirty:{staged:1,unstaged:0}, days:47, noUp:'branch'},
+  {name:'mainsail', branch:null, ahead:0, behind:0, dirty:null, days:2},
+  {name:'mizzen-docs', branch:null, ahead:0, behind:2, dirty:{staged:0,unstaged:1}, days:37},
+  {name:'moor', branch:null, ahead:0, behind:0, dirty:null, days:16},
+  {name:'quarterdeck', branch:null, ahead:0, behind:0, dirty:null, days:30},
+  {name:'rudder_postings', branch:null, ahead:0, behind:4, dirty:{staged:0,unstaged:1}, days:37},
+  {name:'sextant', branch:'PROJ-102-rotate-service-port', ahead:41, behind:0, dirty:null, days:26},
+  {name:'spinnaker-server', branch:'PROJ-102-rotate-service-port', ahead:0, behind:5, dirty:{staged:0,unstaged:1}, days:37},
+];
+function shortBranch(b){
+  const t = b.match(/^[A-Za-z]+-\d+/);
+  if(t) return t[0].toUpperCase();
+  return b.length > 13 ? b.slice(0,12) + '…' : b;
+}
+const ROW_H = 60, TOP = 54, LIFT = 21;
+const MAIN_X = 290, BRANCH_X = 600, NOTE_X = 790;
+const CAP_MAIN = 92, CAP_BRANCH = 80, BASE = 10, SCALE = 15;
+const svgH = TOP + VESSELS.length*ROW_H + 30;
+
+function offset(a,b,cap){ if(!a&&!b) return 0;
+  const net = Math.log2(1+a)-Math.log2(1+b); if(!net) return 0;
+  return Math.sign(net)*Math.min(BASE+SCALE*Math.abs(net),cap); }
+function dirtySize(d){ if(!d) return null; return ((d.staged||0)+(d.unstaged||0))>10?'large':'small'; }
+function tetherPath(x,y0,y1,size){
+  if(!size) return `M${x} ${y0} L${x} ${y1}`;
+  const amp=size==='large'?5.5:2.8, n=size==='large'?4:3, step=(y1-y0)/n;
+  let d=`M${x} ${y0}`;
+  for(let i=1;i<=n;i++){const xx=x+(i%2?amp:-amp)*(i<n?1:0);d+=` L${xx.toFixed(1)} ${(y0+step*i).toFixed(1)}`;}
+  return d;
+}
+/* engraved cutter: hull line, gaff sail, pennant */
+function shipSVG(x,y,cls){
+  return `<g class="${cls||''}">
+    <path class="shipline" d="M${x-17} ${y+12} h26 l8 -5 l-6 8 h-26 z"/>
+    <line class="shipline" x1="${x-3}" y1="${y+12}" x2="${x-3}" y2="${y-8}"/>
+    <path class="sail" d="M${x-3} ${y-6} L${x-3} ${y+10} L${x-16} ${y+9} Z"/>
+    <path class="sail" d="M${x-1} ${y-4} L${x-1} ${y+9} L${x+8} ${y+8} Z"/>
+    <path class="shipline pennant" d="M${x-3} ${y-8} h6 l-2 1.6 l2 1.6 h-6"/>
+  </g>`;
+}
+const moving = VESSELS.filter(v=>v.days<=7).length;
+const diverged = VESSELS.filter(v=>v.ahead>0&&v.behind>0).length;
+const started = VESSELS.filter(v=>v.started).length;
+document.getElementById('stats').innerHTML =
+  `being a true account of <b>${VESSELS.length} vessels</b> · ${moving} under way · ${diverged} noted in red · anno 2026`;
+
+function note(v){
+  if(v.ahead>0&&v.behind>0) return {t:`diverged — ${v.ahead} out, ${v.behind} in`, red:true};
+  if(v.noUp) return {t:'no upstream on record', red:false};
+  if(v.behind>0) return {t:`${v.behind} behind the mail`, red:false};
+  if(v.ahead>0) return {t:`${v.ahead} ready to send`, red:false};
+  if(v.dirty) return {t:'work upon her decks', red:false};
+  if(v.days>365) return {t:'long at her mooring', red:false};
+  return {t:'all in order', red:false};
+}
+
+const svg = document.getElementById('lanes');
+svg.setAttribute('height', svgH);
+svg.setAttribute('viewBox', `0 0 960 ${svgH}`);
+
+let out = `
+  <line class="guide" x1="${MAIN_X}" y1="26" x2="${MAIN_X}" y2="${svgH-14}"/>
+  <line class="guide dash" x1="${BRANCH_X}" y1="26" x2="${BRANCH_X}" y2="${svgH-14}"/>
+  <text class="colhead" x="${MAIN_X}" y="14" text-anchor="middle">Main</text>
+  <text class="colhead" x="${BRANCH_X}" y="14" text-anchor="middle">Way Station</text>
+  <text class="colhead" x="${NOTE_X}" y="14" text-anchor="middle">Remarks</text>`;
+
+VESSELS.forEach((v,i)=>{
+  const baseY = TOP + i*ROW_H + (ROW_H-15);
+  const hasBranch = !!v.branch;
+  const stationX = hasBranch ? BRANCH_X : MAIN_X;
+  const noUp = v.noUp === (hasBranch?'branch':'main');
+  const dx = noUp ? 0 : offset(v.ahead, v.behind, hasBranch?CAP_BRANCH:CAP_MAIN);
+  const vx = stationX + dx;
+  const div = v.ahead>0 && v.behind>0;
+  const isMoving = v.days<=7;
+  const dsize = dirtySize(v.dirty);
+  const keelY = baseY - LIFT;
+  const inSync = !v.ahead && !v.behind && !noUp;
+  const n = note(v);
+
+  let g = `<g class="rowg" data-i="${i}">`;
+  g += `<line class="rowrule" x1="60" y1="${baseY}" x2="900" y2="${baseY}"/>`;
+  g += `<text class="rowlabel" x="${MAIN_X-22}" y="${baseY-6}">${v.name}</text>`;
+  g += `<circle class="station${!hasBranch&&inSync?' sync':''}${v.noUp==='main'?' hollow':''}" cx="${MAIN_X}" cy="${baseY}" r="3.6"/>`;
+  if(hasBranch){
+    g += `<circle class="station${inSync?' sync':''}${v.noUp==='branch'?' hollow':''}" cx="${BRANCH_X}" cy="${baseY}" r="3.6"/>`;
+    g += `<text class="stlabel" x="${BRANCH_X}" y="${baseY-8}">${shortBranch(v.branch)}</text>`;
+  }
+  g += `<path class="tether${div?' diverged':''}" d="${tetherPath(vx,keelY,baseY,dsize)}"/>`;
+  g += `<text class="margin-note${n.red?' redink':''}" x="${NOTE_X-60}" y="${baseY-8}">${n.t}</text>`;
+  g += `<g class="vessel${v.started?' started':''}${noUp?' hazy':''}" data-i="${i}">`;
+  g += `<rect class="hit" x="${vx-26}" y="${keelY-44}" width="56" height="48"/>`;
+  if(isMoving){
+    g += shipSVG(vx,keelY-14,`heave${i%2?'2':''}`);
+    g += `<path class="wakedraw" d="M${vx-19} ${keelY-4} q-10 3 -22 1"/>`;
+  } else {
+    g += shipSVG(vx,keelY-14,'');
+    g += `<g class="anchorline" transform="translate(${vx+16},${keelY-6})">
+      <circle cx="0" cy="-1.5" r="1.5"/><path d="M0 0 v6.5 M-3 2.4 h6 M0 6.5 c-2.7 0 -4.2 -1.7 -4.2 -3.2 M0 6.5 c2.7 0 4.2 -1.7 4.2 -3.2"/></g>`;
+  }
+  g += `</g></g>`;
+  out += g;
+});
+document.getElementById('content').innerHTML = out;
+
+function detail(v){
+  const station = v.branch || 'main';
+  const sync = v.noUp ? 'no upstream tracked'
+    : (v.ahead>0&&v.behind>0) ? `diverged — ahead ${v.ahead}, behind ${v.behind}`
+    : v.ahead>0 ? `ahead ${v.ahead}` : v.behind>0 ? `behind ${v.behind}` : 'in sync';
+  const dirty = v.dirty ? `dirty — ${v.dirty.staged||0} staged, ${v.dirty.unstaged||0} unstaged` : 'clean';
+  const act = (v.days<=7?'under way':'at anchor') + `, last commit ${v.days} days since`;
+  return {station,sync,dirty,act,proc:v.started?'engines running':'engines cold'};
+}
+document.querySelectorAll('.vessel').forEach(g=>{
+  g.addEventListener('click',()=>openCard(VESSELS[+g.dataset.i]));
+});
+function openCard(v){
+  const d = detail(v);
+  const div = d.sync.startsWith('diverged');
+  document.getElementById('c-stamp').innerHTML = div
+    ? '<span class="stamp">DIVERGED</span>'
+    : (!v.ahead&&!v.behind&&!v.noUp ? '<span class="stamp okst">IN ORDER</span>' : '');
+  document.getElementById('c-name').textContent = v.name;
+  document.getElementById('c-sub').textContent = `upon the ${d.station} station`;
+  document.getElementById('c-rows').innerHTML = [
+    ['Station',d.station],['Sync',d.sync,div],['Working tree',d.dirty],['Activity',d.act],['Process',d.proc],
+  ].map(r=>`<div class="row"><span class="k">${r[0]}</span><span class="v${r[2]?' redink':''}">${r[1]}</span></div>`).join('');
+  const acts = div?['resolve…','update','open terminal']
+    : v.behind>0?['update','open in editor'] : v.ahead>0?['push','open in editor'] : ['open in editor','open terminal'];
+  document.getElementById('c-acts').innerHTML = acts.map(a=>`<button>${a}</button>`).join('');
+  document.getElementById('dim').classList.add('open');
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){
+  document.getElementById('dim').classList.remove('open');
+  document.getElementById('legend').classList.remove('open');
+  document.getElementById('switcher').classList.remove('open');}});
+function toggle(id){document.getElementById(id).classList.toggle('open');}
+function acquire(){
+  document.getElementById('c-stamp').innerHTML='<span class="stamp okst">NEW ENTRY</span>';
+  document.getElementById('c-name').textContent='Acquire a vessel';
+  document.getElementById('c-sub').textContent='to be entered into the ledger';
+  document.getElementById('c-rows').innerHTML=['Mode|◉ remote · ○ local path · ○ launch new','Remote|git@gitlab.com:example/repo.git','Target|~/fleet/repo','Clone now|☑']
+    .map(s=>{const[k,vv]=s.split('|');return `<div class="row"><span class="k">${k}</span><span class="v">${vv}</span></div>`;}).join('');
+  document.getElementById('c-acts').innerHTML='<button>acquire</button><button onclick="document.getElementById(\'dim\').classList.remove(\'open\')">cancel</button>';
+  document.getElementById('dim').classList.add('open');
+}
+function runOp(op){
+  const log=document.getElementById('log'),body=document.getElementById('logbody');
+  document.getElementById('logtitle').textContent='fleet '+op;log.classList.add('open');body.textContent='';
+  const lines=[`⚓ fleet ${op} — ${VESSELS.length} vessels`];
+  VESSELS.forEach(v=>{
+    if(v.noUp) lines.push(`  ${v.name.padEnd(24)} <warn>⚠ no upstream — skipped</warn>`);
+    else if(v.ahead>0&&v.behind>0) lines.push(`  ${v.name.padEnd(24)} <warn>⚠ diverged — held</warn>`);
+    else lines.push(`  ${v.name.padEnd(24)} <ok>✓ done</ok>`);
+  });
+  const held=lines.filter(l=>l.includes('warn')).length;
+  lines.push(`done · ${VESSELS.length-held} ok · ${held} held`);
+  let i=0;const t=setInterval(()=>{if(i>=lines.length){clearInterval(t);return}
+    body.innerHTML+=lines[i].replace('<ok>','<span class="ok">').replace('</ok>','</span>')
+      .replace('<warn>','<span class="warn">').replace('</warn>','</span>')+'\n';
+    body.scrollTop=1e5;i++;},20);
+}
+</script>
+</body>
+</html>

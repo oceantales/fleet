@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fleet UI v2 · № 7 — Engraver's Chart</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Manrope:wght@300;400;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#f2ede1;        /* broken white ground = the sea itself */
+  --line:#54748c;         /* engraved blue linework */
+  --line-2:#8fa9bc;       /* lighter contour blue */
+  --land:#c9cdcf;         /* pale graphite land fill */
+  --land-edge:#474e54;
+  --hull:#31373d;
+  --ink:#31373d;
+  --dim:#8a8f93;
+  --amber:#c99a3a;
+  --coral:#bf5749;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%}
+body{font-family:'Manrope',sans-serif;background:var(--paper);color:var(--ink);overflow:hidden}
+
+/* printed chart frame */
+#frame{position:fixed;inset:12px;border:1.5px solid var(--ink);pointer-events:none;z-index:15}
+#frame::after{content:"";position:absolute;inset:5px;border:.5px solid var(--ink)}
+
+header{position:fixed;top:12px;left:12px;right:12px;z-index:20;display:flex;align-items:center;gap:6px;
+  padding:12px 26px;border-bottom:1.5px solid var(--ink);background:var(--paper)}
+header .brand{font-family:'Cormorant Garamond',serif;font-size:1.25rem;font-weight:600;letter-spacing:.02em;margin-right:20px}
+header .brand em{font-weight:500;color:var(--dim)}
+.op{font-family:'Manrope',sans-serif;font-size:.72rem;font-weight:600;letter-spacing:.16em;text-transform:uppercase;
+  background:none;border:none;border-bottom:1px solid transparent;color:var(--ink);padding:4px 10px;cursor:pointer}
+.op:hover{border-bottom-color:var(--ink)}
+.op::before{content:"— ";color:var(--line)}
+header .spacer{flex:1}
+.iconbtn{width:30px;height:30px;border:1px solid var(--ink);background:none;cursor:pointer;color:var(--ink);
+  display:inline-flex;align-items:center;justify-content:center;margin-left:6px}
+.iconbtn:hover{background:var(--ink);color:var(--paper)}
+.iconbtn svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+
+#ocean{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:grab}
+#ocean:active{cursor:grabbing}
+.contour{fill:none;stroke:var(--line-2);stroke-width:1}
+.ripple{stroke:var(--line-2);stroke-width:.8;fill:none;stroke-dasharray:10 14}
+.island{fill:var(--land);stroke:var(--land-edge);stroke-width:1.5}
+.island-label{font-family:'Cormorant Garamond',serif;font-size:17px;font-weight:600;letter-spacing:.16em;fill:var(--ink)}
+.island-sub{font-family:'Manrope',sans-serif;font-size:10px;letter-spacing:.1em;fill:var(--dim)}
+.vessel-label{font-family:'Manrope',sans-serif;font-size:11.5px;font-weight:600;letter-spacing:.12em;fill:var(--ink)}
+.ocean-title{font-family:'Cormorant Garamond',serif;font-size:64px;font-weight:500;fill:var(--ink);letter-spacing:.06em}
+.ocean-title tspan{font-style:italic}
+.rose{stroke:var(--line);fill:none;stroke-width:1}
+
+.vessel{cursor:pointer}
+.vessel:hover .hull{stroke:var(--amber);stroke-width:1.6}
+.hull{fill:var(--hull);stroke:none}
+.bob{animation:bob 4.6s ease-in-out infinite}
+.bob2{animation:bob 5.4s ease-in-out infinite reverse}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+.wake path{stroke:var(--line);stroke-width:1.2;fill:none;stroke-linecap:round;animation:wake 3.6s ease-in-out infinite}
+.wake path:nth-child(2){animation-delay:1.2s}
+@keyframes wake{0%{opacity:0;transform:translateX(0)}30%{opacity:.8}100%{opacity:0;transform:translateX(-14px)}}
+.chop path{stroke:var(--coral);stroke-width:1.6;fill:none;animation:chop 1.7s ease-in-out infinite alternate}
+@keyframes chop{from{transform:translateY(0)}to{transform:translateY(-2px)}}
+.fog{fill:none;stroke:var(--dim);stroke-width:5;stroke-linecap:round;stroke-dasharray:1 9;opacity:.85}
+.hazy{opacity:.42}
+.ghost .hull{fill:none;stroke:var(--dim);stroke-dasharray:4 4;stroke-width:1.3}
+
+#tip{position:fixed;z-index:30;pointer-events:none;display:none;background:var(--paper);color:var(--ink);
+  border:1.5px solid var(--ink);padding:9px 13px;font-size:.75rem;line-height:1.55;max-width:250px}
+#tip b{font-family:'Cormorant Garamond',serif;font-size:1rem;font-weight:600}
+#tip .t-dim{color:var(--dim)}
+
+#dim{position:fixed;inset:0;z-index:40;background:rgba(242,237,225,.75);display:none;align-items:center;justify-content:center}
+#dim.open{display:flex}
+.modal{background:var(--paper);border:1.5px solid var(--ink);width:min(480px,92vw);padding:30px 34px;position:relative}
+.modal::after{content:"";position:absolute;inset:5px;border:.5px solid var(--ink);pointer-events:none}
+.modal h2{font-family:'Cormorant Garamond',serif;font-size:2rem;font-weight:600;display:flex;align-items:baseline;gap:12px}
+.badge{font-family:'Manrope',sans-serif;font-size:.58rem;font-weight:600;letter-spacing:.2em;padding:3px 8px;
+  border:1px solid var(--ink);text-transform:uppercase}
+.modal .rows{margin:16px 0 20px}
+.modal .row{display:flex;justify-content:space-between;gap:16px;padding:8px 0;border-bottom:.5px solid #c9c2b2;font-size:.82rem}
+.modal .row .k{color:var(--dim);letter-spacing:.06em;text-transform:uppercase;font-size:.68rem;padding-top:2px}
+.modal .row .v{font-weight:600;text-align:right}
+.modal .row .v.coral{color:var(--coral)}
+.modal .row .v.amber{color:#9a7524}
+.modal .acts{display:flex;flex-wrap:wrap;gap:8px;position:relative;z-index:1}
+.modal .acts button{font-family:'Manrope',sans-serif;font-size:.68rem;font-weight:600;letter-spacing:.14em;text-transform:uppercase;
+  padding:9px 14px;border:1px solid var(--ink);background:none;color:var(--ink);cursor:pointer}
+.modal .acts button.primary{background:var(--ink);color:var(--paper)}
+.modal .close{margin-top:16px;background:none;border:none;font-size:.68rem;color:var(--dim);cursor:pointer;letter-spacing:.14em;position:relative;z-index:1}
+
+#legend{position:fixed;right:34px;bottom:60px;z-index:25;width:280px;background:var(--paper);border:1.5px solid var(--ink);
+  padding:20px 22px;font-size:.74rem;line-height:1.6;display:none}
+#legend.open{display:block}
+#legend h3{font-family:'Cormorant Garamond',serif;font-size:1.15rem;font-weight:600;margin-bottom:8px;letter-spacing:.04em}
+#legend dt{font-weight:600;margin-top:7px;letter-spacing:.04em}
+#legend dd{color:var(--dim)}
+
+#switcher{position:fixed;top:66px;right:76px;z-index:35;background:var(--paper);border:1.5px solid var(--ink);
+  padding:6px;display:none;min-width:190px}
+#switcher.open{display:block}
+#switcher button{display:block;width:100%;text-align:left;padding:8px 12px;border:none;background:none;cursor:pointer;
+  font-family:'Manrope',sans-serif;font-size:.78rem;letter-spacing:.04em}
+#switcher button:hover{background:#e4ddcd}
+#switcher button.active{font-weight:600}
+
+#log{position:fixed;left:12px;right:12px;bottom:12px;z-index:22;background:var(--ink);color:#cfc9bb;
+  font-family:ui-monospace,Menlo,monospace;font-size:.72rem;line-height:1.7;max-height:0;overflow:hidden;transition:max-height .3s}
+#log.open{max-height:180px}
+#log .loghead{display:flex;justify-content:space-between;padding:8px 18px 0;color:var(--paper);
+  font-family:'Manrope',sans-serif;font-size:.68rem;letter-spacing:.18em;text-transform:uppercase}
+#log .loghead button{background:none;border:none;color:#98938a;cursor:pointer}
+#log pre{padding:6px 18px 14px;overflow-y:auto;max-height:140px;white-space:pre-wrap}
+#log .ok{color:#a5bd8f}#log .warn{color:var(--amber)}
+footer{position:fixed;left:36px;bottom:26px;z-index:16;font-size:.62rem;letter-spacing:.2em;color:var(--dim);text-transform:uppercase}
+</style>
+</head>
+<body>
+<div id="frame"></div>
+
+<header>
+  <div class="brand">Fleet <em>· Engraver's Chart</em></div>
+  <button class="op" onclick="runOp('checkout')">Checkout</button>
+  <button class="op" onclick="runOp('update')">Update</button>
+  <button class="op" onclick="runOp('push')">Push</button>
+  <button class="op" onclick="runOp('muster')">Muster</button>
+  <div class="spacer"></div>
+  <button class="iconbtn" title="Legend" onclick="toggle('legend')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5A2.5 2.5 0 1 1 12 13v1.5M12 18h.01"/></svg></button>
+  <button class="iconbtn" title="Switch ocean" onclick="toggle('switcher')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14 0 18M12 3c-3 3.5-3 14 0 18"/></svg></button>
+  <button class="iconbtn" title="Acquire vessel" onclick="acquire()"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+</header>
+
+<svg id="ocean" viewBox="0 0 1400 800" preserveAspectRatio="xMidYMid meet">
+  <defs>
+    <pattern id="hatch" width="6" height="6" patternTransform="rotate(45)" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="0" x2="0" y2="6" stroke="var(--land-edge)" stroke-width=".6" opacity=".35"/>
+    </pattern>
+    <g id="shipUp">
+      <path class="hull" d="M4 30 h40 l-7 10 h-26 z"/>
+      <path d="M24 30 V8" stroke="var(--hull)" stroke-width="2"/>
+      <path d="M24 9 L24 27 L38 25 Z" fill="var(--hull)"/>
+    </g>
+    <g id="shipDown">
+      <path class="hull" d="M4 30 h40 l-7 10 h-26 z"/>
+      <path d="M24 30 V10" stroke="var(--hull)" stroke-width="2"/>
+      <path d="M17 12 h14" stroke="var(--hull)" stroke-width="3.5"/>
+    </g>
+    <g id="anchorGlyph">
+      <path d="M0 0 v10 M-4 3 h8 M0 10 c-4 0 -6 -3 -6 -5 M0 10 c4 0 6 -3 6 -5" stroke="var(--land-edge)" stroke-width="1.2" fill="none"/>
+      <circle cx="0" cy="-2.5" r="2" stroke="var(--land-edge)" stroke-width="1.2" fill="none"/>
+    </g>
+  </defs>
+
+  <g id="world">
+    <!-- the sea is the paper itself; sparse engraved ripples -->
+    <g>
+      <path class="ripple" d="M420 120 h120 M560 150 h90 M480 520 h110 M600 700 h140 M1150 640 h120 M1240 90 h90 M980 480 h100 M420 660 h90"/>
+    </g>
+
+    <!-- compass rose -->
+    <g class="rose" transform="translate(1250,660)">
+      <circle r="44"/><circle r="30"/>
+      <path d="M0 -58 L8 0 L0 58 L-8 0 Z M-58 0 L0 -8 L58 0 L0 8 Z"/>
+      <text y="-66" text-anchor="middle" style="font:600 13px 'Cormorant Garamond';fill:var(--ink);stroke:none">N</text>
+    </g>
+
+    <!-- ocean title -->
+    <text class="ocean-title" x="430" y="700">Home <tspan>Waters</tspan></text>
+    <text class="island-sub" x="435" y="726">SURVEYED 14:32 · SIX VESSELS · FLAGSHIP API · SOUNDINGS IN DIFF LINES</text>
+
+    <!-- MAINLAND with depth contours -->
+    <path class="contour" d="M-40 20 C200 45 250 160 320 240 C395 330 305 375 370 450 C435 530 315 570 355 645 C390 705 265 745 155 790"/>
+    <path class="contour" d="M-40 45 C180 70 225 175 290 250 C360 335 280 378 342 452 C405 528 292 565 330 638 C362 692 245 730 140 772"/>
+    <path class="island" d="M-60 40 C160 60 200 150 260 220 C330 300 250 350 310 420 C370 490 260 540 300 610 C330 665 220 720 120 760 L-60 800 Z"/>
+    <path d="M-60 40 C160 60 200 150 260 220 C330 300 250 350 310 420 C370 490 260 540 300 610 C330 665 220 720 120 760 L-60 800 Z" fill="url(#hatch)"/>
+    <text class="island-label" x="56" y="330">MAINLAND</text>
+    <text class="island-sub" x="58" y="350">MAIN · ALWAYS ASHORE</text>
+
+    <g class="vessel" data-v="mobile" transform="translate(300,268)">
+      <use href="#shipDown"/>
+      <use href="#anchorGlyph" transform="translate(58,32)"/>
+      <text class="vessel-label" x="2" y="58">MOBILE</text>
+    </g>
+
+    <g class="vessel hazy" data-v="crew" transform="translate(400,430)">
+      <g class="bob2"><use href="#shipDown"/></g>
+      <use href="#anchorGlyph" transform="translate(58,32)"/>
+      <text class="vessel-label" x="2" y="58">CREW</text>
+    </g>
+
+    <g class="vessel ghost" data-v="docs" transform="translate(312,560)">
+      <path class="hull" d="M4 30 h40 l-7 10 h-26 z"/>
+      <path d="M24 30 V10" stroke="var(--dim)" stroke-width="1.3" stroke-dasharray="4 4"/>
+      <text class="vessel-label" x="2" y="58" fill="var(--dim)">DOCS</text>
+    </g>
+
+    <!-- flagship island + contours -->
+    <path class="contour" d="M755 165 C825 108 962 120 1018 178 C1072 235 1040 312 968 345 C888 383 788 366 748 310 C715 262 712 210 755 165 Z"/>
+    <path class="island" d="M770 180 C830 130 950 140 1000 190 C1050 240 1020 300 960 330 C890 365 800 350 765 300 C735 258 730 215 770 180 Z"/>
+    <path d="M770 180 C830 130 950 140 1000 190 C1050 240 1020 300 960 330 C890 365 800 350 765 300 C735 258 730 215 770 180 Z" fill="url(#hatch)"/>
+    <text class="island-label" x="796" y="244">FEAT / GRAPHQL-SYNC</text>
+    <text class="island-sub" x="798" y="262">+412 −88 · 14 FILES VS ORIGIN/MAIN</text>
+
+    <g class="vessel" data-v="api" transform="translate(1010,430)">
+      <g class="bob">
+        <g transform="scale(-1,1) translate(-48,0)"><use href="#shipUp"/></g>
+        <circle cx="16" cy="34.5" r="1.8" fill="var(--amber)"/>
+        <circle cx="24" cy="34.5" r="1.8" fill="var(--amber)"/>
+        <circle cx="32" cy="34.5" r="1.8" fill="var(--amber)"/>
+      </g>
+      <g class="wake"><path d="M-4 38 q-10 3 -22 1"/><path d="M-2 33 q-12 -2 -20 -5"/></g>
+      <text class="vessel-label" x="2" y="60">API ⚑</text>
+    </g>
+
+    <!-- squadron islet -->
+    <path class="contour" d="M1078 118 C1122 98 1176 118 1182 158 C1187 196 1140 216 1102 204 C1068 193 1052 144 1078 118 Z"/>
+    <path class="island" d="M1090 130 C1125 115 1165 130 1170 160 C1174 190 1135 205 1105 195 C1078 186 1065 150 1090 130 Z"/>
+    <path d="M1090 130 C1125 115 1165 130 1170 160 C1174 190 1135 205 1105 195 C1078 186 1065 150 1090 130 Z" fill="url(#hatch)"/>
+    <text class="island-label" x="1080" y="228" style="font-size:14px">FEAT / ONBOARDING</text>
+    <text class="island-sub" x="1082" y="245">+36 −9 · 3 FILES</text>
+
+    <!-- fog bank: stippled line between islet shore and web -->
+    <path class="fog" d="M1090 256 h84"/>
+    <g class="vessel" data-v="web" transform="translate(1102,268)">
+      <g class="bob2">
+        <use href="#shipUp"/>
+        <circle cx="16" cy="34.5" r="1.8" fill="var(--amber)"/>
+        <circle cx="24" cy="34.5" r="1.8" fill="var(--amber)"/>
+      </g>
+      <text class="vessel-label" x="2" y="58">WEB</text>
+    </g>
+
+    <!-- fix/tf-state island -->
+    <path class="contour" d="M722 558 C770 528 844 540 862 584 C877 624 826 660 772 655 C724 650 694 598 722 558 Z"/>
+    <path class="island" d="M735 570 C775 545 835 555 850 590 C863 623 820 650 775 645 C735 640 710 600 735 570 Z"/>
+    <path d="M735 570 C775 545 835 555 850 590 C863 623 820 650 775 645 C735 640 710 600 735 570 Z" fill="url(#hatch)"/>
+    <text class="island-label" x="575" y="562" style="font-size:14px">FIX / TF-STATE</text>
+    <text class="island-sub" x="577" y="580">+58 −41 · 6 FILES</text>
+
+    <g class="vessel" data-v="infra" transform="translate(880,600)">
+      <g class="bob"><use href="#shipUp"/></g>
+      <g class="chop"><path d="M-8 44 l6 -4 6 4 6 -4 6 4 6 -4 6 4 6 -4 6 4 6 -4 6 4"/></g>
+      <text class="vessel-label" x="2" y="62">INFRA</text>
+    </g>
+  </g>
+</svg>
+
+<div id="tip"></div>
+
+<div id="dim" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="modal">
+    <h2 id="m-name"></h2>
+    <div class="rows" id="m-rows"></div>
+    <div class="acts" id="m-acts"></div>
+    <button class="close" onclick="document.getElementById('dim').classList.remove('open')">CLOSE — ESC</button>
+  </div>
+</div>
+
+<div id="legend">
+  <h3>Chart Symbols</h3>
+  <dl>
+    <dt>Distance from shore</dt><dd>Working tree — moored = clean, drift scales with diff.</dd>
+    <dt>Stippled fog line</dt><dd>Behind remote — needs pull.</dd>
+    <dt>Prow turned outward</dt><dd>Ahead — ready to push.</dd>
+    <dt>Coral chop</dt><dd>Diverged / conflict.</dd>
+    <dt>Faded hull</dt><dd>No upstream tracked.</dd>
+    <dt>Dashed ghost</dt><dd>Missing — not checked out.</dd>
+    <dt>Sail up · wake</dt><dd>Commit within 7 days.</dd>
+    <dt>Amber portholes</dt><dd>Process running.</dd>
+  </dl>
+</div>
+
+<div id="switcher">
+  <button class="active">◉ Home Waters (this chart)</button>
+  <button>○ Work — 12 vessels</button>
+  <button>○ Freelance — 4 vessels</button>
+  <button>○ Personal Finance — 3 vessels</button>
+</div>
+
+<div id="log">
+  <div class="loghead"><span id="logtitle">fleet update</span><button onclick="document.getElementById('log').classList.remove('open')">dismiss ✕</button></div>
+  <pre id="logbody"></pre>
+</div>
+
+<footer>v2 concept · № 7 / engraver's chart · drag to pan · scroll to zoom · click a vessel</footer>
+
+<script>
+const V = {
+  api:{name:'api', flag:'FLAGSHIP', rows:[['Branch','feat/graphql-sync'],['Working tree','Dirty · +412 −88 · 14 files','coral'],['Sync','Ahead 3 — ready to push','amber'],['Activity','Last commit 2 d ago'],['Process','Dev server running · :4211','amber'],['Squadron','web, mobile']], acts:['Anchor','Commission','Push','Open in editor','Open terminal'], tip:'<b>api</b> ⚑ flagship<br>feat/graphql-sync · dirty · ahead 3<br><span class="t-dim">running · committed 2 d ago</span>'},
+  web:{name:'web', flag:'SQUADRON · API', rows:[['Branch','feat/onboarding'],['Working tree','Clean'],['Sync','Behind 5 — fog on the mooring','coral'],['Activity','Last commit 5 d ago'],['Process','OpenCode session · :7801','amber']], acts:['Anchor','Update','Open in editor','Open terminal'], tip:'<b>web</b> · squadron of api<br>feat/onboarding · clean · behind 5<br><span class="t-dim">session running · committed 5 d ago</span>'},
+  mobile:{name:'mobile', flag:'SQUADRON · API', rows:[['Branch','main'],['Working tree','Clean'],['Sync','Up to date'],['Activity','Anchored · last commit 3 w ago'],['Process','Not running']], acts:['Sail','Commission','Open in editor'], tip:'<b>mobile</b> · squadron of api<br>main · clean · up to date<br><span class="t-dim">anchored · 3 w quiet</span>'},
+  crew:{name:'crew', flag:'', rows:[['Branch','main'],['Working tree','Dirty · +9 −2 · 2 files'],['Sync','No upstream — hazy','coral'],['Activity','Anchored · last commit 2 w ago'],['Process','Not running']], acts:['Sail','Muster crew','Open in editor'], tip:'<b>crew</b><br>main · small drift · no upstream<br><span class="t-dim">anchored</span>'},
+  infra:{name:'infra', flag:'', rows:[['Branch','fix/tf-state'],['Working tree','Dirty · +58 −41 · 6 files'],['Sync','Diverged · ahead 1 / behind 2 — CONFLICT','coral'],['Activity','Last commit 1 d ago'],['Process','Not running']], acts:['Resolve…','Update','Open terminal'], tip:'<b>infra</b><br>fix/tf-state · <span style="color:#bf5749">diverged / conflict</span><br><span class="t-dim">coral water — needs the helm</span>'},
+  docs:{name:'docs', flag:'', rows:[['Branch','main (declared)'],['Working tree','Missing — directory absent','coral'],['Sync','—'],['Activity','—'],['Process','—']], acts:['Checkout','Abandon'], tip:'<b>docs</b> · ghost mooring<br>target directory absent<br><span class="t-dim">run checkout to summon her</span>'},
+};
+const tip=document.getElementById('tip');
+document.querySelectorAll('.vessel').forEach(g=>{
+  g.addEventListener('mousemove',e=>{tip.style.display='block';tip.innerHTML=V[g.dataset.v].tip;
+    tip.style.left=(e.clientX+16)+'px';tip.style.top=(e.clientY+14)+'px';});
+  g.addEventListener('mouseleave',()=>tip.style.display='none');
+  g.addEventListener('click',()=>openModal(g.dataset.v));
+});
+function openModal(id){const v=V[id];
+  document.getElementById('m-name').innerHTML=v.name+(v.flag?' <span class="badge">'+v.flag+'</span>':'');
+  document.getElementById('m-rows').innerHTML=v.rows.map(r=>'<div class="row"><span class="k">'+r[0]+'</span><span class="v '+(r[2]||'')+'">'+r[1]+'</span></div>').join('');
+  document.getElementById('m-acts').innerHTML=v.acts.map((a,i)=>'<button class="'+(i==0?'primary':'')+'">'+a+'</button>').join('');
+  document.getElementById('dim').classList.add('open');tip.style.display='none';}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){document.getElementById('dim').classList.remove('open');
+  document.getElementById('legend').classList.remove('open');document.getElementById('switcher').classList.remove('open');}});
+function toggle(id){document.getElementById(id).classList.toggle('open');}
+function acquire(){document.getElementById('dim').classList.add('open');
+  document.getElementById('m-name').innerHTML='Acquire vessel <span class="badge">GUIDED</span>';
+  document.getElementById('m-rows').innerHTML='<div class="row"><span class="k">Mode</span><span class="v">◉ Remote · ○ Local path · ○ Launch new</span></div><div class="row"><span class="k">Remote URL</span><span class="v">https://github.com/org/repo.git</span></div><div class="row"><span class="k">Target</span><span class="v">~/work/repo</span></div><div class="row"><span class="k">Clone now</span><span class="v">☑</span></div>';
+  document.getElementById('m-acts').innerHTML='<button class="primary">Acquire</button><button>Cancel</button>';}
+function runOp(op){const log=document.getElementById('log'),body=document.getElementById('logbody');
+  document.getElementById('logtitle').textContent='fleet '+op;log.classList.add('open');body.textContent='';
+  const lines=['⚓ fleet '+op+' — 6 vessels','  api      … '+op+' feat/graphql-sync','  api      <ok>✓ done (1.2s)</ok>','  web      … '+op,'  web      <ok>✓ done (0.8s)</ok>','  mobile   <ok>✓ skipped — up to date</ok>','  crew     <warn>⚠ no upstream — skipped</warn>','  infra    <warn>⚠ conflict — held position</warn>','  docs     <warn>◌ missing — run checkout</warn>','done · 2 ok · 3 held · 1 skipped'];
+  let i=0;const t=setInterval(()=>{if(i>=lines.length){clearInterval(t);return}
+    body.innerHTML+=lines[i].replace('<ok>','<span class="ok">').replace('</ok>','</span>').replace('<warn>','<span class="warn">').replace('</warn>','</span>')+'\n';
+    body.scrollTop=1e4;i++;},260);}
+const svg=document.getElementById('ocean');let vb=[0,0,1400,800],drag=null;
+function setVB(){svg.setAttribute('viewBox',vb.join(' '));}
+svg.addEventListener('wheel',e=>{e.preventDefault();const s=e.deltaY>0?1.08:0.93;
+  const mx=vb[0]+vb[2]*e.clientX/innerWidth,my=vb[1]+vb[3]*e.clientY/innerHeight;
+  vb=[mx-(mx-vb[0])*s,my-(my-vb[1])*s,vb[2]*s,vb[3]*s];setVB();},{passive:false});
+svg.addEventListener('mousedown',e=>{if(e.target.closest('.vessel'))return;drag=[e.clientX,e.clientY];});
+addEventListener('mousemove',e=>{if(!drag)return;vb[0]-=(e.clientX-drag[0])*vb[2]/innerWidth;
+  vb[1]-=(e.clientY-drag[1])*vb[3]/innerHeight;drag=[e.clientX,e.clientY];setVB();});
+addEventListener('mouseup',()=>drag=null);
+</script>
+</body>
+</html>

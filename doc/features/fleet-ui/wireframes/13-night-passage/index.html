@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fleet UI v3 · № 13 — Night Passage</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,500;1,300&family=Fragment+Mono&display=swap" rel="stylesheet">
+<style>
+:root{
+  --night:#070b14;         /* moonless sea */
+  --night-2:#0b1120;
+  --mist:#8e9cb5;          /* starlight grey-blue */
+  --mist-dim:#3d4763;
+  --lamp:#ffc26e;          /* lit portholes — warm lamplight */
+  --flare:#ff6b52;         /* divergence flare */
+  --foam:#dfe6f2;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Fragment Mono',monospace;background:var(--night);color:var(--foam);overflow-x:hidden;cursor:crosshair}
+::selection{background:var(--lamp);color:var(--night)}
+
+/* star field + searchlight follow the cursor */
+#stars{position:fixed;inset:0;z-index:0;pointer-events:none}
+#stars i{position:absolute;width:2px;height:2px;border-radius:50%;background:var(--foam);opacity:.25;animation:twinkle 5s ease-in-out infinite}
+@keyframes twinkle{0%,100%{opacity:.12}50%{opacity:.5}}
+#beam{position:fixed;z-index:1;pointer-events:none;width:520px;height:520px;border-radius:50%;
+  background:radial-gradient(circle,rgba(160,180,220,.09) 0%,rgba(160,180,220,.04) 40%,transparent 70%);
+  transform:translate(-50%,-50%);left:50vw;top:40vh;transition:opacity .4s}
+
+header{position:fixed;inset:0 0 auto 0;z-index:20;display:flex;align-items:baseline;gap:28px;
+  padding:24px 46px;background:linear-gradient(var(--night) 55%,transparent)}
+header .brand{font-family:'Cormorant Garamond',serif;font-style:italic;font-weight:300;font-size:1.25rem;
+  color:var(--foam);margin-right:10px;letter-spacing:.04em}
+.op{font-family:'Fragment Mono',monospace;font-size:.64rem;letter-spacing:.24em;text-transform:uppercase;
+  color:var(--mist-dim);background:none;border:none;cursor:pointer;padding:0}
+.op:hover{color:var(--lamp)}
+header .spacer{flex:1}
+.iconbtn{background:none;border:none;cursor:pointer;color:var(--mist-dim);padding:0;margin-left:18px}
+.iconbtn:hover{color:var(--lamp)}
+.iconbtn svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.3;stroke-linecap:round}
+
+.page{position:relative;z-index:2;max-width:960px;margin:0 auto;padding:110px 24px 140px}
+.titleblock h1{font-family:'Cormorant Garamond',serif;font-weight:300;font-size:clamp(2.6rem,6vw,4.4rem);
+  line-height:1;letter-spacing:.01em}
+.titleblock h1 em{font-style:italic;color:var(--mist)}
+.titleblock p{margin-top:14px;font-size:.62rem;letter-spacing:.26em;text-transform:uppercase;color:var(--mist-dim);line-height:2.2}
+.titleblock p b{color:var(--foam)}
+
+.chartwrap{margin-top:46px;overflow-x:auto}
+svg#lanes{display:block;margin:0 auto}
+.guide{stroke:var(--mist-dim);stroke-width:.7;opacity:.5}
+.colhead{font-size:8.5px;letter-spacing:.3em;fill:var(--mist-dim);text-transform:uppercase}
+.rowlabel{font-size:10.5px;fill:var(--mist);text-anchor:end;letter-spacing:.04em}
+.stlabel{font-size:8px;letter-spacing:.16em;fill:var(--mist-dim);text-anchor:middle;text-transform:uppercase}
+.lane{stroke:var(--mist-dim);stroke-width:1;stroke-linecap:round;opacity:.65}
+.station{fill:var(--night);stroke:var(--mist);stroke-width:1.2}
+.station.sync{fill:var(--mist)}
+.station.hollow{stroke-dasharray:2 2;stroke:var(--mist-dim)}
+.tether{stroke:var(--mist-dim);stroke-width:1;fill:none}
+.tether.diverged{stroke:var(--flare);stroke-width:1.4;filter:drop-shadow(0 0 4px rgba(255,107,82,.6))}
+.hullline{stroke:var(--mist);stroke-width:1.2;fill:var(--night-2)}
+.porthole{fill:var(--night-2);stroke:var(--mist-dim);stroke-width:.7}
+.vessel.started .porthole{fill:var(--lamp);stroke:none;filter:drop-shadow(0 0 3.5px rgba(255,194,110,.9));animation:lampflicker 6s ease-in-out infinite}
+@keyframes lampflicker{0%,100%{opacity:1}44%{opacity:1}47%{opacity:.55}50%{opacity:1}82%{opacity:1}84%{opacity:.7}86%{opacity:1}}
+.vessel.hazy{opacity:.38}
+.vessel .hit{fill:transparent;stroke:none;pointer-events:all}
+.vessel{cursor:pointer}
+.vessel:hover .hullline{stroke:var(--lamp)}
+.swell{animation:swell 5.8s ease-in-out infinite;transform-box:fill-box;transform-origin:center bottom}
+.swell2{animation:swell 7.2s ease-in-out infinite reverse;transform-box:fill-box;transform-origin:center bottom}
+@keyframes swell{0%,100%{transform:translateY(0) rotate(-1deg)}50%{transform:translateY(-3.5px) rotate(1.3deg)}}
+.wake path{stroke:var(--mist-dim);stroke-width:1;fill:none;stroke-linecap:round;opacity:0;animation:wake 4.4s ease-out infinite}
+.wake path:nth-child(2){animation-delay:1.5s}.wake path:nth-child(3){animation-delay:2.9s}
+@keyframes wake{0%{opacity:0;transform:translateX(3px)}18%{opacity:.7}100%{opacity:0;transform:translateX(-18px)}}
+.moonpath{stroke:var(--foam);stroke-width:2.4;stroke-linecap:round;opacity:0;animation:moonglint 7s ease-in-out infinite}
+@keyframes moonglint{0%,100%{opacity:0}50%{opacity:.14}}
+.anchorline{stroke:var(--mist-dim);stroke-width:1;fill:none}
+
+/* bottom sheet — a tide table sliding up from the deep */
+#sheet{position:fixed;left:0;right:0;bottom:0;z-index:40;background:var(--night-2);border-top:1px solid var(--mist-dim);
+  transform:translateY(103%);transition:transform .42s cubic-bezier(.22,.9,.3,1);padding:30px 0 36px;
+  box-shadow:0 -30px 90px rgba(0,0,0,.8)}
+#sheet.open{transform:none}
+#sheet .inner{max-width:960px;margin:0 auto;padding:0 46px;display:flex;gap:56px;flex-wrap:wrap;align-items:baseline}
+#sheet h2{font-family:'Cormorant Garamond',serif;font-weight:300;font-style:italic;font-size:2.6rem;line-height:1;
+  color:var(--foam);min-width:200px}
+#sheet .flag{display:block;margin-top:10px;font-family:'Fragment Mono',monospace;font-style:normal;font-size:.58rem;
+  letter-spacing:.28em;text-transform:uppercase;color:var(--mist-dim)}
+#sheet .flag.flare{color:var(--flare)}
+#sheet .cols{flex:1;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:20px 32px;min-width:300px}
+#sheet .cell .k{font-size:.56rem;letter-spacing:.24em;text-transform:uppercase;color:var(--mist-dim);display:block;margin-bottom:6px}
+#sheet .cell .v{font-size:.76rem;color:var(--foam);line-height:1.5}
+#sheet .cell .v.flare{color:var(--flare)}
+#sheet .cell .v.lamp{color:var(--lamp)}
+#sheet .acts{display:flex;gap:22px;width:100%;margin-top:8px;padding-top:18px;border-top:1px solid rgba(142,156,181,.15)}
+#sheet .acts button{font-family:'Fragment Mono',monospace;font-size:.62rem;letter-spacing:.2em;text-transform:uppercase;
+  background:none;border:none;border-bottom:1px solid var(--mist-dim);color:var(--mist);padding:0 0 4px;cursor:pointer}
+#sheet .acts button:hover{color:var(--lamp);border-color:var(--lamp)}
+#sheet .close{position:absolute;top:14px;right:22px;background:none;border:none;color:var(--mist-dim);cursor:pointer;font-size:.9rem}
+#sheet .close:hover{color:var(--foam)}
+
+#legend{position:fixed;right:44px;top:96px;z-index:25;width:270px;background:var(--night-2);border:1px solid var(--mist-dim);
+  padding:20px 24px;font-size:.66rem;line-height:1.7;display:none}
+#legend.open{display:block}
+#legend h3{font-family:'Cormorant Garamond',serif;font-style:italic;font-weight:300;font-size:1.2rem;margin-bottom:8px;color:var(--foam)}
+#legend dt{color:var(--foam);margin-top:7px}
+#legend dd{color:var(--mist-dim)}
+
+#switcher{position:fixed;top:60px;right:86px;z-index:35;background:var(--night-2);border:1px solid var(--mist-dim);
+  padding:8px;display:none;min-width:210px}
+#switcher.open{display:block}
+#switcher button{display:block;width:100%;text-align:left;padding:9px 12px;border:none;background:none;cursor:pointer;
+  color:var(--mist);font-family:'Fragment Mono',monospace;font-size:.7rem}
+#switcher button:hover{color:var(--lamp)}
+
+#log{position:fixed;left:0;right:0;bottom:0;z-index:38;background:#04060c;color:var(--mist);
+  font-family:'Fragment Mono',monospace;font-size:.66rem;line-height:1.7;max-height:0;overflow:hidden;transition:max-height .3s;
+  border-top:1px solid var(--mist-dim)}
+#log.open{max-height:190px}
+#log .loghead{display:flex;justify-content:space-between;padding:10px 46px 0;font-size:.6rem;letter-spacing:.26em;text-transform:uppercase;color:var(--foam)}
+#log .loghead button{background:none;border:none;color:var(--mist-dim);cursor:pointer}
+#log pre{padding:6px 46px 14px;overflow-y:auto;max-height:145px;white-space:pre-wrap}
+#log .ok{color:#7fa889}#log .warn{color:var(--flare)}
+</style>
+</head>
+<body>
+
+<div id="stars"></div>
+<div id="beam"></div>
+
+<header>
+  <div class="brand">Fleet</div>
+  <button class="op" onclick="runOp('checkout')">Checkout</button>
+  <button class="op" onclick="runOp('update')">Update</button>
+  <button class="op" onclick="runOp('push')">Push</button>
+  <button class="op" onclick="runOp('muster')">Muster</button>
+  <div class="spacer"></div>
+  <button class="iconbtn" title="Legend" onclick="toggle('legend')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5A2.5 2.5 0 1 1 12 13v1.5M12 18h.01"/></svg></button>
+  <button class="iconbtn" title="Switch fleet" onclick="toggle('switcher')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14 0 18M12 3c-3 3.5-3 14 0 18"/></svg></button>
+  <button class="iconbtn" title="Acquire vessel" onclick="acquire()"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+</header>
+
+<div class="page">
+  <div class="titleblock">
+    <h1>Night <em>Passage</em></h1>
+    <p id="stats"></p>
+  </div>
+  <div class="chartwrap">
+    <svg id="lanes" width="880" height="100" viewBox="0 0 880 100"></svg>
+  </div>
+</div>
+
+<div id="sheet">
+  <button class="close" onclick="closeSheet()">✕ esc</button>
+  <div class="inner">
+    <h2 id="s-name"></h2>
+    <div class="cols" id="s-cols"></div>
+    <div class="acts" id="s-acts"></div>
+  </div>
+</div>
+
+<div id="legend">
+  <h3>Night watch</h3>
+  <dl>
+    <dt>Filled / hollow dot</dt><dd>In-sync station · no upstream.</dd>
+    <dt>Left / right of a dot</dt><dd>Behind / ahead of its remote.</dd>
+    <dt>Red flare tether</dt><dd>Diverged — ahead and behind.</dd>
+    <dt>Zigzag tether</dt><dd>Dirty working tree.</dd>
+    <dt>Swell + wake + moonglint</dt><dd>Commit within 7 days.</dd>
+    <dt>Anchor under keel</dt><dd>Quiet — no recent commits.</dd>
+    <dt>Lit portholes</dt><dd>Process running through the night.</dd>
+  </dl>
+</div>
+
+<div id="switcher">
+  <button>◉ ia (this page) — 39 vessels</button>
+  <button>○ Work — 12 vessels</button>
+  <button>○ Freelance — 4 vessels</button>
+</div>
+
+<div id="log">
+  <div class="loghead"><span id="logtitle">fleet update</span><button onclick="document.getElementById('log').classList.remove('open')">dismiss ✕</button></div>
+  <pre id="logbody"></pre>
+</div>
+
+<script>
+/* Representative fleet state, in the shape of `fleet status --all` output. `started` illustrative. */
+const VESSELS = [
+  {name:'anchor-watch', branch:null, ahead:0, behind:14, dirty:{staged:41,unstaged:9}, days:5},
+  {name:'astrolabe', branch:null, ahead:0, behind:0, dirty:null, days:51},
+  {name:'barometer', branch:null, ahead:0, behind:0, dirty:{staged:0,unstaged:1}, days:23},
+  {name:'beacon-relay', branch:null, ahead:0, behind:0, dirty:{staged:0,unstaged:1}, days:23},
+  {name:'bilge', branch:'keystore-fix-sandbox', ahead:3, behind:1, dirty:{staged:0,unstaged:1}, days:0, started:true},
+  {name:'binnacle', branch:null, ahead:0, behind:0, dirty:null, days:23},
+  {name:'bowsprit', branch:'PROJ-101-host-dependent-start-stop', ahead:7, behind:137, dirty:{staged:0,unstaged:1}, days:48},
+  {name:'capstan-server', branch:'sandbox-cli', ahead:0, behind:0, dirty:null, days:2, started:true},
+  {name:'chart-room', branch:null, ahead:0, behind:0, dirty:null, days:23},
+  {name:'compass_rose', branch:null, ahead:0, behind:0, dirty:null, days:16},
+  {name:'cross-staff-navigator', branch:null, ahead:0, behind:0, dirty:{staged:1,unstaged:0}, days:16},
+  {name:'davit-requests', branch:null, ahead:0, behind:0, dirty:null, days:23},
+  {name:'dinghy.dotfiles', branch:null, ahead:2, behind:8, dirty:{staged:2,unstaged:0}, days:44},
+  {name:'dogwatch', branch:null, ahead:0, behind:0, dirty:null, days:16},
+  {name:'drift-net-browser', branch:null, ahead:0, behind:0, dirty:null, days:16},
+  {name:'ebbtide', branch:null, ahead:0, behind:0, dirty:null, days:11, noUp:'main'},
+  {name:'fathom', branch:null, ahead:0, behind:0, dirty:null, days:1476},
+  {name:'figurehead', branch:null, ahead:0, behind:0, dirty:null, days:23},
+  {name:'flotsam-profile', branch:null, ahead:0, behind:0, dirty:null, days:2},
+  {name:'forecastle', branch:null, ahead:1, behind:10, dirty:{staged:0,unstaged:2}, days:38},
+  {name:'galley', branch:null, ahead:0, behind:0, dirty:null, days:16},
+  {name:'gangway', branch:null, ahead:0, behind:0, dirty:null, days:16},
+  {name:'grapnel', branch:null, ahead:0, behind:2, dirty:{staged:0,unstaged:1}, days:30},
+  {name:'halyard', branch:null, ahead:2, behind:0, dirty:null, days:0},
+  {name:'harbor-master-index', branch:null, ahead:1, behind:2175, dirty:null, days:11},
+  {name:'hawser-server', branch:null, ahead:0, behind:0, dirty:null, days:2, started:true},
+  {name:'helm', branch:null, ahead:2, behind:0, dirty:null, days:5},
+  {name:'jetsam', branch:null, ahead:1, behind:0, dirty:null, days:0, started:true},
+  {name:'keelson-workflows', branch:null, ahead:0, behind:0, dirty:null, days:30},
+  {name:'landfall', branch:null, ahead:0, behind:0, dirty:null, days:16},
+  {name:'lanyard', branch:null, ahead:0, behind:0, dirty:{staged:0,unstaged:1}, days:23},
+  {name:'leeward-smart-title', branch:'show-cwd-and-host+use-shared-editor-config', ahead:0, behind:0, dirty:{staged:1,unstaged:0}, days:47, noUp:'branch'},
+  {name:'mainsail', branch:null, ahead:0, behind:0, dirty:null, days:2},
+  {name:'mizzen-docs', branch:null, ahead:0, behind:2, dirty:{staged:0,unstaged:1}, days:37},
+  {name:'moor', branch:null, ahead:0, behind:0, dirty:null, days:16},
+  {name:'quarterdeck', branch:null, ahead:0, behind:0, dirty:null, days:30},
+  {name:'rudder_postings', branch:null, ahead:0, behind:4, dirty:{staged:0,unstaged:1}, days:37},
+  {name:'sextant', branch:'PROJ-102-rotate-service-port', ahead:41, behind:0, dirty:null, days:26},
+  {name:'spinnaker-server', branch:'PROJ-102-rotate-service-port', ahead:0, behind:5, dirty:{staged:0,unstaged:1}, days:37},
+];
+function shortBranch(b){
+  const t = b.match(/^[A-Za-z]+-\d+/);
+  if(t) return t[0].toUpperCase();
+  return b.length > 13 ? b.slice(0,12) + '…' : b;
+}
+const ROW_H = 58, TOP = 56, LIFT = 20;
+const MAIN_X = 300, BRANCH_X = 640;
+const CAP_MAIN = 100, CAP_BRANCH = 88, BASE = 10, SCALE = 16;
+const svgH = TOP + VESSELS.length*ROW_H + 30;
+
+function offset(a,b,cap){ if(!a&&!b) return 0;
+  const net = Math.log2(1+a)-Math.log2(1+b); if(!net) return 0;
+  return Math.sign(net)*Math.min(BASE+SCALE*Math.abs(net),cap); }
+function dirtySize(d){ if(!d) return null; return ((d.staged||0)+(d.unstaged||0))>10?'large':'small'; }
+function tetherPath(x,y0,y1,size){
+  if(!size) return `M${x} ${y0} L${x} ${y1}`;
+  const amp=size==='large'?5.5:2.8, n=size==='large'?4:3, step=(y1-y0)/n;
+  let d=`M${x} ${y0}`;
+  for(let i=1;i<=n;i++){const xx=x+(i%2?amp:-amp)*(i<n?1:0);d+=` L${xx.toFixed(1)} ${(y0+step*i).toFixed(1)}`;}
+  return d;
+}
+/* outline night steamer, prow → right, portholes along the hull */
+function shipSVG(x,y,cls){
+  return `<g class="${cls||''}">
+    <path class="hullline" d="M${x-19} ${y+8} h28 l9 -5 l-7 8 h-29 z"/>
+    <path class="hullline" d="M${x-13} ${y+1} h8 v7 h-8 z"/>
+    <line class="hullline" x1="${x-2}" y1="${y+8}" x2="${x-2}" y2="${y-3}"/>
+    <circle class="porthole" cx="${x-14}" cy="${y+11}" r="1.5"/>
+    <circle class="porthole" cx="${x-8}" cy="${y+11}" r="1.5"/>
+    <circle class="porthole" cx="${x-2}" cy="${y+11}" r="1.5"/>
+    <circle class="porthole" cx="${x+4}" cy="${y+11}" r="1.5"/>
+  </g>`;
+}
+const svg = document.getElementById('lanes');
+svg.setAttribute('height', svgH);
+svg.setAttribute('viewBox', `0 0 880 ${svgH}`);
+
+const moving = VESSELS.filter(v=>v.days<=7).length;
+const diverged = VESSELS.filter(v=>v.ahead>0&&v.behind>0).length;
+const started = VESSELS.filter(v=>v.started).length;
+document.getElementById('stats').innerHTML =
+  `<b>${VESSELS.length} vessels</b> on the night sea · ${moving} under way · ${diverged} diverged · ${started} lamps lit`;
+
+let out = `
+  <line class="guide" x1="${MAIN_X}" y1="26" x2="${MAIN_X}" y2="${svgH-14}"/>
+  <text class="colhead" x="${MAIN_X}" y="14" text-anchor="middle">MAIN</text>
+  <text class="colhead" x="${BRANCH_X}" y="14" text-anchor="middle">≈ BRANCH</text>`;
+
+VESSELS.forEach((v,i)=>{
+  const baseY = TOP + i*ROW_H + (ROW_H-14);
+  const hasBranch = !!v.branch;
+  const stationX = hasBranch ? BRANCH_X : MAIN_X;
+  const noUp = v.noUp === (hasBranch?'branch':'main');
+  const dx = noUp ? 0 : offset(v.ahead, v.behind, hasBranch?CAP_BRANCH:CAP_MAIN);
+  const vx = stationX + dx;
+  const div = v.ahead>0 && v.behind>0;
+  const isMoving = v.days<=7;
+  const dsize = dirtySize(v.dirty);
+  const laneEnd = Math.max(MAIN_X+18, stationX, vx)+18;
+  const keelY = baseY - LIFT;
+  const inSync = !v.ahead && !v.behind && !noUp;
+
+  let g = `<g class="rowg" data-i="${i}">`;
+  g += `<text class="rowlabel" x="${MAIN_X-22}" y="${baseY+4}">${v.name}</text>`;
+  g += `<line class="lane" x1="${MAIN_X}" y1="${baseY}" x2="${laneEnd}" y2="${baseY}"/>`;
+  if(isMoving) g += `<line class="moonpath" x1="${vx-30}" y1="${baseY}" x2="${vx+22}" y2="${baseY}"/>`;
+  g += `<circle class="station${!hasBranch&&inSync?' sync':''}${v.noUp==='main'?' hollow':''}" cx="${MAIN_X}" cy="${baseY}" r="4"/>`;
+  if(hasBranch){
+    g += `<circle class="station${inSync?' sync':''}${v.noUp==='branch'?' hollow':''}" cx="${BRANCH_X}" cy="${baseY}" r="4"/>`;
+    g += `<text class="stlabel" x="${BRANCH_X}" y="${baseY+15}">${shortBranch(v.branch)}</text>`;
+  }
+  g += `<path class="tether${div?' diverged':''}" d="${tetherPath(vx,keelY,baseY,dsize)}"/>`;
+  g += `<g class="vessel${v.started?' started':''}${noUp?' hazy':''}" data-i="${i}">`;
+  g += `<rect class="hit" x="${vx-28}" y="${keelY-40}" width="60" height="44"/>`;
+  if(isMoving){
+    g += shipSVG(vx,keelY-16,`swell${i%2?'2':''}`);
+    g += `<g class="wake"><path d="M${vx-21} ${keelY-5} q-8 3 -17 1"/>
+      <path d="M${vx-19} ${keelY-2} q-10 -2 -15 -4"/>
+      <path d="M${vx-20} ${keelY-8} q-7 4 -13 3"/></g>`;
+  } else {
+    g += shipSVG(vx,keelY-16,'');
+    g += `<g class="anchorline" transform="translate(${vx-6},${keelY-4})">
+      <circle cx="0" cy="-1.5" r="1.5"/><path d="M0 0 v6 M-3 2.4 h6 M0 6 c-2.6 0 -4 -1.6 -4 -3 M0 6 c2.6 0 4 -1.6 4 -3"/></g>`;
+  }
+  g += `</g></g>`;
+  out += g;
+});
+svg.innerHTML = out;
+
+/* scattered stars above the fold */
+const starsEl = document.getElementById('stars');
+let sh = '';
+for(let i=0;i<70;i++){
+  sh += `<i style="left:${(Math.random()*100).toFixed(1)}vw;top:${(Math.random()*100).toFixed(1)}vh;animation-delay:${(Math.random()*5).toFixed(1)}s"></i>`;
+}
+starsEl.innerHTML = sh;
+
+/* searchlight follows the cursor */
+const beam = document.getElementById('beam');
+addEventListener('mousemove',e=>{beam.style.left=e.clientX+'px';beam.style.top=e.clientY+'px';});
+
+function detail(v){
+  const station = v.branch || 'main';
+  const sync = v.noUp ? 'no upstream tracked'
+    : (v.ahead>0&&v.behind>0) ? `diverged — ahead ${v.ahead}, behind ${v.behind}`
+    : v.ahead>0 ? `ahead ${v.ahead}` : v.behind>0 ? `behind ${v.behind}` : 'in sync';
+  const dirty = v.dirty ? `dirty · ${v.dirty.staged||0} staged, ${v.dirty.unstaged||0} unstaged` : 'clean';
+  const act = (v.days<=7?'under way':'anchored') + ` · last commit ${v.days}d ago`;
+  return {station,sync,dirty,act,proc:v.started?'lamps lit — running':'dark — not running'};
+}
+document.querySelectorAll('.vessel').forEach(g=>{
+  g.addEventListener('click',()=>openSheet(VESSELS[+g.dataset.i]));
+});
+function openSheet(v){
+  const d = detail(v);
+  const div = d.sync.startsWith('diverged');
+  document.getElementById('s-name').innerHTML =
+    `${v.name}<span class="flag${div?' flare':''}">${div?'diverged':d.station}</span>`;
+  document.getElementById('s-cols').innerHTML = [
+    ['Station',d.station,''],['Sync',d.sync,div?'flare':''],
+    ['Working tree',d.dirty,''],['Activity',d.act,''],['Process',d.proc,v.started?'lamp':''],
+  ].map(c=>`<div class="cell"><span class="k">${c[0]}</span><span class="v ${c[2]}">${c[1]}</span></div>`).join('');
+  const acts = div?['Resolve…','Update','Open terminal']
+    : v.behind>0?['Update','Open in editor'] : v.ahead>0?['Push','Open in editor'] : ['Open in editor','Open terminal'];
+  document.getElementById('s-acts').innerHTML = acts.map(a=>`<button>${a}</button>`).join('');
+  document.getElementById('sheet').classList.add('open');
+}
+function closeSheet(){document.getElementById('sheet').classList.remove('open');}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeSheet();
+  document.getElementById('legend').classList.remove('open');document.getElementById('switcher').classList.remove('open');}});
+function toggle(id){document.getElementById(id).classList.toggle('open');}
+function acquire(){
+  document.getElementById('s-name').innerHTML='Acquire<span class="flag">guided</span>';
+  document.getElementById('s-cols').innerHTML=['Mode|◉ Remote · ○ Local · ○ New','Remote|git@gitlab.com:example/repo.git','Target|~/fleet/repo','Clone now|☑']
+    .map(s=>{const[k,vv]=s.split('|');return `<div class="cell"><span class="k">${k}</span><span class="v">${vv}</span></div>`;}).join('');
+  document.getElementById('s-acts').innerHTML='<button>Acquire</button><button onclick="closeSheet()">Cancel</button>';
+  document.getElementById('sheet').classList.add('open');
+}
+function runOp(op){
+  const log=document.getElementById('log'),body=document.getElementById('logbody');
+  document.getElementById('logtitle').textContent='fleet '+op;log.classList.add('open');body.textContent='';
+  const lines=[`⚓ fleet ${op} — ${VESSELS.length} vessels`];
+  VESSELS.forEach(v=>{
+    if(v.noUp) lines.push(`  ${v.name.padEnd(24)} <warn>⚠ no upstream — skipped</warn>`);
+    else if(v.ahead>0&&v.behind>0) lines.push(`  ${v.name.padEnd(24)} <warn>⚠ diverged — held</warn>`);
+    else lines.push(`  ${v.name.padEnd(24)} <ok>✓ done</ok>`);
+  });
+  const held=lines.filter(l=>l.includes('warn')).length;
+  lines.push(`done · ${VESSELS.length-held} ok · ${held} held`);
+  let i=0;const t=setInterval(()=>{if(i>=lines.length){clearInterval(t);return}
+    body.innerHTML+=lines[i].replace('<ok>','<span class="ok">').replace('</ok>','</span>')
+      .replace('<warn>','<span class="warn">').replace('</warn>','</span>')+'\n';
+    body.scrollTop=1e5;i++;},20);
+}
+</script>
+</body>
+</html>

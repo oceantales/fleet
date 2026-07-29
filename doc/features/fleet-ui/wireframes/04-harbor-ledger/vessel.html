@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harbormaster's Ledger — Vessel Page: web</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,700;0,900;1,500&family=Libre+Caslon+Text:ital@0;1&family=Special+Elite&display=swap" rel="stylesheet">
+<style>
+:root{
+  --cream:#faf6ec; --rule:#c9beA6; --ink:#1b2a4a; --ink-soft:#54617f; --stamp-red:#b3392e;
+  --stamp-green:#2e6e4e; --stamp-blue:#2b5d8a; --stamp-amber:#9a7418; --margin-red:#d9a49a;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Libre Caslon Text',serif;background:#e7e0cf;color:var(--ink);min-height:100vh;padding:34px 16px}
+.ledger{max-width:1000px;margin:0 auto;background:var(--cream);
+  box-shadow:0 1px 3px rgba(27,42,74,.25), 0 18px 50px rgba(27,42,74,.28);
+  background-image:repeating-linear-gradient(0deg, transparent 0 31px, rgba(201,190,166,.5) 31px 32px);
+  position:relative;padding:44px 60px 40px 84px}
+.ledger::before{content:"";position:absolute;top:0;bottom:0;left:56px;width:1px;background:var(--margin-red)}
+.ledger::after{content:"";position:absolute;top:0;bottom:0;left:60px;width:1px;background:var(--margin-red)}
+a{color:inherit}
+.crumb{font-family:'Special Elite',monospace;font-size:.7rem;color:var(--ink-soft);letter-spacing:.08em;margin-bottom:14px}
+.crumb a{color:var(--ink-soft)}
+
+header{border-bottom:3px double var(--ink);padding-bottom:16px;position:relative}
+.port{font-family:'Special Elite',monospace;font-size:.66rem;letter-spacing:.3em;color:var(--ink-soft);text-transform:uppercase}
+h1{font-family:'Playfair Display',serif;font-weight:900;font-size:2.7rem;margin:4px 0}
+h1 em{font-weight:500;font-style:italic}
+.sub{font-style:italic;color:var(--ink-soft)}
+.bigstamp{position:absolute;right:0;top:2px;transform:rotate(7deg);border:3.5px solid var(--stamp-red);border-radius:6px;
+  color:var(--stamp-red);font-family:'Special Elite',monospace;text-align:center;padding:10px 18px;opacity:.85;letter-spacing:.2em}
+.bigstamp b{font-size:1.3rem;display:block}
+.bigstamp span{font-size:.62rem}
+
+.opsline{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0 8px}
+.opbtn{font-family:'Special Elite',monospace;font-size:.74rem;letter-spacing:.06em;text-decoration:none;
+  border:1.5px solid var(--ink);border-radius:3px;padding:7px 14px;background:#f3edd9;box-shadow:1px 2px 0 rgba(27,42,74,.3)}
+.opbtn:hover{background:#fff9e6}
+.opbtn.dark{background:var(--ink);color:var(--cream)}
+
+.cols{display:grid;grid-template-columns:1.1fr .9fr;gap:44px;margin-top:22px}
+@media(max-width:820px){.cols{grid-template-columns:1fr}.ledger{padding:34px 22px 30px 48px}}
+h2{font-family:'Playfair Display',serif;font-size:1.2rem;font-weight:700;border-bottom:1px solid var(--ink);padding-bottom:6px;margin:18px 0 12px}
+h2:first-child{margin-top:0}
+h2 span{font-family:'Special Elite',monospace;font-weight:400;font-size:.62rem;color:var(--ink-soft);letter-spacing:.2em;float:right;margin-top:8px}
+dl{display:grid;grid-template-columns:38% 1fr;row-gap:10px;font-size:.92rem}
+dt{font-family:'Special Elite',monospace;font-size:.66rem;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-soft);align-self:baseline;padding-top:3px}
+dd{line-height:1.5}
+dd i{color:var(--ink-soft)}
+.files{font-size:.9rem;line-height:2}
+.files .tag{font-family:'Special Elite',monospace;font-size:.66rem;border:1px solid currentColor;border-radius:2px;padding:1px 5px;margin-right:8px}
+.m{color:var(--stamp-red)}.a{color:var(--stamp-green)}
+.berthcard{border:1.5px solid var(--ink);border-radius:4px;background:#f3edd9;padding:14px 18px;display:flex;align-items:center;gap:16px}
+.berthcard .anchor{font-size:2rem}
+.berthcard .opbtn{margin-left:auto}
+.squad{list-style:none;line-height:2.1;font-size:.95rem}
+.squad .this{background:rgba(179,57,46,.1);border:1px dashed var(--stamp-red);padding:1px 8px}
+.logline{display:flex;gap:12px;font-size:.88rem;line-height:1.55;padding:7px 0;border-bottom:1px dotted var(--rule)}
+.logline time{font-family:'Special Elite',monospace;font-size:.7rem;color:var(--ink-soft);flex:none;padding-top:2px}
+.ok{color:var(--stamp-green)}.er{color:var(--stamp-red)}
+.term{font-family:'Special Elite',monospace;font-size:.72rem;background:#efe8d2;border:1px dashed var(--rule);padding:10px 12px;line-height:1.9;margin-top:8px}
+.remark{font-style:italic;font-size:.92rem;line-height:1.8;color:var(--ink-soft)}
+.footnote{margin-top:28px;padding-top:12px;border-top:3px double var(--ink);display:flex;justify-content:space-between;
+  font-family:'Special Elite',monospace;font-size:.64rem;color:var(--ink-soft)}
+.signature{font-family:'Playfair Display',serif;font-style:italic;font-size:1.05rem;color:var(--ink);transform:rotate(-2deg)}
+</style>
+</head>
+<body>
+<div class="ledger">
+  <p class="crumb"><a href="index.html">← REGISTER "WORK"</a> · ENTRY No. 001a · PAGE 14</p>
+
+  <header>
+    <p class="port">Port Authority of the Local Filesystem — Vessel Page</p>
+    <h1>The Tender <em>“web”</em></h1>
+    <p class="sub">Tender to the flagship 🚩 api · moored at ~/work/web</p>
+    <div class="bigstamp"><b>✕ DIRTY</b><span>4 FILES · UNPUSHED +2<br>NOT CLEARED FOR PUSH</span></div>
+  </header>
+
+  <div class="opsline">
+    <a class="opbtn dark" href="#">⛵ SET SAIL (bin/start)</a>
+    <a class="opbtn" href="#">COMMISSION</a>
+    <a class="opbtn" href="#">OPEN TERMINAL</a>
+    <a class="opbtn" href="#">OPEN FOLDER</a>
+  </div>
+
+  <div class="cols">
+    <div>
+      <h2>Particulars of Registry <span>MANIFEST</span></h2>
+      <dl>
+        <dt>Registry (remote)</dt><dd>git@github.com:oceantales/web.git</dd>
+        <dt>Heading (branch)</dt><dd>feat/checkout-flow — <i>two commits ahead of origin</i></dd>
+        <dt>Flag flown</dt><dd>🚩 api</dd>
+        <dt>Crew papers</dt><dd>crew repo → .claude/ harness · <i>12 skills, 3 commands mustered</i></dd>
+        <dt>Machinery</dt><dd>start: bin/start · stop: bin/stop</dd>
+        <dt>Last sounding</dt><dd>8 seconds past</dd>
+      </dl>
+
+      <h2>Cargo Adrift <span>UNCOMMITTED ×4</span></h2>
+      <div class="files">
+        <div class="m"><span class="tag">MOD</span>src/checkout/form.tsx</div>
+        <div class="m"><span class="tag">MOD</span>src/checkout/summary.tsx</div>
+        <div class="a"><span class="tag">ADD</span>src/checkout/anchor-rates.ts</div>
+        <div class="m"><span class="tag">MOD</span>package.json</div>
+      </div>
+
+      <h2>Day Book <span>THIS VESSEL</span></h2>
+      <div class="logline"><time>13:12</time><span class="er">✗</span><span><i>fleet push</i> — refused; cargo adrift must be committed or stowed.</span></div>
+      <div class="logline"><time>10:44</time><span class="ok">✓</span><span><i>fleet crew muster</i> — papers renewed from crew@main.</span></div>
+      <div class="logline"><time>09:02</time><span class="ok">✓</span><span><i>fleet vessel web anchor</i> — engines stopped in good order.</span></div>
+      <div class="term">$ bin/stop<br>› vite dev server stopped (pid 48112)<br>› exit 0</div>
+    </div>
+
+    <div>
+      <h2>Berth &amp; Machinery <span>LIFECYCLE</span></h2>
+      <div class="berthcard">
+        <span class="anchor">⚓</span>
+        <div>
+          <b>Presently moored.</b><br>
+          <span style="font-size:.8rem;color:var(--ink-soft)">Setting sail runs <i>bin/start</i>; the day book records the passage.</span>
+        </div>
+        <a class="opbtn" href="#">⛵ SAIL</a>
+      </div>
+
+      <h2>Squadron of the Flag <span>🚩 API</span></h2>
+      <ul class="squad">
+        <li>🚩 <a href="index.html"><b>api</b></a> — flagship · clean · at sea :3000</li>
+        <li>└ <span class="this"><b>web</b> — this page</span></li>
+        <li>└ <a href="index.html">mobile</a> — behind by three</li>
+      </ul>
+
+      <h2>Harbormaster's Remarks <span>NOTES</span></h2>
+      <p class="remark">
+        The tender may not clear the harbor (push) while cargo lies adrift.
+        Her crew papers are kept aboard the <a href="index.html"><b>crew</b></a> vessel,
+        so the feature branch sails unencumbered by agent configuration —
+        as the regulations intend.
+      </p>
+    </div>
+  </div>
+
+  <div class="footnote">
+    <span>THE LEDGER NEVER AMENDS .fleet.yml · <a href="index.html">RETURN TO REGISTER</a></span>
+    <span class="signature">— T. Harbormaster</span>
+  </div>
+</div>
+</body>
+</html>

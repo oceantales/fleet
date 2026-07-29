@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FLEET//BRIDGE — Contact WEB</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Michroma&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#03100b; --panel:#06231733; --grid:#0c3a28; --green:#39ff9c; --green-dim:#1d8f5c;
+  --amber:#ffb347; --red:#ff5c5c; --cyan:#5cd6ff; --text:#b8ffd9;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Share Tech Mono',monospace;background:var(--bg);color:var(--text);min-height:100vh;
+  background-image:linear-gradient(rgba(12,58,40,.25) 1px, transparent 1px),
+                   linear-gradient(90deg, rgba(12,58,40,.25) 1px, transparent 1px);
+  background-size:34px 34px}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:9;
+  background:repeating-linear-gradient(0deg, rgba(0,0,0,.16) 0 1px, transparent 1px 3px);}
+a{color:inherit}
+.wrap{max-width:1160px;margin:0 auto;padding:22px 24px;position:relative;z-index:10}
+.crumb{font-size:.72rem;letter-spacing:.18em;color:var(--green-dim);margin-bottom:12px}
+.crumb a{color:var(--green-dim);text-decoration:none}
+.crumb a:hover{color:var(--green)}
+
+header{border:1px solid var(--green-dim);background:var(--panel);padding:16px 20px;
+  display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px}
+h1{font-family:'Michroma',sans-serif;font-size:1.5rem;letter-spacing:.24em;color:var(--red);text-shadow:0 0 14px rgba(255,92,92,.5)}
+h1 small{display:block;font-family:'Share Tech Mono',monospace;font-size:.68rem;letter-spacing:.2em;color:var(--green-dim);margin-top:6px}
+.statbar{font-size:.78rem;letter-spacing:.14em;color:var(--red)}
+.blink{animation:blink 1.4s steps(2) infinite}
+@keyframes blink{50%{opacity:.15}}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+.op{padding:9px 16px;border:1px solid var(--green-dim);color:var(--green);text-decoration:none;
+  font-size:.72rem;letter-spacing:.18em;text-transform:uppercase;background:rgba(3,26,17,.6);transition:all .15s}
+.op:hover{background:var(--green);color:var(--bg);box-shadow:0 0 22px rgba(57,255,156,.55)}
+.op.hot{border-color:var(--amber);color:var(--amber)}
+.op.hot:hover{background:var(--amber);color:var(--bg)}
+
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:18px}
+@media(max-width:860px){.grid{grid-template-columns:1fr}}
+.mod{border:1px solid var(--grid);background:rgba(2,14,9,.85);padding:14px 16px}
+.mod h2{font-size:.68rem;letter-spacing:.26em;color:var(--green-dim);margin-bottom:12px;
+  border-bottom:1px dotted var(--grid);padding-bottom:8px}
+.kv{display:grid;grid-template-columns:38% 1fr;row-gap:8px;font-size:.8rem;letter-spacing:.05em}
+.kv dt{color:var(--green-dim);text-transform:uppercase;font-size:.66rem;letter-spacing:.2em;align-self:baseline}
+.kv dd{color:var(--text)}
+.kv dd b{color:var(--green)}
+.gauge{display:flex;gap:6px;margin-top:4px}
+.cell{width:18px;height:26px;border:1px solid var(--green-dim)}
+.cell.f{background:var(--red);box-shadow:0 0 8px rgba(255,92,92,.6)}
+.files{font-size:.78rem;line-height:2}
+.files .m{color:var(--red)}.files .a{color:var(--green)}
+.squad{font-size:.8rem;line-height:2.1;letter-spacing:.06em}
+.squad a{color:var(--green);text-decoration:none}
+.squad .here{background:rgba(255,92,92,.15);padding:1px 6px;border:1px dashed var(--red)}
+.bigsw{display:flex;align-items:center;gap:16px}
+.throttle{position:relative;width:60px;height:130px;border:1px solid var(--green-dim);background:rgba(3,26,17,.7)}
+.throttle .knob{position:absolute;left:6px;right:6px;bottom:8px;height:34px;background:var(--green-dim);
+  display:flex;align-items:center;justify-content:center;font-size:.6rem;color:var(--bg);cursor:pointer;transition:all .3s}
+.throttle:hover .knob{bottom:84px;background:var(--green);box-shadow:0 0 16px rgba(57,255,156,.7)}
+.throttle .lbl{position:absolute;font-size:.56rem;color:var(--green-dim);left:66px}
+.lbl.sail{top:8px}.lbl.anchor{bottom:8px}
+pre{font-family:inherit;font-size:.76rem;line-height:1.8;white-space:pre-wrap}
+.ok{color:var(--green)}.er{color:var(--red)}.wr{color:var(--amber)}
+.cursor::after{content:"█";animation:blink 1s steps(2) infinite;color:var(--green)}
+footer{margin-top:16px;font-size:.68rem;letter-spacing:.16em;color:var(--green-dim)}
+footer a{color:var(--green-dim)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <p class="crumb"><a href="index.html">FLEET//BRIDGE</a> ▸ WORK ▸ CONTACT <b style="color:var(--red)">WEB</b></p>
+
+  <header>
+    <div>
+      <h1>CONTACT: WEB<small>SQUADRON OF 🚩 API · ~/work/web · git@github.com:oceantales/web.git</small></h1>
+    </div>
+    <div class="statbar">STATUS <span class="blink">✕ DIRTY</span> · 4 FILES · +2 UNPUSHED</div>
+    <div class="actions">
+      <a class="op hot" href="#">⛵ SAIL</a>
+      <a class="op" href="#">COMMISSION</a>
+      <a class="op" href="#">TERMINAL</a>
+      <a class="op" href="#">FOLDER</a>
+    </div>
+  </header>
+
+  <div class="grid">
+    <section class="mod">
+      <h2>VESSEL DATA — MANIFEST READOUT</h2>
+      <dl class="kv">
+        <dt>Bearing / branch</dt><dd><b>feat/checkout-flow</b> · +2 vs origin</dd>
+        <dt>Flagship</dt><dd>🚩 API — inherits squadron ops</dd>
+        <dt>Crew harness</dt><dd>crew → .claude/ · 12 skills · 3 commands</dd>
+        <dt>Scripts</dt><dd>start: bin/start · stop: bin/stop</dd>
+        <dt>Last sounding</dt><dd>T-00:00:08</dd>
+        <dt>Dirty load</dt><dd><span class="gauge"><span class="cell f"></span><span class="cell f"></span><span class="cell f"></span><span class="cell f"></span><span class="cell"></span><span class="cell"></span></span></dd>
+      </dl>
+    </section>
+
+    <section class="mod">
+      <h2>DRIVE CONTROL — LIFECYCLE</h2>
+      <div class="bigsw">
+        <div class="throttle">
+          <span class="lbl sail">SAIL</span><span class="lbl anchor">ANCHOR</span>
+          <div class="knob">ENGAGE</div>
+        </div>
+        <div style="font-size:.78rem;line-height:1.9;letter-spacing:.05em">
+          DRIVE: <b style="color:var(--amber)">ANCHORED</b><br>
+          ENGAGING RUNS <b style="color:var(--green)">bin/start</b><br>
+          UI POLLS STATUS UNTIL<br>TRANSITION CONFIRMED
+        </div>
+      </div>
+    </section>
+
+    <section class="mod">
+      <h2>CARGO MANIFEST — UNCOMMITTED [4]</h2>
+      <div class="files">
+        <div><span class="m">M</span> src/checkout/form.tsx</div>
+        <div><span class="m">M</span> src/checkout/summary.tsx</div>
+        <div><span class="a">A</span> src/checkout/anchor-rates.ts</div>
+        <div><span class="m">M</span> package.json</div>
+      </div>
+    </section>
+
+    <section class="mod">
+      <h2>SQUADRON PLOT — 🚩 API</h2>
+      <div class="squad">
+        🚩 <a href="index.html">API</a> — ● CLEAN · SAILING :3000<br>
+        └─ <span class="here">✕ WEB — THIS CONTACT</span><br>
+        └─ <a href="index.html">MOBILE</a> — ▼ BEHIND -3
+      </div>
+    </section>
+
+    <section class="mod" style="grid-column:1/-1">
+      <h2>COMMS — CONTACT LOG</h2>
+      <pre><span class="er">[13:12:05] ✗ fleet push web</span>       refusing: dirty working tree (commit or stash first)
+<span class="ok">[10:44:19] ✓ fleet crew muster web</span> 12 skills, 3 commands refreshed from crew@main
+<span class="ok">[09:02:51] ✓ fleet vessel web anchor</span>
+           $ bin/stop
+           › vite dev server stopped (pid 48112) · exit 0
+<span class="cursor"></span></pre>
+    </section>
+  </div>
+
+  <footer>◂ <a href="index.html">RETURN TO BRIDGE</a> · UI NEVER WRITES .fleet.yml — ALL MUTATIONS VIA CLI</footer>
+</div>
+</body>
+</html>
