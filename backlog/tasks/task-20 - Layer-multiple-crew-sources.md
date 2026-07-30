@@ -2,9 +2,10 @@
 id: TASK-20
 title: Layer multiple crew sources and vessel overlays
 status: To Do
-assignee: []
+assignee:
+  - '@myself'
 created_date: '2026-07-28 20:37'
-updated_date: '2026-07-29 05:16'
+updated_date: '2026-07-30 08:52'
 labels: []
 dependencies: []
 references:
@@ -34,3 +35,23 @@ Allow fleets to combine a shared agents-hub with fleet-specific crew repositorie
 - [ ] #9 Checkout and update prioritize every configured crew repository that is also a vessel.
 - [ ] #10 README, crew provisioning guidance, release notes, focused tests, and the complete test suite cover the new contract.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Map existing crew configuration, effective-source, muster, status, crew-init, checkout, and update behavior with focused tests.
+2. Add shared layered crew resolution and conventional AGENTS selection, preserving manifest path safety and scalar compatibility.
+3. Apply later-source target selection, override and cleanup reporting, crew-vessel ordering, and crew-init changes.
+4. Add coverage and update README, provisioning guide, and changelog.
+5. Run focused and complete test suites, record task completion, commit, and push.
+<!-- SECTION:PLAN:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: Codex
+created: 2026-07-30 08:52
+---
+Completion audit (2026-07-30): the change is not implemented on main. The active OpenSpec checklist remains 0/23, and the current code still lacks interleaved vessel overlays, later-source-wins target selection, multi-repository AGENTS selection, override reporting, redundant-config notices, convention-free crew init output, and ordered multi-crew-vessel checkout/update handling. Keep the implementation plan for the next voyage.
+---
+<!-- COMMENTS:END -->
