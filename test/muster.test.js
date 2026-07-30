@@ -1097,8 +1097,8 @@ test('muster composes per-vessel assistant configs from config/agents.json', asy
     path.join(configDir, 'agents.json'),
     JSON.stringify(
       {
-        read: { '*': 'allow', '*.env': 'deny' },
-        edit: { '*': 'allow', '*.env': 'deny' },
+        read: { '*': 'allow', '/tmp/**': 'deny', '*.env': 'deny' },
+        edit: { '*': 'allow', '/tmp/**': 'deny', '*.env': 'deny' },
         bash: { '*': 'ask', 'git status*': 'allow', 'curl*': 'ask' },
         webfetch: 'allow',
       },
@@ -1152,6 +1152,9 @@ test('muster composes per-vessel assistant configs from config/agents.json', asy
   assert.equal(coreOpenCode.permission.external_directory[`${dogwatchRoot}/**`], 'allow');
   assert.equal(coreOpenCode.permission.external_directory['../core/**'], undefined);
   assert.ok(coreClaude.permissions.allow.includes('Bash(curl:*)'));
+  assert.ok(coreClaude.permissions.deny.includes('Read(//tmp/**)'));
+  assert.ok(coreClaude.permissions.deny.includes('Edit(//tmp/**)'));
+  assert.equal(coreClaude.permissions.deny.some((entry) => entry.includes('(./tmp/**)')), false);
 
   // Verify that the non-coupled vessel (dogwatch) has deny entries for core's paths,
   // confirming topology is applied correctly through the composition path.

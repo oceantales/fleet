@@ -18,3 +18,7 @@ We seek a nautic language throughout Fleet to shift perspective from implementat
 Keep this managed block so 'openspec update' can refresh the instructions.
 
 <!-- OPENSPEC:END -->
+
+## Releases
+
+Before committing or tagging a release, follow `docs/publish-checklist.md`. Keep `package.json` and `package-lock.json` aligned with the release version, and create an annotated `v<version>` tag consistent with the existing tag history.

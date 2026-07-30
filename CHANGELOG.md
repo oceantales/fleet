@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-07-30
+### Fixed
+- Claude permission compilation now preserves filesystem-root paths such as `/tmp/**` by emitting Claude's `//tmp/**` absolute-path syntax.
+
 ## [1.9.0] - 2026-07-29
 ### Added
 - Added the strict boolean vessel manifest field `shadow` for folding supporting repositories away from routine status overviews without excluding them from fleet operations.
@@ -108,7 +112,8 @@ All notable changes to this project will be documented in this file.
 - Introduced the `fleet version` command along with README references and automated tests.
 - Added community docs (`CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`) and a default `.gitignore`.
 
-[Unreleased]: https://gitlab.com/tim-heinsohn/fleet/-/compare/v1.9.0...main
+[Unreleased]: https://gitlab.com/tim-heinsohn/fleet/-/compare/v1.9.1...main
+[1.9.1]: https://gitlab.com/tim-heinsohn/fleet/-/compare/v1.9.0...v1.9.1
 [1.9.0]: https://gitlab.com/tim-heinsohn/fleet/-/compare/v1.8.0...v1.9.0
 [1.8.0]: https://gitlab.com/tim-heinsohn/fleet/-/compare/v1.7.0...v1.8.0
 [1.7.0]: https://gitlab.com/tim-heinsohn/fleet/-/compare/v1.6.0...v1.7.0

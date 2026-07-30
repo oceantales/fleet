@@ -18,7 +18,8 @@ function toClaudePathPattern(pattern) {
     return pattern;
   }
   if (pattern.startsWith('/')) {
-    return `.${pattern}`;
+    // Claude uses a double slash to anchor patterns at the filesystem root.
+    return `/${pattern}`;
   }
   if (pattern.startsWith('**/')) {
     return `./${pattern}`;

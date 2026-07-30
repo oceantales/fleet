@@ -165,9 +165,17 @@ test('toClaudePathPattern: ../ prefix is kept as-is', () => {
   assert.ok(compiled.permissions.deny.includes('Read(../core/**)'));
 });
 
-test('toClaudePathPattern: / absolute prefix becomes ./<pattern>', () => {
-  const compiled = compileToClaude({ read: { '/etc/hosts': 'deny' } });
-  assert.ok(compiled.permissions.deny.includes('Read(./etc/hosts)'));
+test('toClaudePathPattern: / absolute prefix becomes Claude // absolute prefix', () => {
+  const compiled = compileToClaude({
+    read: { '/tmp/**': 'deny' },
+    edit: { '/tmp/**': 'deny' },
+  });
+
+  assert.ok(compiled.permissions.deny.includes('Read(//tmp/**)'));
+  assert.ok(compiled.permissions.deny.includes('Edit(//tmp/**)'));
+  assert.ok(compiled.permissions.deny.includes('Write(//tmp/**)'));
+  assert.ok(compiled.permissions.deny.includes('MultiEdit(//tmp/**)'));
+  assert.equal(compiled.permissions.deny.some((entry) => entry.includes('(./tmp/**)')), false);
 });
 
 test('toClaudePathPattern: **/ prefix becomes ./**/<pattern>', () => {
