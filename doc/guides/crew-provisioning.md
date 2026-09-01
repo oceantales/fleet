@@ -16,6 +16,7 @@ Merge behavior by key:
 - `cargo`: merged by name; vessel cargo overrides fleet cargo with the same key.
 - `logbooks`: union of fleet and vessel lists (deduplicated).
 - `agents_md`, `claude_md`: vessel values override fleet values.
+- `writable_paths`: vessel paths are listed first, then fleet paths (deduplicated).
 
 ## Routing Rules for Agents
 
@@ -92,6 +93,24 @@ Example vessel addon (`apps/<vessel>/config/agents.json`):
 ```
 
 The vessel addon is deep-merged on top of the org baseline (addon values win on conflicts). Fleet then compiles the merged result and injects cross-vessel topology permissions before writing the per-vessel config files.
+
+### Crew-Relative Write Access
+
+Config composition can grant restricted write access back into the authoritative crew repository:
+
+```yaml
+crew:
+  agents_md: crew/AGENTS.md
+  writable_paths:
+    - apps/{vessel}/skills/**
+    - openspec/**
+```
+
+Entries resolve relative to the crew repository root (`dirname(agents_md)`). They may use `{vessel}` as a complete path segment and may end in `/**`; absolute paths, traversal with `..`, and other wildcard forms are rejected. A vessel-level list is merged before the fleet-level list.
+
+Fleet emits relative and canonical absolute exceptions for OpenCode after its broad crew deny, matching OpenCode's last-rule-wins behavior. Claude uses deny-first evaluation, so Fleet replaces the broad deny with concrete denies for non-writable crew branches instead of relying on allow ordering. Explicit external edit allows in a vessel addon remain effective as additional exceptions.
+
+The field applies only in config composition mode because legacy injection writes one shared cargo file and cannot resolve `{vessel}` differently per workspace.
 
 ### Read Access (Default)
 

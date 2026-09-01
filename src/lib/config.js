@@ -315,6 +315,34 @@ export class FleetConfigLoader {
     });
   }
 
+  normalizeCrewWritablePaths(value, contextLabel) {
+    const entries = this.normalizeCrewPathList(value, contextLabel);
+
+    return Array.from(new Set(entries.map((entry) => {
+      const normalized = entry.replaceAll('\\', '/').replace(/^\.\//, '').replace(/\/$/, '');
+      const segments = normalized.split('/');
+      const wildcardSuffix = segments.at(-1) === '**';
+      const pathSegments = wildcardSuffix ? segments.slice(0, -1) : segments;
+
+      if (
+        path.isAbsolute(normalized)
+        || /^[A-Za-z]:\//.test(normalized)
+        || normalized === '~'
+        || normalized.startsWith('~/')
+        || pathSegments.length === 0
+        || pathSegments.some((segment) => segment === '' || segment === '.' || segment === '..')
+        || pathSegments.some((segment) => /[*?[\]{}]/.test(segment) && segment !== '{vessel}')
+        || (!wildcardSuffix && segments.some((segment) => segment.includes('*')))
+      ) {
+        throw new FleetConfigError(
+          `${contextLabel} entries must be crew-relative paths, may use {vessel}, and may end in /**. Found: ${entry}`,
+        );
+      }
+
+      return `${pathSegments.join('/')}${wildcardSuffix ? '/**' : ''}`;
+    })));
+  }
+
   normalizeCoupled(value, contextLabel) {
     if (value === undefined) {
       return [];
@@ -483,6 +511,7 @@ export class FleetConfigLoader {
       claude_md:
         rawCrew.claude_md !== null ? this.resolveTargetPath(rawCrew.claude_md, manifestDir) : null,
       cargo: resolvedCargo,
+      writable_paths: [...rawCrew.writable_paths],
       logbooks: [...rawCrew.logbooks],
       coupled: rawCrew.coupled.map((entry) => [...entry]),
       blocks: rawCrew.blocks.map((block) => ({
@@ -611,6 +640,10 @@ export class FleetConfigLoader {
                 throw new FleetConfigError(`${contextLabel}.claude_md must be a non-empty string path.`);
               })(),
       cargo: this.normalizeCargo(crewConfig.cargo, `${contextLabel}.cargo`),
+      writable_paths: this.normalizeCrewWritablePaths(
+        crewConfig.writable_paths,
+        `${contextLabel}.writable_paths`,
+      ),
       logbooks: this.normalizeLogbooks(crewConfig.logbooks, `${contextLabel}.logbooks`),
       coupled: this.normalizeCoupled(crewConfig.coupled, `${contextLabel}.coupled`),
       blocks: this.normalizeBlocks(crewConfig.blocks, `${contextLabel}.blocks`),
@@ -687,6 +720,9 @@ export class FleetConfigLoader {
     }
     if (Object.keys(resolvedCrew.cargo).length > 0) {
       vesselCrew.cargo = resolvedCrew.cargo;
+    }
+    if (resolvedCrew.writable_paths.length > 0) {
+      vesselCrew.writable_paths = resolvedCrew.writable_paths;
     }
     if (resolvedCrew.logbooks.length > 0) {
       vesselCrew.logbooks = resolvedCrew.logbooks;

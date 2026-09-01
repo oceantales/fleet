@@ -31,6 +31,9 @@ describe('crew config parsing', () => {
         '  skills: skills',
         '  agents_md: AGENTS.md',
         '  claude_md: CLAUDE.md',
+        '  writable_paths:',
+        '    - apps/{vessel}/skills/**',
+        '    - openspec/**',
         '  cargo:',
         '    openspec: cargo/openspec',
         '    backlog: cargo/backlog',
@@ -64,6 +67,10 @@ describe('crew config parsing', () => {
     assert.deepEqual(config.crew.skills, [path.join(tempDir, 'skills')]);
     assert.equal(config.crew.agents_md, path.join(tempDir, 'AGENTS.md'));
     assert.equal(config.crew.claude_md, path.join(tempDir, 'CLAUDE.md'));
+    assert.deepEqual(config.crew.writable_paths, [
+      'apps/{vessel}/skills/**',
+      'openspec/**',
+    ]);
     assert.deepEqual(config.crew.cargo, {
       openspec: { source: path.join(tempDir, 'cargo', 'openspec'), target: 'openspec' },
       backlog: { source: path.join(tempDir, 'cargo', 'backlog'), target: 'backlog' },
@@ -342,6 +349,25 @@ describe('crew config parsing', () => {
     );
 
     await assert.rejects(async () => loadFleetConfig({ cwd: tempDir }), FleetConfigError);
+  });
+
+  it('rejects writable paths that escape or use unsupported placeholders', async () => {
+    for (const writablePath of ['../other/**', '/tmp/crew/**', 'apps/{other}/skills/**']) {
+      const tempDir = await createTempDir();
+      await writeFile(
+        path.join(tempDir, '.fleet.yml'),
+        [
+          'crew:',
+          `  writable_paths: ${writablePath}`,
+          'vessels:',
+          '  - name: app',
+          '    remote: git@example.com:app.git',
+        ].join('\n'),
+        'utf8',
+      );
+
+      await assert.rejects(async () => loadFleetConfig({ cwd: tempDir }), FleetConfigError);
+    }
   });
 
   it('parses inline JSON crew values on vessel entries', async () => {
@@ -654,6 +680,7 @@ describe('crew resolution utilities', () => {
         commands: ['/fleet/commands'],
         skills: ['/fleet/skills/review', '/fleet/skills/qa'],
         cargo: { openspec: { source: '/fleet/openspec', target: 'openspec' }, backlog: { source: '/fleet/backlog', target: 'backlog' } },
+        writable_paths: ['apps/{vessel}/skills/**', 'openspec/**'],
         logbooks: ['doc/research', 'doc/reviews'],
         coupled: [['core', 'dogwatch']],
         agents_md: '/fleet/AGENTS.md',
@@ -663,6 +690,7 @@ describe('crew resolution utilities', () => {
         commands: ['/vessel/commands'],
         skills: ['/vessel/skills/review', '/vessel/skills/dev'],
         cargo: { openspec: { source: '/vessel/openspec', target: 'openspec' } },
+        writable_paths: ['apps/{vessel}/docs/**'],
         logbooks: ['doc/reviews', 'doc/worklogs'],
         coupled: [['hawser-server', 'ci']],
         claude_md: '/vessel/CLAUDE.md',
@@ -682,6 +710,11 @@ describe('crew resolution utilities', () => {
       openspec: { source: '/vessel/openspec', target: 'openspec' },
       backlog: { source: '/fleet/backlog', target: 'backlog' },
     });
+    assert.deepEqual(merged.writable_paths, [
+      'apps/{vessel}/docs/**',
+      'apps/{vessel}/skills/**',
+      'openspec/**',
+    ]);
     assert.deepEqual(merged.logbooks, ['doc/research', 'doc/reviews', 'doc/worklogs']);
     assert.equal(merged.agents_md, '/fleet/AGENTS.md');
     assert.equal(merged.claude_md, '/vessel/CLAUDE.md');

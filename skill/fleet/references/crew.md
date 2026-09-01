@@ -38,6 +38,9 @@ crew:
   skills: crew/skills/
   agents_md: crew/AGENTS.md
   claude_md: crew/CLAUDE.md
+  writable_paths:
+    - apps/{vessel}/skills/**
+    - openspec/**
   cargo:
     opencode:
       source: crew/config/opencode.json
@@ -78,6 +81,7 @@ Fleet-level `crew:` applies to every vessel in the same manifest. Vessel-level `
 | `logbooks` | Union of fleet and vessel lists (deduplicated) |
 | `agents_md` | Vessel value overrides fleet value |
 | `claude_md` | Vessel value overrides fleet value |
+| `writable_paths` | Vessel paths listed first, then fleet paths (deduplicated) |
 
 Included sub-fleet manifests can define their own `crew:` which applies to vessels in that sub-fleet instead of the root crew.
 
@@ -214,6 +218,24 @@ The addon is deep-merged on top of the org baseline (addon values win on conflic
 6. Write generated files to `apps/<vessel>/config/opencode.json` and `apps/<vessel>/config/claude-settings.json`
 
 Fleet locates the crew repo root via `dirname(crew.agents_md)` from the manifest.
+
+### Crew-Relative Writable Paths
+
+Use `crew.writable_paths` to grant every vessel narrowly scoped edit access inside the authoritative crew repository:
+
+```yaml
+crew:
+  agents_md: crew/AGENTS.md
+  writable_paths:
+    - apps/{vessel}/skills/**
+    - openspec/**
+```
+
+Paths are relative to the crew repository root derived from `agents_md`. They may contain the complete `{vessel}` path segment and may end in `/**`; absolute paths and `..` segments are rejected. The placeholder is resolved independently for each generated vessel config, so a vessel can edit its own app-specific skills but not another vessel's skills.
+
+OpenCode receives relative and canonical absolute allows after the broad crew deny because its last matching rule wins. Claude evaluates denies before allows, so Fleet replaces the broad crew deny with concrete denies for non-writable branches and emits only the declared exceptions. Existing external edit allows from `apps/<vessel>/config/agents.json` remain additional exceptions.
+
+This capability requires config composition through `config/agents.json`; legacy shared-cargo injection cannot express a different `{vessel}` policy for each workspace.
 
 ### Generated File Locations
 

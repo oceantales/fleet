@@ -1280,6 +1280,175 @@ test('muster per-app explicit edit allow suppresses topology deny for that sibli
   assert.equal(coreOpenCode.permission.edit['../lanyard/**'], 'deny');
 });
 
+test('muster compiles crew-relative writable paths without opening the rest of crew', async () => {
+  const tempDir = await createTempDir('fleet-muster-writable-');
+  const crewRoot = path.join(tempDir, 'quarterdeck');
+  const kiRoot = path.join(tempDir, 'grapnel');
+  const coreRoot = path.join(tempDir, 'core');
+  const manifestPath = path.join(tempDir, '.fleet.yml');
+
+  for (const repoRoot of [crewRoot, kiRoot, coreRoot]) {
+    await mkdir(path.join(repoRoot, '.git', 'info'), { recursive: true });
+    await writeFile(path.join(repoRoot, '.git', 'info', 'exclude'), '', 'utf8');
+  }
+  await mkdir(path.join(crewRoot, 'config'), { recursive: true });
+  await mkdir(path.join(crewRoot, 'skills', 'openspec'), { recursive: true });
+  await mkdir(path.join(crewRoot, 'openspec', 'changes', 'add-team-report-skill'), { recursive: true });
+  await mkdir(path.join(crewRoot, 'openspec', 'private'), { recursive: true });
+  await mkdir(path.join(crewRoot, 'apps', 'grapnel', 'skills', 'team-report'), { recursive: true });
+  await mkdir(path.join(crewRoot, 'apps', 'grapnel', 'config'), { recursive: true });
+  await mkdir(path.join(crewRoot, 'apps', 'core', 'skills', 'slot'), { recursive: true });
+  await writeFile(path.join(crewRoot, 'AGENTS.md'), '# crew\n', 'utf8');
+  await writeFile(path.join(crewRoot, 'apps', 'grapnel', 'AGENTS.md'), '# grapnel\n', 'utf8');
+  await writeFile(path.join(crewRoot, 'skills', 'openspec', 'SKILL.md'), '# shared\n', 'utf8');
+  await writeFile(path.join(crewRoot, 'apps', 'grapnel', 'skills', 'team-report', 'SKILL.md'), '# app\n', 'utf8');
+  await writeFile(path.join(crewRoot, 'apps', 'core', 'skills', 'slot', 'SKILL.md'), '# other app\n', 'utf8');
+  await writeFile(path.join(crewRoot, 'openspec', 'changes', 'add-team-report-skill', 'tasks.md'), '# tasks\n', 'utf8');
+  await writeFile(path.join(crewRoot, 'openspec', 'private', 'secret.md'), '# secret\n', 'utf8');
+  await writeFile(
+    path.join(crewRoot, 'config', 'agents.json'),
+    `${JSON.stringify({
+      read: { '*': 'allow' },
+      edit: { '*': 'allow' },
+      external_directory: { '*': 'deny' },
+    }, null, 2)}\n`,
+    'utf8',
+  );
+  await writeFile(
+    path.join(crewRoot, 'apps', 'grapnel', 'config', 'agents.json'),
+    `${JSON.stringify({
+      edit: {
+        '../quarterdeck/apps/grapnel/AGENTS.md': 'allow',
+        '../quarterdeck/openspec/private/**': 'deny',
+      },
+    }, null, 2)}\n`,
+    'utf8',
+  );
+
+  const fleetCrew = {
+    assistants: ['claude', 'opencode'],
+    agents: [],
+    commands: [],
+    skills: [],
+    agents_md: path.join(crewRoot, 'AGENTS.md'),
+    claude_md: null,
+    writable_paths: ['apps/{vessel}/skills/**', 'openspec/**'],
+    cargo: {
+      opencode: { source: path.join(crewRoot, 'config', 'opencode.json'), target: 'opencode.json' },
+      claude_settings: {
+        source: path.join(crewRoot, 'config', 'claude-settings.json'),
+        target: '.claude/settings.local.json',
+      },
+    },
+    coupled: [['grapnel', 'quarterdeck']],
+  };
+  const vessels = [
+    { name: 'grapnel', target: kiRoot, source: manifestPath },
+    { name: 'core', target: coreRoot, source: manifestPath },
+    { name: 'quarterdeck', target: crewRoot, source: manifestPath },
+  ];
+
+  await musterVessels(vessels, { fleetCrew, rootManifestPath: manifestPath });
+
+  const opencodePath = path.join(crewRoot, 'apps', 'grapnel', 'config', 'opencode.json');
+  const claudePath = path.join(crewRoot, 'apps', 'grapnel', 'config', 'claude-settings.json');
+  const opencode = JSON.parse(await readFile(opencodePath, 'utf8'));
+  const claude = JSON.parse(await readFile(claudePath, 'utf8'));
+  const crewRelative = '../quarterdeck/**';
+  const crewAbsolute = `${crewRoot}/**`;
+  const relativeSkill = '../quarterdeck/apps/grapnel/skills/**';
+  const absoluteSkill = `${crewRoot}/apps/grapnel/skills/**`;
+  const relativeOpenSpec = '../quarterdeck/openspec/**';
+  const absoluteOpenSpec = `${crewRoot}/openspec/**`;
+  const editKeys = Object.keys(opencode.permission.edit);
+  const effectiveRule = (rules, candidate) => {
+    let result;
+    for (const [pattern, level] of Object.entries(rules)) {
+      const base = pattern.endsWith('/**') ? pattern.slice(0, -3) : pattern;
+      if (pattern === '*' || candidate === base || (pattern.endsWith('/**') && candidate.startsWith(`${base}/`))) {
+        result = level;
+      }
+    }
+    return result;
+  };
+
+  assert.equal(opencode.permission.edit[crewRelative], 'deny');
+  assert.equal(opencode.permission.edit[crewAbsolute], 'deny');
+  assert.equal(opencode.permission.edit[relativeSkill], 'allow');
+  assert.equal(opencode.permission.edit[absoluteSkill], 'allow');
+  assert.equal(opencode.permission.edit[relativeOpenSpec], 'allow');
+  assert.equal(opencode.permission.edit[absoluteOpenSpec], 'allow');
+  assert.equal(effectiveRule(opencode.permission.external_directory, crewRelative), 'allow');
+  assert.equal(effectiveRule(opencode.permission.external_directory, crewAbsolute), 'allow');
+  assert.ok(editKeys.indexOf(crewRelative) < editKeys.indexOf(relativeSkill));
+  assert.ok(editKeys.indexOf(crewAbsolute) < editKeys.indexOf(absoluteSkill));
+  assert.equal(opencode.permission.edit['../quarterdeck/apps/grapnel/AGENTS.md'], 'allow');
+  assert.equal(opencode.permission.edit[path.join(crewRoot, 'apps', 'grapnel', 'AGENTS.md')], 'allow');
+  assert.equal(
+    effectiveRule(opencode.permission.edit, '../quarterdeck/apps/grapnel/skills/team-report/SKILL.md'),
+    'allow',
+  );
+  assert.equal(
+    effectiveRule(opencode.permission.edit, path.join(crewRoot, 'apps', 'grapnel', 'skills', 'team-report', 'SKILL.md')),
+    'allow',
+  );
+  assert.equal(
+    effectiveRule(opencode.permission.edit, '../quarterdeck/openspec/changes/add-team-report-skill/tasks.md'),
+    'allow',
+  );
+  assert.equal(
+    effectiveRule(opencode.permission.edit, path.join(crewRoot, 'openspec', 'changes', 'add-team-report-skill', 'tasks.md')),
+    'allow',
+  );
+  assert.equal(effectiveRule(opencode.permission.edit, '../quarterdeck/apps/core/skills/slot/SKILL.md'), 'deny');
+  assert.equal(effectiveRule(opencode.permission.edit, '../quarterdeck/skills/openspec/SKILL.md'), 'deny');
+  assert.equal(effectiveRule(opencode.permission.edit, '../quarterdeck/config/agents.json'), 'deny');
+  assert.equal(effectiveRule(opencode.permission.edit, '../quarterdeck/apps/grapnel/config/opencode.json'), 'deny');
+  assert.equal(effectiveRule(opencode.permission.edit, '../quarterdeck/openspec/private/secret.md'), 'deny');
+  assert.equal(effectiveRule(opencode.permission.edit, path.join(crewRoot, 'openspec', 'private', 'secret.md')), 'deny');
+
+  assert.ok(claude.permissions.allow.includes(`Edit(${relativeSkill})`));
+  assert.ok(claude.permissions.allow.includes(`Write(${relativeSkill})`));
+  assert.ok(claude.permissions.allow.includes(`MultiEdit(${relativeSkill})`));
+  assert.ok(claude.permissions.allow.includes(`Edit(/${absoluteSkill})`));
+  assert.ok(claude.permissions.allow.includes(`Edit(${relativeOpenSpec})`));
+  assert.ok(claude.permissions.allow.includes(`Edit(/${absoluteOpenSpec})`));
+  assert.ok(claude.permissions.allow.includes('Edit(../quarterdeck/apps/grapnel/AGENTS.md)'));
+  assert.ok(!claude.permissions.deny.includes(`Edit(${crewRelative})`));
+  assert.ok(claude.permissions.deny.includes('Edit(../quarterdeck/apps/core/**)'));
+  assert.ok(claude.permissions.deny.includes('Edit(../quarterdeck/skills/**)'));
+  assert.ok(claude.permissions.deny.includes('Edit(../quarterdeck/config/**)'));
+  assert.ok(claude.permissions.deny.includes('Edit(../quarterdeck/apps/grapnel/config/**)'));
+  assert.ok(claude.permissions.deny.includes('Write(../quarterdeck/apps/grapnel/config/**)'));
+  assert.ok(claude.permissions.deny.includes('MultiEdit(../quarterdeck/apps/grapnel/config/**)'));
+  assert.ok(claude.permissions.deny.includes('Edit(../quarterdeck/openspec/private/**)'));
+  assert.ok(claude.permissions.deny.includes(`Edit(/${crewRoot}/openspec/private/**)`));
+  assert.ok(claude.permissions.additionalDirectories.includes(crewRoot));
+
+  const coreOpenCode = JSON.parse(
+    await readFile(path.join(crewRoot, 'apps', 'core', 'config', 'opencode.json'), 'utf8'),
+  );
+  assert.equal(
+    effectiveRule(coreOpenCode.permission.edit, '../quarterdeck/apps/core/skills/slot/SKILL.md'),
+    'allow',
+  );
+  assert.equal(
+    effectiveRule(coreOpenCode.permission.edit, '../quarterdeck/apps/grapnel/skills/team-report/SKILL.md'),
+    'deny',
+  );
+
+  const crewVesselOpenCode = JSON.parse(
+    await readFile(path.join(crewRoot, 'apps', 'quarterdeck', 'config', 'opencode.json'), 'utf8'),
+  );
+  assert.equal(crewVesselOpenCode.permission.edit?.['./**'], undefined);
+
+  const firstOpenCode = await readFile(opencodePath, 'utf8');
+  const firstClaude = await readFile(claudePath, 'utf8');
+  await musterVessels(vessels, { fleetCrew, rootManifestPath: manifestPath });
+  assert.equal(await readFile(opencodePath, 'utf8'), firstOpenCode);
+  assert.equal(await readFile(claudePath, 'utf8'), firstClaude);
+});
+
 test('muster composition writes baseline to root-level config/opencode.json and config/claude-settings.json', async () => {
   const tempDir = await createTempDir('fleet-muster-compose-');
   const source = await setupCrewSources(tempDir);

@@ -297,6 +297,322 @@ async function applyCrewInitVesselConventions(vessel, fleetCrew, rootManifestPat
   return vesselCrew;
 }
 
+function toPosixPath(value) {
+  return value.split(path.sep).join('/');
+}
+
+function appendObjectRule(rules, pattern, level) {
+  delete rules[pattern];
+  rules[pattern] = level;
+}
+
+function resolveCrewEditPath(crewRepoRoot, vessel, configuredPath, { crewRelative = false } = {}) {
+  if (typeof configuredPath !== 'string' || configuredPath.trim().length === 0) {
+    return null;
+  }
+
+  const normalized = configuredPath.trim().replaceAll('\\', '/');
+  const subtree = normalized.endsWith('/**');
+  const basePattern = subtree ? normalized.slice(0, -3) : normalized;
+  if (basePattern.includes('*') || basePattern.includes('?') || basePattern.includes('[')) {
+    return null;
+  }
+
+  const expanded = crewRelative ? basePattern.replaceAll('{vessel}', vessel.name) : basePattern;
+  const absoluteBase = crewRelative
+    ? path.resolve(crewRepoRoot, expanded)
+    : path.resolve(vessel.target, expanded);
+  const relativeToCrew = path.relative(crewRepoRoot, absoluteBase);
+  if (
+    relativeToCrew === '..'
+    || relativeToCrew.startsWith(`..${path.sep}`)
+    || path.isAbsolute(relativeToCrew)
+  ) {
+    return null;
+  }
+
+  const suffix = subtree ? '/**' : '';
+  const relativeBase = path.relative(vessel.target, absoluteBase) || '.';
+  return {
+    absoluteBase,
+    crewPath: toPosixPath(relativeToCrew),
+    subtree,
+    relativePattern: `${toPosixPath(relativeBase)}${suffix}`,
+    absolutePattern: `${toPosixPath(absoluteBase)}${suffix}`,
+  };
+}
+
+function resolveCrewEditPaths(crewRepoRoot, vessel, writablePaths, mergedAgents) {
+  const resolved = [];
+  const seen = new Set();
+  const add = (entry) => {
+    if (!entry) {
+      return;
+    }
+    const key = `${entry.absolutePattern}\u0000${entry.subtree}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      resolved.push(entry);
+    }
+  };
+
+  for (const writablePath of writablePaths) {
+    add(resolveCrewEditPath(crewRepoRoot, vessel, writablePath, { crewRelative: true }));
+  }
+
+  if (mergedAgents?.edit && typeof mergedAgents.edit === 'object') {
+    for (const [pattern, level] of Object.entries(mergedAgents.edit)) {
+      if (level !== 'allow' || (!pattern.startsWith('../') && !path.isAbsolute(pattern))) {
+        continue;
+      }
+      add(resolveCrewEditPath(crewRepoRoot, vessel, pattern));
+    }
+  }
+
+  return resolved;
+}
+
+function crewPathIsWritable(relativePath, writablePaths) {
+  return writablePaths.some((entry) => (
+    entry.subtree
+      ? relativePath === entry.crewPath || relativePath.startsWith(`${entry.crewPath}/`)
+      : relativePath === entry.crewPath
+  ));
+}
+
+function exactCrewPathIsWritable(relativePath, writablePaths) {
+  return writablePaths.some((entry) => !entry.subtree && relativePath === entry.crewPath);
+}
+
+function crewPathContainsWritable(relativePath, writablePaths) {
+  return writablePaths.some((entry) => (
+    relativePath.length === 0 || entry.crewPath.startsWith(`${relativePath}/`)
+  ));
+}
+
+async function collectClaudeCrewDenials(
+  crewRepoRoot,
+  vessels,
+  vessel,
+  writablePaths,
+  cargoEntries,
+) {
+  const virtualDirectories = new Set(['apps', 'config', 'skills']);
+  const virtualFiles = new Set();
+  for (const assistant of ['claude', 'opencode', 'codex', 'gemini', 'hermes']) {
+    virtualDirectories.add(`.${assistant}`);
+  }
+  for (const candidate of vessels) {
+    virtualDirectories.add(`apps/${candidate.name}`);
+    virtualDirectories.add(`apps/${candidate.name}/config`);
+  }
+  virtualDirectories.add(`apps/${vessel.name}`);
+  for (const directory of ['agents', 'commands', 'config', 'plugins', 'skills']) {
+    virtualDirectories.add(`apps/${vessel.name}/${directory}`);
+  }
+  virtualFiles.add(`apps/${vessel.name}/AGENTS.md`);
+
+  for (const cargoEntry of Object.values(cargoEntries || {})) {
+    const target = (cargoEntry.target ?? cargoEntry).replaceAll('\\', '/').replace(/^\.\//, '');
+    const segments = target.split('/').filter(Boolean);
+    for (let i = 1; i < segments.length; i += 1) {
+      virtualDirectories.add(segments.slice(0, i).join('/'));
+    }
+    let sourceIsDirectory = false;
+    try {
+      sourceIsDirectory = (await stat(cargoEntry.source ?? cargoEntry)).isDirectory();
+    } catch (error) {
+      if (error?.code !== 'ENOENT') {
+        throw error;
+      }
+    }
+    const normalizedTarget = segments.join('/');
+    if (sourceIsDirectory) {
+      virtualDirectories.add(normalizedTarget);
+    } else {
+      virtualFiles.add(normalizedTarget);
+    }
+  }
+
+  const denials = [];
+  const visit = async (absoluteDirectory, relativeDirectory = '') => {
+    const entries = new Map();
+    try {
+      for (const entry of await readdir(absoluteDirectory, { withFileTypes: true })) {
+        entries.set(entry.name, entry.isDirectory());
+      }
+    } catch (error) {
+      if (error?.code !== 'ENOENT') {
+        throw error;
+      }
+    }
+
+    for (const virtualDirectory of virtualDirectories) {
+      if (path.posix.dirname(virtualDirectory) === (relativeDirectory || '.')) {
+        entries.set(path.posix.basename(virtualDirectory), true);
+      }
+    }
+    for (const virtualFile of virtualFiles) {
+      if (path.posix.dirname(virtualFile) === (relativeDirectory || '.')) {
+        entries.set(path.posix.basename(virtualFile), false);
+      }
+    }
+
+    for (const [name, isDirectory] of Array.from(entries).sort(([left], [right]) => left.localeCompare(right))) {
+      const relativePath = relativeDirectory ? `${relativeDirectory}/${name}` : name;
+      if (isDirectory && exactCrewPathIsWritable(relativePath, writablePaths)) {
+        await visit(path.join(absoluteDirectory, name), relativePath);
+        continue;
+      }
+      if (crewPathIsWritable(relativePath, writablePaths)) {
+        continue;
+      }
+      if (isDirectory && crewPathContainsWritable(relativePath, writablePaths)) {
+        await visit(path.join(absoluteDirectory, name), relativePath);
+        continue;
+      }
+      denials.push({ relativePath, isDirectory });
+    }
+  };
+
+  await visit(crewRepoRoot);
+  return denials;
+}
+
+function toClaudeAbsolutePattern(absolutePattern) {
+  return `/${absolutePattern}`;
+}
+
+async function applyCrewWritablePolicy({
+  opencodeConfig,
+  claudeConfig,
+  crewRepoRoot,
+  vessel,
+  vessels,
+  writablePaths,
+  mergedAgents,
+  cargoEntries,
+}) {
+  if (
+    writablePaths.length === 0
+    || path.resolve(vessel.target) === path.resolve(crewRepoRoot)
+  ) {
+    return;
+  }
+
+  const resolvedWritable = resolveCrewEditPaths(
+    crewRepoRoot,
+    vessel,
+    writablePaths,
+    mergedAgents,
+  );
+  const crewRelativeBase = toPosixPath(path.relative(vessel.target, crewRepoRoot));
+  const crewRelativePattern = `${crewRelativeBase}/**`;
+  const crewAbsolutePattern = `${toPosixPath(path.resolve(crewRepoRoot))}/**`;
+
+  opencodeConfig.permission ||= {};
+  opencodeConfig.permission.external_directory ||= {};
+  opencodeConfig.permission.edit ||= {};
+  appendObjectRule(opencodeConfig.permission.external_directory, crewRelativePattern, 'allow');
+  appendObjectRule(opencodeConfig.permission.external_directory, crewAbsolutePattern, 'allow');
+  if (mergedAgents?.external_directory && typeof mergedAgents.external_directory === 'object') {
+    for (const [pattern, level] of Object.entries(mergedAgents.external_directory)) {
+      // Keep the catch-all before crew exceptions; OpenCode applies the last match.
+      if (pattern !== '*' && ['deny', 'ask'].includes(level)) {
+        appendObjectRule(opencodeConfig.permission.external_directory, pattern, level);
+      }
+    }
+  }
+  appendObjectRule(opencodeConfig.permission.edit, crewRelativePattern, 'deny');
+  appendObjectRule(opencodeConfig.permission.edit, crewAbsolutePattern, 'deny');
+  for (const entry of resolvedWritable) {
+    appendObjectRule(opencodeConfig.permission.edit, entry.relativePattern, 'allow');
+    appendObjectRule(opencodeConfig.permission.edit, entry.absolutePattern, 'allow');
+  }
+  if (mergedAgents?.edit && typeof mergedAgents.edit === 'object') {
+    for (const [pattern, level] of Object.entries(mergedAgents.edit)) {
+      if (!['deny', 'ask'].includes(level)) {
+        continue;
+      }
+      appendObjectRule(opencodeConfig.permission.edit, pattern, level);
+      if (pattern.startsWith('../') || path.isAbsolute(pattern)) {
+        const resolved = resolveCrewEditPath(crewRepoRoot, vessel, pattern);
+        if (resolved) {
+          appendObjectRule(opencodeConfig.permission.edit, resolved.relativePattern, level);
+          appendObjectRule(opencodeConfig.permission.edit, resolved.absolutePattern, level);
+        }
+      }
+    }
+  }
+
+  claudeConfig.permissions ||= { allow: [], deny: [], ask: [] };
+  const broadClaudeRules = new Set();
+  for (const capability of ['Edit', 'Write', 'MultiEdit']) {
+    broadClaudeRules.add(`${capability}(${crewRelativePattern})`);
+    broadClaudeRules.add(`${capability}(${toClaudeAbsolutePattern(crewAbsolutePattern)})`);
+  }
+  claudeConfig.permissions.allow = claudeConfig.permissions.allow.filter(
+    (entry) => !broadClaudeRules.has(entry),
+  );
+  claudeConfig.permissions.deny = claudeConfig.permissions.deny.filter(
+    (entry) => !broadClaudeRules.has(entry),
+  );
+
+  const claudeAllows = new Set(claudeConfig.permissions.allow);
+  claudeAllows.add(`Read(${crewRelativePattern})`);
+  claudeAllows.add(`Read(${toClaudeAbsolutePattern(crewAbsolutePattern)})`);
+  for (const entry of resolvedWritable) {
+    for (const capability of ['Edit', 'Write', 'MultiEdit']) {
+      claudeAllows.add(`${capability}(${entry.relativePattern})`);
+      claudeAllows.add(`${capability}(${toClaudeAbsolutePattern(entry.absolutePattern)})`);
+    }
+  }
+
+  const claudeDenies = new Set(claudeConfig.permissions.deny);
+  const denials = await collectClaudeCrewDenials(
+    crewRepoRoot,
+    vessels,
+    vessel,
+    resolvedWritable,
+    cargoEntries,
+  );
+  for (const denial of denials) {
+    const suffix = denial.isDirectory ? '/**' : '';
+    const absolutePattern = `${toPosixPath(path.join(crewRepoRoot, denial.relativePath))}${suffix}`;
+    const relativePattern = `${toPosixPath(path.relative(vessel.target, path.join(crewRepoRoot, denial.relativePath)))}${suffix}`;
+    for (const capability of ['Edit', 'Write', 'MultiEdit']) {
+      claudeDenies.add(`${capability}(${relativePattern})`);
+      claudeDenies.add(`${capability}(${toClaudeAbsolutePattern(absolutePattern)})`);
+    }
+  }
+
+  const claudeAsks = new Set(claudeConfig.permissions.ask);
+  if (mergedAgents?.edit && typeof mergedAgents.edit === 'object') {
+    for (const [pattern, level] of Object.entries(mergedAgents.edit)) {
+      if (!['deny', 'ask'].includes(level) || (!pattern.startsWith('../') && !path.isAbsolute(pattern))) {
+        continue;
+      }
+      const resolved = resolveCrewEditPath(crewRepoRoot, vessel, pattern);
+      if (!resolved) {
+        continue;
+      }
+      const target = level === 'deny' ? claudeDenies : claudeAsks;
+      for (const capability of ['Edit', 'Write', 'MultiEdit']) {
+        target.add(`${capability}(${resolved.relativePattern})`);
+        target.add(`${capability}(${toClaudeAbsolutePattern(resolved.absolutePattern)})`);
+      }
+    }
+  }
+
+  claudeConfig.permissions.allow = Array.from(claudeAllows).sort();
+  claudeConfig.permissions.deny = Array.from(claudeDenies).sort();
+  claudeConfig.permissions.ask = Array.from(claudeAsks).sort();
+  claudeConfig.permissions.additionalDirectories = Array.from(new Set([
+    ...(claudeConfig.permissions.additionalDirectories || []),
+    crewRepoRoot,
+  ])).sort();
+}
+
 /**
  * Inject computed cross-vessel permissions into OpenCode and Claude cargo config files.
  *
@@ -598,6 +914,20 @@ async function composeVesselConfigs(vessels, fleetCrew, options, summary) {
         `[warn] ${vessel.name}: preserving topology for ${names.join(', ')} (not in local fleet manifest)`,
       );
     }
+
+    const vesselFleetCrew = vessel.fleetCrew ?? fleetCrew;
+    const vesselCrew = resolveCrewForVessel(vesselFleetCrew, vessel.crew);
+    const writableCrewRoot = deriveCrewRootFromConfiguredPaths(vesselFleetCrew) ?? crewRepoRoot;
+    await applyCrewWritablePolicy({
+      opencodeConfig,
+      claudeConfig,
+      crewRepoRoot: writableCrewRoot,
+      vessel,
+      vessels,
+      writablePaths: vesselCrew.writable_paths,
+      mergedAgents,
+      cargoEntries: vesselCrew.cargo,
+    });
 
     generatedCargoSources.set(vessel.name, {
       opencode: opencodePath,

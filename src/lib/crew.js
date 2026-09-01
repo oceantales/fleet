@@ -125,6 +125,8 @@ export function resolveCrewForVessel(fleetCrew, vesselCrew, assistants = []) {
   const vesselPlugins = toArray(vesselCrew?.plugins);
   const fleetLogbooks = toArray(fleetCrew?.logbooks);
   const vesselLogbooks = toArray(vesselCrew?.logbooks);
+  const fleetWritablePaths = toArray(fleetCrew?.writable_paths);
+  const vesselWritablePaths = toArray(vesselCrew?.writable_paths);
   const fleetBlocks = Array.isArray(fleetCrew?.blocks) ? fleetCrew.blocks : [];
   const vesselBlocks = Array.isArray(vesselCrew?.blocks) ? vesselCrew.blocks : [];
   const fleetExcludes = Array.isArray(fleetCrew?.excludes) ? fleetCrew.excludes : [];
@@ -139,6 +141,7 @@ export function resolveCrewForVessel(fleetCrew, vesselCrew, assistants = []) {
     agents_md: vesselCrew?.agents_md ?? fleetCrew?.agents_md ?? null,
     claude_md: vesselCrew?.claude_md ?? fleetCrew?.claude_md ?? null,
     cargo: mergeCargo(fleetCrew?.cargo, vesselCrew?.cargo),
+    writable_paths: mergePathListsWithPrecedence(fleetWritablePaths, vesselWritablePaths),
     logbooks: mergeLogbooks(fleetLogbooks, vesselLogbooks),
     coupled: mergeCoupled(fleetCrew?.coupled, vesselCrew?.coupled),
     blocks: mergeBlocksById(fleetBlocks, vesselBlocks),
