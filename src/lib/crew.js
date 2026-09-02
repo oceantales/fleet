@@ -1,5 +1,24 @@
 import path from 'path';
 
+import { VESSEL_PLACEHOLDER, expandVesselPlaceholder, hasVesselPlaceholder } from './paths.js';
+
+/**
+ * Pick the effective instruction path for a vessel, expanding `{vessel}` in a
+ * fleet-level template. A vessel-level value always wins and is never templated.
+ *
+ * A fleet-level value without the placeholder names one shared file and is no
+ * longer distributed; muster reports it as obsolete.
+ */
+function resolveInstructionPath(vesselValue, fleetValue, vesselName) {
+  if (typeof vesselValue === 'string' && vesselValue.trim().length > 0) {
+    return vesselValue;
+  }
+  if (!hasVesselPlaceholder(fleetValue)) {
+    return null;
+  }
+  return vesselName ? expandVesselPlaceholder(fleetValue, vesselName) : null;
+}
+
 export function toArray(value) {
   if (Array.isArray(value)) {
     return value;
@@ -109,7 +128,16 @@ function mergeExcludes(fleetExcludes = [], vesselExcludes = []) {
   return Array.from(new Set([...fleetExcludes, ...vesselExcludes]));
 }
 
-export function resolveCrewForVessel(fleetCrew, vesselCrew, assistants = []) {
+/**
+ * Merge fleet-level and vessel-level crew configuration for one vessel.
+ *
+ * @param {object|null} fleetCrew
+ * @param {object|null} vesselCrew
+ * @param {string[]} [assistants]
+ * @param {string|null} [vesselName] - Required to expand `{vessel}` in a
+ *   fleet-level `agents_md` / `claude_md`.
+ */
+export function resolveCrewForVessel(fleetCrew, vesselCrew, assistants = [], vesselName = null) {
   const effectiveAssistants =
     assistants.length > 0
       ? [...assistants]
@@ -138,8 +166,8 @@ export function resolveCrewForVessel(fleetCrew, vesselCrew, assistants = []) {
     commands: mergePathListsWithPrecedence(fleetCommands, vesselCommands),
     skills: mergeSkillsByDirectoryName(fleetSkills, vesselSkills),
     plugins: mergePluginsByDirectoryName(fleetPlugins, vesselPlugins),
-    agents_md: vesselCrew?.agents_md ?? fleetCrew?.agents_md ?? null,
-    claude_md: vesselCrew?.claude_md ?? fleetCrew?.claude_md ?? null,
+    agents_md: resolveInstructionPath(vesselCrew?.agents_md, fleetCrew?.agents_md, vesselName),
+    claude_md: resolveInstructionPath(vesselCrew?.claude_md, fleetCrew?.claude_md, vesselName),
     cargo: mergeCargo(fleetCrew?.cargo, vesselCrew?.cargo),
     writable_paths: mergePathListsWithPrecedence(fleetWritablePaths, vesselWritablePaths),
     logbooks: mergeLogbooks(fleetLogbooks, vesselLogbooks),
@@ -151,13 +179,45 @@ export function resolveCrewForVessel(fleetCrew, vesselCrew, assistants = []) {
 
 export { mergeCargo, mergeLogbooks, mergeCoupled };
 
+/**
+ * Derive the crew repo root from a templated instruction path.
+ *
+ * The rest of the crew layout is addressed as `<root>/apps/<vessel>/...`, so a
+ * template is anchored by the `apps` segment directly before `{vessel}`; the
+ * root is that segment's parent. Templates shaped differently yield null and
+ * fall through to the directory conventions.
+ */
+function deriveCrewRootFromInstructionTemplate(value) {
+  if (!hasVesselPlaceholder(value)) {
+    return null;
+  }
+  const segments = value.replaceAll('\\', '/').split('/');
+  const vesselIndex = segments.indexOf(VESSEL_PLACEHOLDER);
+  if (vesselIndex < 1 || segments[vesselIndex - 1] !== 'apps') {
+    return null;
+  }
+  // Callers always pass an absolute, already-resolved path, so the slice keeps
+  // the leading empty segment and rejoins as an absolute path. A relative
+  // template would slice to nothing; return null rather than claim the root.
+  return segments.slice(0, vesselIndex - 1).join('/') || null;
+}
+
+/**
+ * Derive the crew repository root from configured crew source paths.
+ *
+ * `agents_md` is deliberately not consulted: a fleet-level value is templated
+ * and names no single directory, and a per-vessel value points inside
+ * `apps/<vessel>/`, two segments below the root.
+ */
 export function deriveCrewRootFromConfiguredPaths(crewContext) {
   if (!crewContext || typeof crewContext !== 'object') {
     return null;
   }
 
-  if (typeof crewContext.agents_md === 'string' && crewContext.agents_md.trim().length > 0) {
-    return path.dirname(crewContext.agents_md);
+  const fromTemplate = deriveCrewRootFromInstructionTemplate(crewContext.agents_md)
+    ?? deriveCrewRootFromInstructionTemplate(crewContext.claude_md);
+  if (fromTemplate) {
+    return fromTemplate;
   }
 
   const directoryConventions = [
@@ -176,7 +236,11 @@ export function deriveCrewRootFromConfiguredPaths(crewContext) {
     }
   }
 
-  if (typeof crewContext.claude_md === 'string' && crewContext.claude_md.trim().length > 0) {
+  if (
+    typeof crewContext.claude_md === 'string'
+    && crewContext.claude_md.trim().length > 0
+    && !hasVesselPlaceholder(crewContext.claude_md)
+  ) {
     const normalizedPath = crewContext.claude_md.replace(/[\\/]+$/, '');
     if (path.basename(normalizedPath) === 'CLAUDE.md') {
       return path.dirname(normalizedPath);

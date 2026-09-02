@@ -1,6 +1,6 @@
 {
   "name": "@oceantales/fleet",
-  "version": "1.9.1",
+  "version": "2.0.0",
   "description": "Lightweight CLI to manage a fleet of git repositories",
   "type": "module",
   "bin": {

@@ -97,7 +97,7 @@ export async function listLogbooks(
   });
 
   for (const vessel of scopedVessels) {
-    const crew = resolveCrewForVessel(vessel.fleetCrew ?? fleetCrew, vessel.crew);
+    const crew = resolveCrewForVessel(vessel.fleetCrew ?? fleetCrew, vessel.crew, [], vessel.name);
     const logbooks = crew.logbooks;
 
     console.log(`${vessel.name}:`);
@@ -134,7 +134,7 @@ export async function searchLogbooks(
       continue;
     }
 
-    const crew = resolveCrewForVessel(vessel.fleetCrew ?? fleetCrew, vessel.crew);
+    const crew = resolveCrewForVessel(vessel.fleetCrew ?? fleetCrew, vessel.crew, [], vessel.name);
     for (const logbookPath of crew.logbooks) {
       const logbookDir = path.join(vessel.target, logbookPath);
       if (!(await pathExists(logbookDir))) {

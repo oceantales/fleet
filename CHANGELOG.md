@@ -4,6 +4,27 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-09-02
+### Added
+- Fleet-level `crew.agents_md` and `crew.claude_md` now accept the `{vessel}` placeholder as a complete path segment, so the mandatory per-vessel instruction file is declared once instead of repeated in every vessel entry.
+- Added the block directive `<!-- FLEET:BLOCK <ID> -->`. Authors place it in `apps/<vessel>/AGENTS.md` to mark where a block belongs, and `fleet crew muster` renders `apps/<vessel>/AGENTS.<hostname>.md` with the bodies filled in.
+
+### Changed
+- **BREAKING** A fleet-level `agents_md` without `{vessel}` names one shared file, is reported as obsolete, and is no longer distributed to vessel roots. Every vessel now has its own mandatory instruction file; add `{vessel}` to keep one fleet-level declaration.
+- **BREAKING** `fleet crew muster` no longer writes `apps/<vessel>/AGENTS.md`. Block bodies live only in the rendered host variant, which is always the symlink target. An expanded `<!-- ID:START -->…<!-- ID:END -->` pair left in a versioned file is reported and passed through verbatim — never refreshed, emptied, or stripped — and counts as that block's placement. Replace each pair with its directive to resume updates; repos can migrate one vessel at a time.
+- The rendered host variant is now produced whenever the versioned file exists, not only when a host-specific block resolves, and is always the vessel's `AGENTS.md` symlink target.
+- The crew repository root is derived from the configured crew source paths (`agents`, `commands`, `skills`, or a `config/` cargo source) rather than from `agents_md`. This also enables config composition and `--fit-out` for fleets that set no fleet-level `agents_md`.
+- The crew vessel is no longer excluded from the `apps/<vessel>/AGENTS.md` convention; it is a distribution target like any other vessel.
+- `fleet crew muster --fit-out` writes a directive-only stub instead of one with expanded block bodies.
+- `fleet crew muster --dry-run` now reports unplaced blocks and un-migrated legacy pairs instead of only logging the planned render.
+
+### Fixed
+- Fixed crew repo root derivation when only per-vessel `agents_md` values were configured. The vessel path was treated as the crew root, so blocks were written to `apps/<vessel>/apps/<vessel>/AGENTS.md`, host variants were never rendered, and vessel `AGENTS.md` symlinks broke.
+- The fleet topology block no longer reports `Agents/crew repo: not configured` for fleets that declare their crew root through directory conventions rather than `agents_md`.
+- `fleet crew muster --fit-out` no longer returns silently without creating a stub when no fleet-level `agents_md` is set.
+- A vessel is no longer symlinked to a host variant that was never rendered, which previously left a broken `AGENTS.md` link when a host had no block source.
+- Block directives are now recognised in CRLF files.
+
 ## [1.9.1] - 2026-07-30
 ### Fixed
 - Claude permission compilation now preserves filesystem-root paths such as `/tmp/**` by emitting Claude's `//tmp/**` absolute-path syntax.

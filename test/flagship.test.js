@@ -43,7 +43,7 @@ test('fails closed on an unknown content-hub flagship', () => {
 
 test('builds topology block only for fleets carrying content-hub', () => {
   const block = buildFleetTopologyBlock({
-    fleetCrew: { agents_md: '/fleet/agents/AGENTS.md' },
+    fleetCrew: { agents: ['/fleet/agents/agents'] },
     vessels: [vessel('helm', 'helm'), vessel('content-hub', 'content-hub', 'helm')],
   });
   assert.match(block, /Agents\/crew repo: \/fleet\/agents/);
@@ -53,9 +53,17 @@ test('builds topology block only for fleets carrying content-hub', () => {
   assert.equal(buildFleetTopologyBlock({ fleetCrew: {}, vessels: [vessel('app', 'app')] }), null);
 });
 
+test('names the crew repo from directory conventions when agents_md is unset', () => {
+  const block = buildFleetTopologyBlock({
+    fleetCrew: { agents: ['/fleet/agents/agents'], agents_md: null },
+    vessels: [vessel('helm', 'helm'), vessel('content-hub', 'content-hub', 'helm')],
+  });
+  assert.match(block, /Agents\/crew repo: \/fleet\/agents$/m);
+});
+
 test('identifies base-only fleets and prohibits sphere-confidential writes', () => {
   const block = buildFleetTopologyBlock({
-    fleetCrew: { agents_md: '/fleet/agents/AGENTS.md' },
+    fleetCrew: { agents: ['/fleet/agents/agents'] },
     vessels: [vessel('content-hub', 'content-hub')],
   });
   assert.match(block, /Flagship overlay: none \(base-only fleet\)/);

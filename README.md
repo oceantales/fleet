@@ -213,8 +213,8 @@ crew:
   agents: crew/agents/
   commands: crew/commands/
   skills: crew/skills/
-  agents_md: crew/AGENTS.md
-  claude_md: crew/CLAUDE.md
+  agents_md: crew/apps/{vessel}/AGENTS.md
+  claude_md: crew/apps/{vessel}/CLAUDE.md
   writable_paths:
     - apps/{vessel}/skills/**
     - openspec/**
@@ -242,7 +242,9 @@ Crew repos should include `config/agents.json` as the abstract permission baseli
 - `apps/<vessel>/config/opencode.json`
 - `apps/<vessel>/config/claude-settings.json`
 
-Each vessel may add optional overrides in `apps/<vessel>/config/agents.json`; Fleet merges them on top of the org baseline before compilation. Fleet locates the crew repo root via the `agents_md` path in the fleet crew config — `dirname(agents_md)` is treated as the crew repo root for all composition paths.
+Each vessel may add optional overrides in `apps/<vessel>/config/agents.json`; Fleet merges them on top of the org baseline before compilation. Fleet locates the crew repo root from the configured crew source paths — the `agents`, `commands`, or `skills` directory conventions, or a `config/` cargo source.
+
+`crew.agents_md` and `crew.claude_md` declare the mandatory per-vessel instruction file. At fleet level they carry the `{vessel}` placeholder so one line serves every vessel; a value without it names a single shared file, has no target, and is reported as obsolete. Blocks are not stored in that file: mark their position with `<!-- FLEET:BLOCK <ID> -->` and Fleet renders `apps/<vessel>/AGENTS.<hostname>.md` with the bodies filled in, symlinking the render into the vessel. See `doc/guides/crew-provisioning.md`.
 
 `crew.writable_paths` grants narrowly scoped edit access inside that crew repo. Entries are relative to the crew repo root, may use the `{vessel}` placeholder, and may end in `/**`. Fleet emits both relative and absolute OpenCode rules after the broad crew deny; for Claude it emits deny-first-compatible rules that keep every other crew branch blocked.
 

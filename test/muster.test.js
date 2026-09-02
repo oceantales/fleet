@@ -37,9 +37,24 @@ async function setupCrewSources(rootDir) {
     commandsDir,
     skillsDir,
     cargoOpenSpec,
-    agentsMd: path.join(crewRoot, 'AGENTS.md'),
-    claudeMd: path.join(crewRoot, 'CLAUDE.md'),
+    crewRoot,
+    agentsMd: path.join(crewRoot, 'apps', '{vessel}', 'AGENTS.md'),
+    claudeMd: path.join(crewRoot, 'apps', '{vessel}', 'CLAUDE.md'),
   };
+}
+
+/**
+ * Create the mandatory per-vessel instruction files inside a crew repo and
+ * return their concrete paths.
+ */
+async function setupVesselCrewFiles(crewRoot, vesselName) {
+  const vesselDir = path.join(crewRoot, 'apps', vesselName);
+  await mkdir(vesselDir, { recursive: true });
+  const agentsMd = path.join(vesselDir, 'AGENTS.md');
+  const claudeMd = path.join(vesselDir, 'CLAUDE.md');
+  await writeFile(agentsMd, `# agents for ${vesselName}\n`, 'utf8');
+  await writeFile(claudeMd, `# claude for ${vesselName}\n`, 'utf8');
+  return { agentsMd, claudeMd };
 }
 
 async function setupVesselRepo(rootDir, vesselName) {
@@ -93,9 +108,9 @@ async function setupCrewInitConventionalSources(rootDir, vesselName) {
 }
 
 /**
- * Set up a crew repo where agents_md lives at <crewRoot>/AGENTS.md so that
- * crewRepoRoot = dirname(agents_md) = crewRoot, and injection targets
- * <crewRoot>/apps/<vessel>/AGENTS.md.
+ * Set up a crew repo whose fleet-level agents_md is the vessel template
+ * <crewRoot>/apps/{vessel}/AGENTS.md, so the crew root resolves to crewRoot and
+ * rendering targets <crewRoot>/apps/<vessel>/AGENTS.md.
  */
 async function setupCrewSourcesWithBlocks(rootDir) {
   const crewRoot = path.join(rootDir, 'crew');
@@ -120,7 +135,8 @@ async function setupCrewSourcesWithBlocks(rootDir) {
     commandsDir,
     skillsDir,
     crewRoot,
-    agentsMd: path.join(crewRoot, 'AGENTS.md'),
+    agentsMd: path.join(crewRoot, 'apps', '{vessel}', 'AGENTS.md'),
+    rootAgentsMd: path.join(crewRoot, 'AGENTS.md'),
     securityMd: path.join(configDir, 'security.md'),
   };
 }
@@ -155,6 +171,7 @@ test('muster creates symlinks for agents, commands, skills, root files, and carg
   const tempDir = await createTempDir('fleet-muster-test-');
   const source = await setupCrewSources(tempDir);
   const vesselRoot = await setupVesselRepo(tempDir, 'api');
+  const vesselFiles = await setupVesselCrewFiles(source.crewRoot, 'api');
   const fleetCrew = makeFleetCrew(source);
 
   await musterVessels(
@@ -182,8 +199,8 @@ test('muster creates symlinks for agents, commands, skills, root files, and carg
   await assertSymlinkTarget(path.join(vesselRoot, '.claude', 'skills', 'review'), path.join(source.skillsDir, 'review'));
   await assertSymlinkTarget(path.join(vesselRoot, '.opencode', 'skills', 'review'), path.join(source.skillsDir, 'review'));
 
-  await assertSymlinkTarget(path.join(vesselRoot, 'AGENTS.md'), source.agentsMd);
-  await assertSymlinkTarget(path.join(vesselRoot, 'CLAUDE.md'), source.claudeMd);
+  await assertSymlinkTarget(path.join(vesselRoot, 'AGENTS.md'), vesselFiles.agentsMd);
+  await assertSymlinkTarget(path.join(vesselRoot, 'CLAUDE.md'), vesselFiles.claudeMd);
   await assertSymlinkTarget(path.join(vesselRoot, 'openspec'), source.cargoOpenSpec);
 });
 
@@ -294,18 +311,18 @@ test('muster creates missing conventional vessel AGENTS.md when requested', asyn
   const tempDir = await createTempDir('fleet-muster-fit-out-');
   const vesselRoot = await setupVesselRepo(tempDir, 'api');
   const crewRoot = path.join(tempDir, 'agents');
-  const fleetAgentsMd = path.join(crewRoot, 'AGENTS.md');
   const appAgentsMd = path.join(crewRoot, 'apps', 'api', 'AGENTS.md');
 
   await mkdir(path.join(crewRoot, 'apps'), { recursive: true });
-  await writeFile(fleetAgentsMd, '# fleet agents\n', 'utf8');
 
+  // No agents_md at either level: the conventional crew root next to the
+  // manifest supplies apps/<vessel>/AGENTS.md.
   const fleetCrew = {
     assistants: ['claude'],
     agents: [],
     commands: [],
     skills: [],
-    agents_md: fleetAgentsMd,
+    agents_md: null,
     claude_md: null,
     cargo: {},
     logbooks: [],
@@ -331,18 +348,18 @@ test('muster leaves missing conventional vessel AGENTS.md absent unless requeste
   const tempDir = await createTempDir('fleet-muster-fit-out-');
   const vesselRoot = await setupVesselRepo(tempDir, 'api');
   const crewRoot = path.join(tempDir, 'agents');
-  const fleetAgentsMd = path.join(crewRoot, 'AGENTS.md');
   const appAgentsMd = path.join(crewRoot, 'apps', 'api', 'AGENTS.md');
 
   await mkdir(path.join(crewRoot, 'apps'), { recursive: true });
-  await writeFile(fleetAgentsMd, '# fleet agents\n', 'utf8');
 
+  // No agents_md at either level: the conventional crew root next to the
+  // manifest supplies apps/<vessel>/AGENTS.md.
   const fleetCrew = {
     assistants: ['claude'],
     agents: [],
     commands: [],
     skills: [],
-    agents_md: fleetAgentsMd,
+    agents_md: null,
     claude_md: null,
     cargo: {},
     logbooks: [],
@@ -358,6 +375,66 @@ test('muster leaves missing conventional vessel AGENTS.md absent unless requeste
   assert.equal(await pathExists(appAgentsMd), false);
   assert.equal(await pathExists(path.join(vesselRoot, 'AGENTS.md')), false);
   assert.ok(warns.some((line) => line.includes('agents_md source missing')));
+});
+
+test('muster resolves every vessel from one fleet-level agents_md template', async () => {
+  const tempDir = await createTempDir('fleet-muster-template-');
+  const source = await setupCrewSources(tempDir);
+  const coreRoot = await setupVesselRepo(tempDir, 'core');
+  const dogwatchRoot = await setupVesselRepo(tempDir, 'dogwatch');
+  const coreFiles = await setupVesselCrewFiles(source.crewRoot, 'core');
+  const dogwatchFiles = await setupVesselCrewFiles(source.crewRoot, 'dogwatch');
+
+  // No vessel declares crew.agents_md; the fleet-level template covers both.
+  const fleetCrew = makeFleetCrew(source);
+  const manifestPath = path.join(tempDir, '.fleet.yml');
+
+  const { warns } = await captureOutput(() =>
+    musterVessels(
+      [
+        { name: 'core', target: coreRoot, source: manifestPath },
+        { name: 'dogwatch', target: dogwatchRoot, source: manifestPath },
+      ],
+      { fleetCrew, rootManifestPath: manifestPath },
+    ),
+  );
+
+  await assertSymlinkTarget(path.join(coreRoot, 'AGENTS.md'), coreFiles.agentsMd);
+  await assertSymlinkTarget(path.join(dogwatchRoot, 'AGENTS.md'), dogwatchFiles.agentsMd);
+  assert.ok(
+    !warns.some((line) => line.includes('agents_md source missing')),
+    'both vessels should resolve their own instruction file',
+  );
+});
+
+test('muster warns that a fleet-level agents_md without {vessel} is obsolete', async () => {
+  const tempDir = await createTempDir('fleet-muster-obsolete-');
+  const source = await setupCrewSources(tempDir);
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+  const sharedAgentsMd = path.join(source.crewRoot, 'AGENTS.md');
+
+  const fleetCrew = {
+    ...makeFleetCrew(source),
+    agents_md: sharedAgentsMd,
+    claude_md: null,
+  };
+
+  const { warns } = await captureOutput(() =>
+    musterVessels(
+      [{ name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
+      { fleetCrew },
+    ),
+  );
+
+  assert.ok(
+    warns.some((line) => line.includes('names one shared file and is ignored')),
+    'should report the non-templated fleet-level agents_md',
+  );
+  assert.equal(
+    await pathExists(path.join(vesselRoot, 'AGENTS.md')),
+    false,
+    'the shared file must not be distributed to the vessel root',
+  );
 });
 
 test('muster fills missing vessel crew keys with crew-init vessel conventions', async () => {
@@ -481,6 +558,7 @@ test('git exclude adds entries once without duplicates', async () => {
   const tempDir = await createTempDir('fleet-muster-test-');
   const source = await setupCrewSources(tempDir);
   const vesselRoot = await setupVesselRepo(tempDir, 'api');
+  await setupVesselCrewFiles(source.crewRoot, 'api');
   const fleetCrew = makeFleetCrew(source);
   const vessel = { name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') };
 
@@ -1950,17 +2028,11 @@ test('muster composition does not duplicate plugin entries across runs', async (
 
 // Block injection tests
 
-test('block injection: appended into existing file with no markers', async () => {
-  const tempDir = await createTempDir('fleet-muster-blocks-');
-  const source = await setupCrewSourcesWithBlocks(tempDir);
-  const vesselRoot = await setupVesselRepo(tempDir, 'api');
-
-  // Create existing vessel AGENTS.md without any markers
-  const vesselAgentsMd = path.join(source.crewRoot, 'apps', 'api', 'AGENTS.md');
-  await mkdir(path.dirname(vesselAgentsMd), { recursive: true });
-  await writeFile(vesselAgentsMd, '# API vessel\n\nVessel-specific content.\n', 'utf8');
-
-  const fleetCrew = {
+/**
+ * Fleet crew with one SECURITY block, rendering from the vessel template.
+ */
+function makeBlockFleetCrew(source, blocks) {
+  return {
     assistants: ['claude'],
     agents: [],
     commands: [],
@@ -1969,24 +2041,129 @@ test('block injection: appended into existing file with no markers', async () =>
     claude_md: null,
     cargo: {},
     logbooks: [],
-    blocks: [{ id: 'SECURITY', source: source.securityMd }],
+    blocks: blocks ?? [{ id: 'SECURITY', source: source.securityMd }],
   };
+}
+
+function renderPathFor(versionedPath) {
+  return versionedPath.replace(/\.md$/, `.${os.hostname()}.md`);
+}
+
+test('block rendering: directive is expanded into the host variant', async () => {
+  const tempDir = await createTempDir('fleet-muster-blocks-');
+  const source = await setupCrewSourcesWithBlocks(tempDir);
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+
+  const vesselAgentsMd = path.join(source.crewRoot, 'apps', 'api', 'AGENTS.md');
+  await mkdir(path.dirname(vesselAgentsMd), { recursive: true });
+  const authored = '# API vessel\n\nVessel-specific content.\n\n<!-- FLEET:BLOCK SECURITY -->\n';
+  await writeFile(vesselAgentsMd, authored, 'utf8');
 
   const summary = await musterVessels(
     [{ name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
-    { fleetCrew },
+    { fleetCrew: makeBlockFleetCrew(source) },
   );
 
-  const result = await readFile(vesselAgentsMd, 'utf8');
-  assert.ok(result.includes('<!-- SECURITY:START -->'), 'START marker should be present');
-  assert.ok(result.includes('<!-- SECURITY:END -->'), 'END marker should be present');
-  assert.ok(result.includes('Security rules here.'), 'Block content should be present');
-  assert.ok(result.includes('Vessel-specific content.'), 'Existing content should be preserved');
+  assert.equal(
+    await readFile(vesselAgentsMd, 'utf8'),
+    authored,
+    'the author-owned file must not be written',
+  );
+
+  const rendered = await readFile(renderPathFor(vesselAgentsMd), 'utf8');
+  assert.ok(rendered.includes('<!-- SECURITY:START -->'));
+  assert.ok(rendered.includes('Security rules here.'));
+  assert.ok(rendered.includes('Vessel-specific content.'), 'prose is preserved');
   assert.equal(summary.blocks_injected, 1);
   assert.equal(summary.blocks_skipped, 0);
+
+  await assertSymlinkTarget(path.join(vesselRoot, 'AGENTS.md'), renderPathFor(vesselAgentsMd));
 });
 
-test('block injection: refreshed in existing file that has both markers', async () => {
+test('block rendering: refreshed block content reaches the render, not the source', async () => {
+  const tempDir = await createTempDir('fleet-muster-blocks-');
+  const source = await setupCrewSourcesWithBlocks(tempDir);
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+
+  const vesselAgentsMd = path.join(source.crewRoot, 'apps', 'api', 'AGENTS.md');
+  await mkdir(path.dirname(vesselAgentsMd), { recursive: true });
+  await writeFile(vesselAgentsMd, '# API vessel\n\n<!-- FLEET:BLOCK SECURITY -->\n', 'utf8');
+
+  const vessel = { name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') };
+  await musterVessels([vessel], { fleetCrew: makeBlockFleetCrew(source) });
+
+  await writeFile(source.securityMd, 'Updated security rules.\n', 'utf8');
+  await musterVessels([vessel], { fleetCrew: makeBlockFleetCrew(source) });
+
+  const rendered = await readFile(renderPathFor(vesselAgentsMd), 'utf8');
+  assert.ok(rendered.includes('Updated security rules.'), 'render picks up the new body');
+  assert.ok(!rendered.includes('Security rules here.'), 'old body is gone from the render');
+
+  const authored = await readFile(vesselAgentsMd, 'utf8');
+  assert.ok(!authored.includes('Security rules'), 'the source keeps only the directive');
+});
+
+test('block rendering: a legacy expanded block is reported and passed through untouched', async () => {
+  const tempDir = await createTempDir('fleet-muster-blocks-');
+  const source = await setupCrewSourcesWithBlocks(tempDir);
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+
+  const vesselAgentsMd = path.join(source.crewRoot, 'apps', 'api', 'AGENTS.md');
+  await mkdir(path.dirname(vesselAgentsMd), { recursive: true });
+  const legacy = '# API vessel\n\n<!-- SECURITY:START -->\nStale security content.\n<!-- SECURITY:END -->\n';
+  await writeFile(vesselAgentsMd, legacy, 'utf8');
+
+  const { warns } = await captureOutput(() =>
+    musterVessels(
+      [{ name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
+      { fleetCrew: makeBlockFleetCrew(source) },
+    ),
+  );
+
+  assert.equal(await readFile(vesselAgentsMd, 'utf8'), legacy, 'legacy pair is never rewritten');
+  assert.ok(
+    warns.some((w) => w.includes('still carries an expanded "SECURITY" block')),
+    'should nudge towards the directive',
+  );
+
+  const rendered = await readFile(renderPathFor(vesselAgentsMd), 'utf8');
+  assert.ok(rendered.includes('Stale security content.'), 'stale body survives in the render');
+  assert.ok(
+    !rendered.includes('Security rules here.'),
+    'the legacy pair is the placement; the block is not appended alongside it',
+  );
+  assert.equal(
+    rendered.match(/<!-- SECURITY:START -->/g).length,
+    1,
+    'the block must not render twice',
+  );
+});
+
+test('block rendering: a configured block with no directive is appended and reported', async () => {
+  const tempDir = await createTempDir('fleet-muster-blocks-');
+  const source = await setupCrewSourcesWithBlocks(tempDir);
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+
+  const vesselAgentsMd = path.join(source.crewRoot, 'apps', 'api', 'AGENTS.md');
+  await mkdir(path.dirname(vesselAgentsMd), { recursive: true });
+  await writeFile(vesselAgentsMd, '# API vessel\n\nNo directives here.\n', 'utf8');
+
+  const { warns } = await captureOutput(() =>
+    musterVessels(
+      [{ name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
+      { fleetCrew: makeBlockFleetCrew(source) },
+    ),
+  );
+
+  assert.ok(
+    warns.some((w) => w.includes('has no directive') && w.includes('FLEET:BLOCK SECURITY')),
+    'should name the directive to add',
+  );
+  const rendered = await readFile(renderPathFor(vesselAgentsMd), 'utf8');
+  assert.ok(rendered.includes('Security rules here.'), 'guardrail still reaches the vessel');
+});
+
+test('block rendering: an unknown directive is left in place and reported', async () => {
   const tempDir = await createTempDir('fleet-muster-blocks-');
   const source = await setupCrewSourcesWithBlocks(tempDir);
   const vesselRoot = await setupVesselRepo(tempDir, 'api');
@@ -1995,131 +2172,57 @@ test('block injection: refreshed in existing file that has both markers', async 
   await mkdir(path.dirname(vesselAgentsMd), { recursive: true });
   await writeFile(
     vesselAgentsMd,
-    '# API vessel\n\n<!-- SECURITY:START -->\nOld security content.\n<!-- SECURITY:END -->\n',
+    '# API vessel\n\n<!-- FLEET:BLOCK TYPO -->\n<!-- FLEET:BLOCK SECURITY -->\n',
     'utf8',
   );
-
-  const fleetCrew = {
-    assistants: ['claude'],
-    agents: [],
-    commands: [],
-    skills: [],
-    agents_md: source.agentsMd,
-    claude_md: null,
-    cargo: {},
-    logbooks: [],
-    blocks: [{ id: 'SECURITY', source: source.securityMd }],
-  };
-
-  await musterVessels(
-    [{ name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
-    { fleetCrew },
-  );
-
-  const result = await readFile(vesselAgentsMd, 'utf8');
-  assert.ok(!result.includes('Old security content.'), 'Old content should be replaced');
-  assert.ok(result.includes('Security rules here.'), 'New content should be injected');
-});
-
-test('block injection: mismatched markers emits warning and leaves file unchanged', async () => {
-  const tempDir = await createTempDir('fleet-muster-blocks-');
-  const source = await setupCrewSourcesWithBlocks(tempDir);
-  const vesselRoot = await setupVesselRepo(tempDir, 'api');
-
-  const vesselAgentsMd = path.join(source.crewRoot, 'apps', 'api', 'AGENTS.md');
-  await mkdir(path.dirname(vesselAgentsMd), { recursive: true });
-  const originalContent = '# API\n\n<!-- SECURITY:START -->\nOnly start marker.\n';
-  await writeFile(vesselAgentsMd, originalContent, 'utf8');
-
-  const fleetCrew = {
-    assistants: ['claude'],
-    agents: [],
-    commands: [],
-    skills: [],
-    agents_md: source.agentsMd,
-    claude_md: null,
-    cargo: {},
-    logbooks: [],
-    blocks: [{ id: 'SECURITY', source: source.securityMd }],
-  };
 
   const { warns } = await captureOutput(() =>
     musterVessels(
       [{ name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
-      { fleetCrew },
+      { fleetCrew: makeBlockFleetCrew(source) },
     ),
   );
 
-  const result = await readFile(vesselAgentsMd, 'utf8');
-  assert.equal(result, originalContent, 'File should be unchanged');
-  assert.ok(warns.some((w) => w.includes('mismatched-markers')), 'Warning should mention mismatched-markers');
+  assert.ok(warns.some((w) => w.includes('directive "TYPO"')), 'should name the unknown directive');
+  const rendered = await readFile(renderPathFor(vesselAgentsMd), 'utf8');
+  assert.ok(rendered.includes('<!-- FLEET:BLOCK TYPO -->'), 'unknown directive stays put');
+  assert.ok(rendered.includes('Security rules here.'), 'known directive still expands');
 });
 
-test('block injection: stub created for vessel with no existing AGENTS.md', async () => {
+test('block rendering: no stub is created for a vessel with no AGENTS.md', async () => {
   const tempDir = await createTempDir('fleet-muster-blocks-');
   const source = await setupCrewSourcesWithBlocks(tempDir);
   const vesselRoot = await setupVesselRepo(tempDir, 'newapp');
 
-  const fleetCrew = {
-    assistants: ['claude'],
-    agents: [],
-    commands: [],
-    skills: [],
-    agents_md: source.agentsMd,
-    claude_md: null,
-    cargo: {},
-    logbooks: [],
-    blocks: [{ id: 'SECURITY', source: source.securityMd }],
-  };
-
-  const summary = await musterVessels(
-    [{ name: 'newapp', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
-    { fleetCrew },
+  const { warns } = await captureOutput(() =>
+    musterVessels(
+      [{ name: 'newapp', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
+      { fleetCrew: makeBlockFleetCrew(source) },
+    ),
   );
 
   const stubPath = path.join(source.crewRoot, 'apps', 'newapp', 'AGENTS.md');
-  assert.ok(await pathExists(stubPath), 'Stub file should be created');
-  const content = await readFile(stubPath, 'utf8');
-  assert.ok(content.includes('# Agent Instructions for `newapp`'), 'Stub should include vessel name');
-  assert.ok(content.includes('<!-- SECURITY:START -->'), 'Stub should include block');
-  assert.ok(content.includes('Security rules here.'), 'Stub should include block content');
-  assert.equal(summary.blocks_injected, 1);
+  assert.equal(await pathExists(stubPath), false, 'muster must not create the file');
+  assert.equal(await pathExists(renderPathFor(stubPath)), false, 'nothing to render from');
+  assert.equal(await pathExists(path.join(vesselRoot, 'AGENTS.md')), false, 'no symlink');
+  assert.ok(warns.some((w) => w.includes('is missing; nothing rendered')));
 });
 
-test('block injection: missing vessel agents_md is created before symlink distribution', async () => {
+test('block rendering: --fit-out creates a directive-only stub', async () => {
   const tempDir = await createTempDir('fleet-muster-blocks-');
   const source = await setupCrewSourcesWithBlocks(tempDir);
-  const vesselRoot = await setupVesselRepo(tempDir, 'api');
-  const vesselAgentsMd = path.join(source.crewRoot, 'apps', 'api', 'AGENTS.md');
-
-  const fleetCrew = {
-    assistants: ['claude'],
-    agents: [],
-    commands: [],
-    skills: [],
-    agents_md: source.agentsMd,
-    claude_md: null,
-    cargo: {},
-    logbooks: [],
-    blocks: [{ id: 'SECURITY', source: source.securityMd }],
-  };
+  const vesselRoot = await setupVesselRepo(tempDir, 'newapp');
+  const stubPath = path.join(source.crewRoot, 'apps', 'newapp', 'AGENTS.md');
 
   await musterVessels(
-    [
-      {
-        name: 'api',
-        target: vesselRoot,
-        source: path.join(tempDir, '.fleet.yml'),
-        crew: { agents_md: vesselAgentsMd },
-      },
-    ],
-    { fleetCrew },
+    [{ name: 'newapp', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
+    { fleetCrew: makeBlockFleetCrew(source), fitOut: true },
   );
 
-  assert.equal(await pathExists(vesselAgentsMd), true, 'Missing source AGENTS.md should be created');
-  const content = await readFile(vesselAgentsMd, 'utf8');
-  assert.ok(content.includes('Security rules here.'), 'Created source should include injected block');
-  await assertSymlinkTarget(path.join(vesselRoot, 'AGENTS.md'), vesselAgentsMd);
+  const content = await readFile(stubPath, 'utf8');
+  assert.ok(content.includes('# Agent Instructions for `newapp`'));
+  assert.ok(content.includes('<!-- FLEET:BLOCK SECURITY -->'), 'stub carries the directive');
+  assert.ok(!content.includes('Security rules here.'), 'stub carries no expanded body');
 });
 
 test('block injection: missing block source emits warning and muster continues', async () => {
@@ -2150,7 +2253,7 @@ test('block injection: missing block source emits warning and muster continues',
   // Muster should still complete (vessel was checked out)
 });
 
-test('block injection: expands %host% placeholder in block source path', async () => {
+test('block rendering: expands %host% placeholder in block source path', async () => {
   const tempDir = await createTempDir('fleet-muster-blocks-host-');
   const source = await setupCrewSourcesWithBlocks(tempDir);
   const vesselRoot = await setupVesselRepo(tempDir, 'api');
@@ -2159,30 +2262,25 @@ test('block injection: expands %host% placeholder in block source path', async (
   const hostFile = path.join(source.crewRoot, 'config', `${os.hostname()}.md`);
   await writeFile(hostFile, 'Host-specific rules here.\n', 'utf8');
 
-  const fleetCrew = {
-    assistants: ['claude'],
-    agents: [],
-    commands: [],
-    skills: [],
-    agents_md: source.agentsMd,
-    claude_md: null,
-    cargo: {},
-    logbooks: [],
-    blocks: [{ id: 'HOST', source: path.join(source.crewRoot, 'config', '%host%.md') }],
-  };
+  const vesselAgentsMd = path.join(source.crewRoot, 'apps', 'api', 'AGENTS.md');
+  await mkdir(path.dirname(vesselAgentsMd), { recursive: true });
+  await writeFile(vesselAgentsMd, '# API vessel\n\n<!-- FLEET:BLOCK HOST -->\n', 'utf8');
+
+  const fleetCrew = makeBlockFleetCrew(source, [
+    { id: 'HOST', source: path.join(source.crewRoot, 'config', '%host%.md') },
+  ]);
 
   await musterVessels(
     [{ name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
     { fleetCrew },
   );
 
-  const vesselAgentsMd = path.join(source.crewRoot, 'apps', 'api', 'AGENTS.md');
-  const content = await readFile(vesselAgentsMd, 'utf8');
+  const content = await readFile(renderPathFor(vesselAgentsMd), 'utf8');
   assert.ok(content.includes('<!-- HOST:START -->'), 'START marker should be present');
-  assert.ok(content.includes('Host-specific rules here.'), 'Host-specific content should be injected');
+  assert.ok(content.includes('Host-specific rules here.'), 'Host-specific content should be rendered');
 });
 
-test('block injection: host blocks go to AGENTS.<hostname>.md, common blocks to AGENTS.md', async () => {
+test('block rendering: common and host blocks render together into the host variant', async () => {
   const tempDir = await createTempDir('fleet-muster-host-blocks-');
   const source = await setupCrewSourcesWithBlocks(tempDir);
   const vesselRoot = await setupVesselRepo(tempDir, 'api');
@@ -2193,14 +2291,66 @@ test('block injection: host blocks go to AGENTS.<hostname>.md, common blocks to 
 
   const perVesselAgentsMd = path.join(source.crewRoot, 'apps', 'api', 'AGENTS.md');
   await mkdir(path.dirname(perVesselAgentsMd), { recursive: true });
-  await writeFile(perVesselAgentsMd, '# API vessel\n\nCustom content.\n', 'utf8');
+  const authored = [
+    '# API vessel',
+    '',
+    'Custom content.',
+    '',
+    '<!-- FLEET:BLOCK SECURITY -->',
+    '<!-- FLEET:BLOCK HOST -->',
+    '',
+  ].join('\n');
+  await writeFile(perVesselAgentsMd, authored, 'utf8');
+
+  const fleetCrew = makeBlockFleetCrew(source, [
+    { id: 'SECURITY', source: source.securityMd, isHostBlock: false },
+    { id: 'HOST', source: hostFile, isHostBlock: true },
+  ]);
+
+  const vessel = {
+    name: 'api',
+    target: vesselRoot,
+    source: path.join(tempDir, '.fleet.yml'),
+    crew: { agents_md: perVesselAgentsMd },
+  };
+
+  await musterVessels([vessel], { fleetCrew });
+
+  // The author-owned file keeps only the directives.
+  assert.equal(await readFile(perVesselAgentsMd, 'utf8'), authored);
+
+  const hostAgentsMd = renderPathFor(perVesselAgentsMd);
+  const hostContent = await readFile(hostAgentsMd, 'utf8');
+  assert.ok(hostContent.includes('Security rules here.'), 'render should contain SECURITY block');
+  assert.ok(hostContent.includes('Host-specific rules here.'), 'render should contain HOST block');
+  assert.ok(hostContent.includes('Custom content.'), 'render should preserve manual content');
+
+  await assertSymlinkTarget(path.join(vesselRoot, 'AGENTS.md'), hostAgentsMd);
+});
+
+test('block injection: per-vessel agents_md without a fleet-level agents_md does not nest apps/<vessel>', async () => {
+  const tempDir = await createTempDir('fleet-muster-no-root-agents-md-');
+  const source = await setupCrewSourcesWithBlocks(tempDir);
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+
+  const hostFile = path.join(source.crewRoot, 'config', `${os.hostname()}.md`);
+  await writeFile(hostFile, 'Host-specific rules here.\n', 'utf8');
+
+  const perVesselAgentsMd = path.join(source.crewRoot, 'apps', 'api', 'AGENTS.md');
+  await mkdir(path.dirname(perVesselAgentsMd), { recursive: true });
+  await writeFile(
+    perVesselAgentsMd,
+    '# API vessel\n\nCustom content.\n\n<!-- FLEET:BLOCK SECURITY -->\n<!-- FLEET:BLOCK HOST -->\n',
+    'utf8',
+  );
 
   const fleetCrew = {
     assistants: ['claude'],
-    agents: [],
+    // The crew root is derivable from the configured agents/ directory alone.
+    agents: [source.agentsDir],
     commands: [],
     skills: [],
-    agents_md: source.agentsMd,
+    agents_md: null,
     claude_md: null,
     cargo: {},
     logbooks: [],
@@ -2219,48 +2369,70 @@ test('block injection: host blocks go to AGENTS.<hostname>.md, common blocks to 
 
   await musterVessels([vessel], { fleetCrew });
 
-  const hostAgentsMd = perVesselAgentsMd.replace(/\.md$/, `.${os.hostname()}.md`);
+  assert.equal(
+    await pathExists(path.join(source.crewRoot, 'apps', 'api', 'apps')),
+    false,
+    'must not create a nested apps/api/apps tree',
+  );
 
-  // AGENTS.md should have SECURITY but NOT HOST
-  const commonContent = await readFile(perVesselAgentsMd, 'utf8');
-  assert.ok(commonContent.includes('Security rules here.'), 'AGENTS.md should contain SECURITY block');
-  assert.ok(commonContent.includes('Custom content.'), 'AGENTS.md should preserve manual content');
-  assert.ok(!commonContent.includes('Host-specific rules here.'), 'AGENTS.md should NOT contain HOST block');
-
-  // AGENTS.<hostname>.md should have both SECURITY and HOST
+  const hostAgentsMd = renderPathFor(perVesselAgentsMd);
   const hostContent = await readFile(hostAgentsMd, 'utf8');
-  assert.ok(hostContent.includes('Security rules here.'), 'Host file should contain SECURITY block');
-  assert.ok(hostContent.includes('Host-specific rules here.'), 'Host file should contain HOST block');
-  assert.ok(hostContent.includes('Custom content.'), 'Host file should preserve manual content');
+  assert.ok(hostContent.includes('Security rules here.'), 'render should contain SECURITY block');
+  assert.ok(hostContent.includes('Host-specific rules here.'), 'render should contain HOST block');
+  assert.ok(hostContent.includes('Custom content.'), 'render should preserve manual content');
 
-  // Vessel should be symlinked to the host file
   await assertSymlinkTarget(path.join(vesselRoot, 'AGENTS.md'), hostAgentsMd);
 });
 
-test('block injection: host file is cleaned up when no host blocks exist', async () => {
+test('block rendering: render is produced even when a host block source is missing', async () => {
+  const tempDir = await createTempDir('fleet-muster-missing-host-source-');
+  const source = await setupCrewSourcesWithBlocks(tempDir);
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+
+  const perVesselAgentsMd = path.join(source.crewRoot, 'apps', 'api', 'AGENTS.md');
+  await mkdir(path.dirname(perVesselAgentsMd), { recursive: true });
+  await writeFile(perVesselAgentsMd, '# API vessel\n\n<!-- FLEET:BLOCK SECURITY -->\n', 'utf8');
+
+  const fleetCrew = makeBlockFleetCrew(source, [
+    { id: 'SECURITY', source: source.securityMd, isHostBlock: false },
+    // Configured, but this host has no source for it.
+    { id: 'HOST', source: path.join(source.crewRoot, 'config', 'other-host.md'), isHostBlock: true },
+  ]);
+
+  const vessel = {
+    name: 'api',
+    target: vesselRoot,
+    source: path.join(tempDir, '.fleet.yml'),
+    crew: { agents_md: perVesselAgentsMd },
+  };
+
+  const { warns } = await captureOutput(() => musterVessels([vessel], { fleetCrew }));
+
+  const hostAgentsMd = renderPathFor(perVesselAgentsMd);
+  const hostContent = await readFile(hostAgentsMd, 'utf8');
+  assert.ok(hostContent.includes('Security rules here.'), 'the resolvable block still renders');
+  assert.ok(!hostContent.includes('HOST:START'), 'the unresolvable block is skipped');
+  assert.ok(warns.some((w) => w.includes('block "HOST" source missing')));
+
+  await assertSymlinkTarget(path.join(vesselRoot, 'AGENTS.md'), hostAgentsMd);
+});
+
+test('block rendering: the host variant is produced when no host block is configured', async () => {
   const tempDir = await createTempDir('fleet-muster-host-cleanup-');
   const source = await setupCrewSourcesWithBlocks(tempDir);
   const vesselRoot = await setupVesselRepo(tempDir, 'api');
 
   const perVesselAgentsMd = path.join(source.crewRoot, 'apps', 'api', 'AGENTS.md');
   await mkdir(path.dirname(perVesselAgentsMd), { recursive: true });
-  await writeFile(perVesselAgentsMd, '# API vessel\n', 'utf8');
+  await writeFile(perVesselAgentsMd, '# API vessel\n\n<!-- FLEET:BLOCK SECURITY -->\n', 'utf8');
 
-  const hostAgentsMd = perVesselAgentsMd.replace(/\.md$/, `.${os.hostname()}.md`);
-  // Pre-create a stale host file
+  const hostAgentsMd = renderPathFor(perVesselAgentsMd);
+  // A stale render from an earlier run is replaced, not left behind.
   await writeFile(hostAgentsMd, 'Stale host content.\n', 'utf8');
 
-  const fleetCrew = {
-    assistants: ['claude'],
-    agents: [],
-    commands: [],
-    skills: [],
-    agents_md: source.agentsMd,
-    claude_md: null,
-    cargo: {},
-    logbooks: [],
-    blocks: [{ id: 'SECURITY', source: source.securityMd, isHostBlock: false }],
-  };
+  const fleetCrew = makeBlockFleetCrew(source, [
+    { id: 'SECURITY', source: source.securityMd, isHostBlock: false },
+  ]);
 
   const vessel = {
     name: 'api',
@@ -2271,44 +2443,42 @@ test('block injection: host file is cleaned up when no host blocks exist', async
 
   await musterVessels([vessel], { fleetCrew });
 
-  // Stale host file should be removed
-  assert.equal(await pathExists(hostAgentsMd), false, 'stale host file should be removed');
+  const hostContent = await readFile(hostAgentsMd, 'utf8');
+  assert.ok(!hostContent.includes('Stale host content.'), 'stale render should be replaced');
+  assert.ok(hostContent.includes('Security rules here.'));
 
-  // Vessel should be symlinked to the generic AGENTS.md
-  await assertSymlinkTarget(path.join(vesselRoot, 'AGENTS.md'), perVesselAgentsMd);
+  // The render is always the symlink target, host block or not.
+  await assertSymlinkTarget(path.join(vesselRoot, 'AGENTS.md'), hostAgentsMd);
 });
 
-test('block injection: strips old host blocks from AGENTS.md during migration', async () => {
+test('block rendering: a partly migrated file keeps its legacy blocks and expands its directives', async () => {
   const tempDir = await createTempDir('fleet-muster-host-migration-');
   const source = await setupCrewSourcesWithBlocks(tempDir);
   const vesselRoot = await setupVesselRepo(tempDir, 'api');
 
   const perVesselAgentsMd = path.join(source.crewRoot, 'apps', 'api', 'AGENTS.md');
   await mkdir(path.dirname(perVesselAgentsMd), { recursive: true });
-  // Simulate an AGENTS.md that previously had a host block injected into it
-  await writeFile(
-    perVesselAgentsMd,
-    '# API vessel\n\n<!-- SECURITY:START -->\nSecurity rules here.\n<!-- SECURITY:END -->\n\n<!-- HOST:START -->\nOld host rules.\n<!-- HOST:END -->\n',
-    'utf8',
-  );
+  // SECURITY has been migrated to a directive; HOST is still an expanded pair
+  // left over from the old inject-into-the-versioned-file behaviour.
+  const partlyMigrated = [
+    '# API vessel',
+    '',
+    '<!-- FLEET:BLOCK SECURITY -->',
+    '',
+    '<!-- HOST:START -->',
+    'Old host rules.',
+    '<!-- HOST:END -->',
+    '',
+  ].join('\n');
+  await writeFile(perVesselAgentsMd, partlyMigrated, 'utf8');
 
   const hostFile = path.join(source.crewRoot, 'config', `${os.hostname()}.md`);
   await writeFile(hostFile, 'New host rules.\n', 'utf8');
 
-  const fleetCrew = {
-    assistants: ['claude'],
-    agents: [],
-    commands: [],
-    skills: [],
-    agents_md: source.agentsMd,
-    claude_md: null,
-    cargo: {},
-    logbooks: [],
-    blocks: [
-      { id: 'SECURITY', source: source.securityMd, isHostBlock: false },
-      { id: 'HOST', source: hostFile, isHostBlock: true },
-    ],
-  };
+  const fleetCrew = makeBlockFleetCrew(source, [
+    { id: 'SECURITY', source: source.securityMd, isHostBlock: false },
+    { id: 'HOST', source: hostFile, isHostBlock: true },
+  ]);
 
   const vessel = {
     name: 'api',
@@ -2317,31 +2487,43 @@ test('block injection: strips old host blocks from AGENTS.md during migration', 
     crew: { agents_md: perVesselAgentsMd },
   };
 
-  await musterVessels([vessel], { fleetCrew });
+  const { warns } = await captureOutput(() => musterVessels([vessel], { fleetCrew }));
 
-  const commonContent = await readFile(perVesselAgentsMd, 'utf8');
-  assert.ok(commonContent.includes('Security rules here.'), 'AGENTS.md should still have SECURITY');
-  assert.ok(!commonContent.includes('Old host rules.'), 'AGENTS.md should no longer have old HOST block');
-  assert.ok(!commonContent.includes('New host rules.'), 'AGENTS.md should not have new HOST block');
+  assert.equal(
+    await readFile(perVesselAgentsMd, 'utf8'),
+    partlyMigrated,
+    'the author-owned file is never rewritten, mid-migration included',
+  );
+  assert.ok(warns.some((w) => w.includes('still carries an expanded "HOST" block')));
 
-  const hostAgentsMd = perVesselAgentsMd.replace(/\.md$/, `.${os.hostname()}.md`);
-  const hostContent = await readFile(hostAgentsMd, 'utf8');
-  assert.ok(hostContent.includes('Security rules here.'), 'Host file should have SECURITY');
-  assert.ok(hostContent.includes('New host rules.'), 'Host file should have new HOST block');
+  const hostContent = await readFile(renderPathFor(perVesselAgentsMd), 'utf8');
+  assert.ok(hostContent.includes('Security rules here.'), 'the directive expands');
+  assert.ok(hostContent.includes('Old host rules.'), 'the legacy body passes through');
+  assert.ok(
+    !hostContent.includes('New host rules.'),
+    'the legacy HOST pair is its placement; the fresh body waits for the directive',
+  );
 });
 
-test('block injection: crew repo vessel symlinks to generic AGENTS.md, not host file', async () => {
+test('block injection: crew repo vessel uses apps/<vessel>/AGENTS.md like any other vessel', async () => {
   const tempDir = await createTempDir('fleet-muster-crew-repo-host-');
   const source = await setupCrewSourcesWithBlocks(tempDir);
 
-  // The crew repo itself is also a vessel (target = crewRoot)
+  // The crew repo itself is also a vessel (target = crewRoot).
   const crewRoot = source.crewRoot;
   await mkdir(path.join(crewRoot, '.git', 'info'), { recursive: true });
   await writeFile(path.join(crewRoot, '.git', 'info', 'exclude'), '', 'utf8');
 
-  // Create a fleet-level host block
+  // Its root AGENTS.md is not a crew source; the vessel's own file lives under
+  // apps/, so remove the root file to leave the symlink target free.
+  await unlink(source.rootAgentsMd);
+
   const hostFile = path.join(source.crewRoot, 'config', `${os.hostname()}.md`);
   await writeFile(hostFile, 'Host rules.\n', 'utf8');
+
+  const perVesselAgentsMd = path.join(crewRoot, 'apps', 'agents', 'AGENTS.md');
+  await mkdir(path.dirname(perVesselAgentsMd), { recursive: true });
+  await writeFile(perVesselAgentsMd, '# crew vessel\n\nCustom content.\n', 'utf8');
 
   const fleetCrew = {
     assistants: ['claude'],
@@ -2358,7 +2540,7 @@ test('block injection: crew repo vessel symlinks to generic AGENTS.md, not host 
     ],
   };
 
-  // Vessel "agents" IS the crew repo itself
+  // Vessel "agents" IS the crew repo itself.
   const vessel = {
     name: 'agents',
     target: crewRoot,
@@ -2367,17 +2549,20 @@ test('block injection: crew repo vessel symlinks to generic AGENTS.md, not host 
 
   await musterVessels([vessel], { fleetCrew });
 
-  // Crew repo's own AGENTS.md should remain as a regular file — not turned into
-  // a symlink to AGENTS.<hostname>.md.
-  const agentsMdStat = await lstat(path.join(crewRoot, 'AGENTS.md'));
-  assert.equal(agentsMdStat.isSymbolicLink(), false, 'crew repo AGENTS.md should stay a regular file');
+  // No nesting: the vessel file stays at apps/agents/AGENTS.md.
+  assert.equal(
+    await pathExists(path.join(crewRoot, 'apps', 'agents', 'apps')),
+    false,
+    'must not create a nested apps/agents/apps tree',
+  );
 
-  // Host file should still be created for the crew repo vessel so host blocks
-  // are available there (they are stripped from the versioned AGENTS.md).
-  const hostFilePath = path.join(crewRoot, `AGENTS.${os.hostname()}.md`);
-  assert.equal(await pathExists(hostFilePath), true, 'crew repo should get a host file');
+  const hostFilePath = perVesselAgentsMd.replace(/\.md$/, `.${os.hostname()}.md`);
   const hostContent = await readFile(hostFilePath, 'utf8');
   assert.ok(hostContent.includes('Host rules.'), 'host file should contain HOST block');
+  assert.ok(hostContent.includes('Security rules here.'), 'host file should contain SECURITY block');
+  assert.ok(hostContent.includes('Custom content.'), 'host file should preserve manual content');
+
+  await assertSymlinkTarget(path.join(crewRoot, 'AGENTS.md'), hostFilePath);
 });
 
 test('block injection: crew repo vessel symlinks root AGENTS.md to per-vessel host file', async () => {
@@ -2548,6 +2733,7 @@ test('block injection: blocks omitted from crew config preserves existing behavi
   const tempDir = await createTempDir('fleet-muster-blocks-');
   const source = await setupCrewSources(tempDir);
   const vesselRoot = await setupVesselRepo(tempDir, 'api');
+  await setupVesselCrewFiles(source.crewRoot, 'api');
   const fleetCrew = makeFleetCrew(source);
 
   const summary = await musterVessels(
@@ -2561,74 +2747,94 @@ test('block injection: blocks omitted from crew config preserves existing behavi
   assert.ok(await pathExists(path.join(vesselRoot, 'AGENTS.md')));
 });
 
-test('block injection: dry-run logs planned injections without writing files', async () => {
+test('block rendering: dry-run logs the planned render without writing files', async () => {
   const tempDir = await createTempDir('fleet-muster-blocks-');
   const source = await setupCrewSourcesWithBlocks(tempDir);
   const vesselRoot = await setupVesselRepo(tempDir, 'api');
 
-  const fleetCrew = {
-    assistants: ['claude'],
-    agents: [],
-    commands: [],
-    skills: [],
-    agents_md: source.agentsMd,
-    claude_md: null,
-    cargo: {},
-    logbooks: [],
-    blocks: [{ id: 'SECURITY', source: source.securityMd }],
-  };
+  const vesselAgentsMd = path.join(source.crewRoot, 'apps', 'api', 'AGENTS.md');
+  await mkdir(path.dirname(vesselAgentsMd), { recursive: true });
+  await writeFile(vesselAgentsMd, '# API vessel\n\n<!-- FLEET:BLOCK SECURITY -->\n', 'utf8');
 
   const { logs } = await captureOutput(() =>
     musterVessels(
       [{ name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
-      { fleetCrew, dryRun: true },
+      { fleetCrew: makeBlockFleetCrew(source), dryRun: true },
     ),
   );
 
-  assert.ok(logs.some((l) => l.includes('[dry-run]') && l.includes('SECURITY')), 'dry-run log should mention block');
-  const stubPath = path.join(source.crewRoot, 'apps', 'api', 'AGENTS.md');
-  assert.equal(await pathExists(stubPath), false, 'File should not be written in dry-run mode');
+  assert.ok(
+    logs.some((l) => l.includes('[dry-run]') && l.includes('render blocks') && l.includes('SECURITY')),
+    'dry-run log should mention the planned render',
+  );
+  assert.equal(
+    await pathExists(renderPathFor(vesselAgentsMd)),
+    false,
+    'no render should be written in dry-run mode',
+  );
 });
 
-test('block injection: idempotent on second run', async () => {
+test('block rendering: dry-run surfaces migration warnings', async () => {
   const tempDir = await createTempDir('fleet-muster-blocks-');
   const source = await setupCrewSourcesWithBlocks(tempDir);
   const vesselRoot = await setupVesselRepo(tempDir, 'api');
 
-  const fleetCrew = {
-    assistants: ['claude'],
-    agents: [],
-    commands: [],
-    skills: [],
-    agents_md: source.agentsMd,
-    claude_md: null,
-    cargo: {},
-    logbooks: [],
-    blocks: [{ id: 'SECURITY', source: source.securityMd }],
-  };
+  const vesselAgentsMd = path.join(source.crewRoot, 'apps', 'api', 'AGENTS.md');
+  await mkdir(path.dirname(vesselAgentsMd), { recursive: true });
+  await writeFile(
+    vesselAgentsMd,
+    '# API vessel\n\n<!-- SECURITY:START -->\nStale.\n<!-- SECURITY:END -->\n',
+    'utf8',
+  );
+
+  const { warns } = await captureOutput(() =>
+    musterVessels(
+      [{ name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
+      { fleetCrew: makeBlockFleetCrew(source), dryRun: true },
+    ),
+  );
+
+  assert.ok(
+    warns.some((w) => w.includes('still carries an expanded "SECURITY" block')),
+    'previewing a run must show what needs migrating',
+  );
+  assert.equal(await pathExists(renderPathFor(vesselAgentsMd)), false, 'still writes nothing');
+  assert.ok(
+    (await readFile(vesselAgentsMd, 'utf8')).includes('Stale.'),
+    'source untouched in dry-run',
+  );
+});
+
+test('block rendering: idempotent on second run', async () => {
+  const tempDir = await createTempDir('fleet-muster-blocks-');
+  const source = await setupCrewSourcesWithBlocks(tempDir);
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+
+  const vesselAgentsMd = path.join(source.crewRoot, 'apps', 'api', 'AGENTS.md');
+  await mkdir(path.dirname(vesselAgentsMd), { recursive: true });
+  const authored = '# API vessel\n\n<!-- FLEET:BLOCK SECURITY -->\n';
+  await writeFile(vesselAgentsMd, authored, 'utf8');
 
   const vessel = [{ name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }];
 
-  await musterVessels(vessel, { fleetCrew });
-  const vesselAgentsMd = path.join(source.crewRoot, 'apps', 'api', 'AGENTS.md');
-  const contentAfterFirst = await readFile(vesselAgentsMd, 'utf8');
+  await musterVessels(vessel, { fleetCrew: makeBlockFleetCrew(source) });
+  const renderAfterFirst = await readFile(renderPathFor(vesselAgentsMd), 'utf8');
 
-  await musterVessels(vessel, { fleetCrew });
-  const contentAfterSecond = await readFile(vesselAgentsMd, 'utf8');
+  const { logs } = await captureOutput(() =>
+    musterVessels(vessel, { fleetCrew: makeBlockFleetCrew(source) }),
+  );
+  const renderAfterSecond = await readFile(renderPathFor(vesselAgentsMd), 'utf8');
 
-  assert.equal(contentAfterFirst, contentAfterSecond, 'Content should be identical after second run');
+  assert.equal(renderAfterFirst, renderAfterSecond, 'render should be identical after a second run');
+  assert.equal(await readFile(vesselAgentsMd, 'utf8'), authored, 'source is never touched');
+  assert.ok(logs.some((l) => l.includes('in sync')), 'second run should report the render in sync');
 });
 
-test('muster logs info hint when agents/AGENTS.md exists but agents_md is not configured', async () => {
+test('muster logs info hint when the crew repo root cannot be derived', async () => {
   const tempDir = await createTempDir('fleet-muster-hint-');
   const vesselRoot = await setupVesselRepo(tempDir, 'api');
 
-  // Create agents/AGENTS.md at the conventional location next to the manifest
-  const agentsMdPath = path.join(tempDir, 'agents', 'AGENTS.md');
-  await mkdir(path.dirname(agentsMdPath), { recursive: true });
-  await writeFile(agentsMdPath, '# agents\n', 'utf8');
-
-  // Fleet crew with no agents_md set
+  // No crew source paths at all: nothing to derive the crew root from.
   const fleetCrew = {
     assistants: ['claude', 'opencode'],
     agents: [],
@@ -2648,20 +2854,22 @@ test('muster logs info hint when agents/AGENTS.md exists but agents_md is not co
     ),
   );
 
-  const hint = logs.find((line) => line.includes('[info]') && line.includes('agents_md'));
-  assert.ok(hint, 'should emit info hint mentioning agents_md');
-  assert.ok(hint.includes('agents/AGENTS.md'), 'hint should include the conventional path');
+  const hint = logs.find((line) => line.includes('[info]') && line.includes('config composition'));
+  assert.ok(hint, 'should emit info hint about config composition');
+  assert.ok(
+    hint.includes('crew repo root cannot be derived'),
+    'hint should name the unresolvable crew root',
+  );
 });
 
-test('muster does not log agents_md hint when agents/AGENTS.md does not exist', async () => {
+test('muster does not log the composition hint when the crew root is derivable', async () => {
   const tempDir = await createTempDir('fleet-muster-hint-');
   const vesselRoot = await setupVesselRepo(tempDir, 'api');
-
-  // No agents/AGENTS.md created
+  const source = await setupCrewSources(tempDir);
 
   const fleetCrew = {
     assistants: ['claude', 'opencode'],
-    agents: [],
+    agents: [source.agentsDir],
     commands: [],
     skills: [],
     agents_md: null,
@@ -2678,8 +2886,8 @@ test('muster does not log agents_md hint when agents/AGENTS.md does not exist', 
     ),
   );
 
-  const hint = logs.find((line) => line.includes('[info]') && line.includes('agents_md'));
-  assert.equal(hint, undefined, 'should not emit info hint when conventional path does not exist');
+  const hint = logs.find((line) => line.includes('[info]') && line.includes('config composition'));
+  assert.equal(hint, undefined, 'should not hint when the crew root resolves');
 });
 
 test('muster symlinks fleet skills into $HERMES_HOME/skills/ when hermes is configured', async () => {

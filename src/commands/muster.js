@@ -12,9 +12,9 @@ import {
 import os from 'os';
 import path from 'path';
 import { deriveCrewRootFromConfiguredPaths, mergeCoupled, parseAgentFileName, resolveCrewForVessel } from '../lib/crew.js';
-import { injectBlock, buildStub, stripBlock } from '../lib/blocks.js';
+import { buildDirective, buildStub, renderBlocks } from '../lib/blocks.js';
 import { isInsideFleetRoot, pathExists } from '../lib/manifest.js';
-import { expandBlockSource } from '../lib/paths.js';
+import { expandBlockSource, hasVesselPlaceholder } from '../lib/paths.js';
 import { compileToClaude, compileToOpencode, mergeAgentsJson } from '../lib/config-compiler.js';
 import {
   buildCoupledMap,
@@ -215,7 +215,7 @@ function resolveInTreeVessels(vessels, rootManifestPath = null) {
 function resolveCoupledPairs(vessels, fleetCrew) {
   let coupled = Array.isArray(fleetCrew?.coupled) ? fleetCrew.coupled : [];
   for (const vessel of vessels) {
-    const vesselCrew = resolveCrewForVessel(vessel.fleetCrew ?? fleetCrew, vessel.crew);
+    const vesselCrew = resolveCrewForVessel(vessel.fleetCrew ?? fleetCrew, vessel.crew, [], vessel.name);
     coupled = mergeCoupled(coupled, vesselCrew.coupled);
   }
   return coupled;
@@ -269,10 +269,8 @@ async function applyCrewInitVesselConventions(vessel, fleetCrew, rootManifestPat
     return vessel.crew;
   }
 
-  if (vessel.target && path.resolve(vessel.target) === path.resolve(crewRoot)) {
-    return vessel.crew;
-  }
-
+  // The crew repo is a target like any other: it gets its own
+  // apps/<vessel>/AGENTS.md rather than the repo's root file.
   const vesselCrew =
     vessel.crew && typeof vessel.crew === 'object' && !Array.isArray(vessel.crew)
       ? { ...vessel.crew }
@@ -702,13 +700,13 @@ async function injectVesselPermissions(vessels, fleetCrew, options, summary) {
 /**
  * Compile and write per-vessel assistant config files from `config/agents.json`.
  *
- * Config composition is enabled when `fleetCrew.agents_md` is set and a
- * `config/agents.json` baseline file exists in the crew repo root. If either
- * condition is not met, the function returns `{ enabled: false }` and the
- * caller falls back to legacy cargo-file injection.
+ * Config composition is enabled when the crew repo root is derivable from the
+ * configured crew source paths and a `config/agents.json` baseline file exists
+ * there. If either condition is not met, the function returns
+ * `{ enabled: false }` and the caller falls back to legacy cargo-file injection.
  *
  * The function returns `{ enabled: false }` in two cases:
- * 1. `fleetCrew.agents_md` is not set (crew repo root cannot be derived).
+ * 1. The crew repo root cannot be derived from the crew source paths.
  * 2. `config/agents.json` is absent or contains invalid JSON.
  *
  * When enabled, per-vessel generated files are written to:
@@ -732,12 +730,11 @@ async function composeVesselConfigs(vessels, fleetCrew, options, summary) {
   const generatedCargoSources = new Map();
   const plannedGeneratedSources = new Set();
 
-  const rootAgentsMd = fleetCrew?.agents_md;
-  if (!rootAgentsMd) {
+  const crewRepoRoot = deriveCrewRootFromConfiguredPaths(fleetCrew);
+  if (!crewRepoRoot) {
     return { enabled: false, generatedCargoSources, plannedGeneratedSources };
   }
 
-  const crewRepoRoot = path.dirname(rootAgentsMd);
   const baseAgentsPath = path.join(crewRepoRoot, 'config', 'agents.json');
   if (!(await pathExists(baseAgentsPath))) {
     console.warn('[warn] config/agents.json not found in crew repo; skipping config composition');
@@ -916,7 +913,7 @@ async function composeVesselConfigs(vessels, fleetCrew, options, summary) {
     }
 
     const vesselFleetCrew = vessel.fleetCrew ?? fleetCrew;
-    const vesselCrew = resolveCrewForVessel(vesselFleetCrew, vessel.crew);
+    const vesselCrew = resolveCrewForVessel(vesselFleetCrew, vessel.crew, [], vessel.name);
     const writableCrewRoot = deriveCrewRootFromConfiguredPaths(vesselFleetCrew) ?? crewRepoRoot;
     await applyCrewWritablePolicy({
       opencodeConfig,
@@ -1242,6 +1239,30 @@ async function cleanVesselBrokenLinks(vessel, crew, dryRun, summary) {
 }
 
 /**
+ * Report a fleet-level `agents_md` / `claude_md` that names one shared file.
+ *
+ * Fleet distributes a mandatory individual instruction file per vessel, so a
+ * non-templated fleet-level value has no target. Add `{vessel}` to make it a
+ * per-vessel source.
+ *
+ * @param {object|null} fleetCrew
+ */
+function warnObsoleteInstructionPaths(fleetCrew) {
+  for (const key of ['agents_md', 'claude_md']) {
+    const value = fleetCrew?.[key];
+    if (typeof value !== 'string' || value.trim().length === 0) {
+      continue;
+    }
+    if (hasVesselPlaceholder(value)) {
+      continue;
+    }
+    console.warn(
+      `[warn] fleet-level ${key} names one shared file and is ignored: ${value}. Use {vessel} (e.g. agents/apps/{vessel}/AGENTS.md) to declare the per-vessel file once.`,
+    );
+  }
+}
+
+/**
  * Derive the AGENTS.md target path and the corresponding host-specific path.
  *
  * @param {object} vessel
@@ -1250,20 +1271,38 @@ async function cleanVesselBrokenLinks(vessel, crew, dryRun, summary) {
  * @returns {{targetPath: string, hostFilePath: string, crewRepoRoot: string}|null}
  */
 function deriveAgentsMdPaths(vessel, crew, fleetCrew) {
-  const rootAgentsMd = fleetCrew?.agents_md ?? crew.agents_md;
-  if (!rootAgentsMd) {
+  // Never derive the crew repo root from a per-vessel agents_md: that path
+  // already points at <crewRoot>/apps/<vessel>/AGENTS.md, so treating it as the
+  // root appends a second apps/<vessel> segment.
+  const crewRepoRoot =
+    deriveCrewRootFromConfiguredPaths(fleetCrew) ??
+    deriveCrewRootFromAppsPath(crew.agents_md, vessel);
+  if (!crewRepoRoot) {
     return null;
   }
-  const crewRepoRoot = path.dirname(rootAgentsMd);
-  const isCrewRepo = vessel.target && path.resolve(vessel.target) === path.resolve(crewRepoRoot);
-  const targetPath =
-    crew.agents_md && crew.agents_md !== rootAgentsMd
-      ? crew.agents_md
-      : isCrewRepo
-        ? rootAgentsMd
-        : path.join(crewRepoRoot, 'apps', vessel.name, 'AGENTS.md');
+  const targetPath = crew.agents_md ?? path.join(crewRepoRoot, 'apps', vessel.name, 'AGENTS.md');
   const hostFilePath = targetPath.replace(/\.md$/, `.${os.hostname()}.md`);
   return { targetPath, hostFilePath, crewRepoRoot };
+}
+
+/**
+ * Recover the crew repo root from a per-vessel agents_md that follows the
+ * `<crewRoot>/apps/<vessel>/AGENTS.md` convention.
+ *
+ * @param {string|null|undefined} agentsMd
+ * @param {object} vessel
+ * @returns {string|null}
+ */
+function deriveCrewRootFromAppsPath(agentsMd, vessel) {
+  if (typeof agentsMd !== 'string' || agentsMd.trim().length === 0) {
+    return null;
+  }
+  const vesselDir = path.dirname(agentsMd);
+  const appsDir = path.dirname(vesselDir);
+  if (path.basename(vesselDir) !== vessel.name || path.basename(appsDir) !== 'apps') {
+    return null;
+  }
+  return path.dirname(appsDir);
 }
 
 /**
@@ -1296,95 +1335,46 @@ async function loadBlockContents(vessel, blocks, summary) {
 }
 
 /**
- * Inject loaded blocks into a target file, creating a stub if needed.
+ * Report what a render found in the author-owned file.
  *
  * @param {object} vessel
- * @param {string} targetPath
- * @param {Array<{id: string, content: string}>} loadedBlocks
- * @param {boolean} dryRun
+ * @param {object} report - The result of `renderBlocks()`.
+ * @param {string} sourceLabel
  * @param {object} summary
- * @param {string} [label] - Optional label for logging (defaults to relative path).
  */
-async function injectBlocksIntoFile(vessel, targetPath, loadedBlocks, dryRun, summary, label) {
-  if (loadedBlocks.length === 0) {
-    return;
-  }
-
-  const fileLabel = label ?? path.relative(process.cwd(), targetPath);
-
-  if (dryRun) {
-    console.log(
-      `[dry-run] inject blocks [${loadedBlocks.map((b) => b.id).join(', ')}] -> ${fileLabel}`,
+function reportRender(vessel, report, sourceLabel, summary) {
+  for (const id of report.unknown) {
+    console.warn(
+      `[warn] ${vessel.name}: directive "${id}" in ${sourceLabel} names no configured block; left in place`,
     );
-    summary.blocks_injected += loadedBlocks.length;
-    return;
+    summary.blocks_skipped += 1;
   }
-
-  try {
-    const targetExists = await pathExists(targetPath);
-
-    let content;
-    if (!targetExists) {
-      content = buildStub(vessel.name, loadedBlocks);
-      await mkdir(path.dirname(targetPath), { recursive: true });
-      await writeFile(targetPath, content, 'utf8');
-      const ids = loadedBlocks.map((b) => b.id).join(', ');
-      console.log(`[block] ${vessel.name}: created stub ${fileLabel} [${ids}]`);
-      summary.blocks_injected += loadedBlocks.length;
-      return;
-    }
-
-    content = await readFile(targetPath, 'utf8');
-    const originalContent = content;
-    let injectedCount = 0;
-    let skippedCount = 0;
-
-    for (const { id, content: blockContent } of loadedBlocks) {
-      const beforeBlock = content;
-      const result = injectBlock(content, id, blockContent);
-      if (result.status === 'skipped') {
-        console.warn(
-          `[warn] ${vessel.name}: skipping block "${id}" in ${fileLabel} — ${result.reason}`,
-        );
-        skippedCount += 1;
-      } else {
-        const changed = result.content !== beforeBlock;
-        if (changed) {
-          const verb = result.status === 'appended' ? 'appended' : 'updated';
-          console.log(`[block] ${vessel.name}: ${verb} ${id} -> ${fileLabel}`);
-        } else {
-          console.log(`[block] ${vessel.name}: in sync ${id} -> ${fileLabel}`);
-        }
-        content = result.content;
-        injectedCount += 1;
-      }
-    }
-
-    if (content !== originalContent) {
-      await writeFile(targetPath, content, 'utf8');
-    }
-
-    summary.blocks_injected += injectedCount;
-    summary.blocks_skipped += skippedCount;
-  } catch (error) {
-    if (!['ENOENT', 'ENOTDIR', 'EISDIR'].includes(error?.code)) {
-      throw error;
+  for (const id of report.missing) {
+    console.warn(
+      `[warn] ${vessel.name}: block "${id}" has no directive in ${sourceLabel}; appended to the render. Add ${buildDirective(id)} to place it.`,
+    );
+  }
+  for (const id of report.legacy) {
+    if (report.duplicated.includes(id)) {
+      console.warn(
+        `[warn] ${vessel.name}: block "${id}" appears both as a directive and as an expanded block in ${sourceLabel}; it will render twice`,
+      );
+      continue;
     }
     console.warn(
-      `[warn] ${vessel.name}: skipping block injection at ${targetPath} — ${error.code.toLowerCase()}`,
+      `[warn] ${vessel.name}: ${sourceLabel} still carries an expanded "${id}" block; replace it with ${buildDirective(id)} — fleet no longer refreshes it`,
     );
-    summary.blocks_skipped += loadedBlocks.length;
   }
 }
 
 /**
- * Inject configured blocks into the vessel's AGENTS.md inside the crew repo.
+ * Render the vessel's author-owned AGENTS.md into its host variant.
  *
- * Common (non-host) blocks are injected into the versioned AGENTS.md.
- * Host-specific blocks (those with %host% in their source path) are stripped
- * from AGENTS.md and injected into a separate AGENTS.<hostname>.md file,
- * which is seeded with the current AGENTS.md content so it contains both
- * common and host blocks.
+ * The versioned `apps/<vessel>/AGENTS.md` is never written. It carries prose
+ * plus one-line `<!-- FLEET:BLOCK <ID> -->` directives; this renders a sibling
+ * `AGENTS.<hostname>.md` with those directives expanded, which is what gets
+ * symlinked into the vessel root. Host-specific blocks (a `%host%` source, or a
+ * per-vessel `config/blocks/hosts/<hostname>.md`) render alongside the rest.
  *
  * @param {object} vessel
  * @param {object} crew
@@ -1398,17 +1388,16 @@ async function injectBlocks(vessel, crew, fleetCrew, options, summary) {
   const paths = deriveAgentsMdPaths(vessel, crew, fleetCrew);
   if (!paths) {
     console.warn(
-      `[warn] ${vessel.name}: skipping block injection — agents_md not set; cannot derive crew repo root`,
+      `[warn] ${vessel.name}: skipping block rendering — cannot derive crew repo root`,
     );
     return;
   }
 
   const { targetPath, hostFilePath, crewRepoRoot } = paths;
 
-  const hostBlocks = crew.blocks?.filter((b) => b.isHostBlock) ?? [];
-  const commonBlocks = crew.blocks?.filter((b) => !b.isHostBlock && b.id !== 'FLEET') ?? [];
+  const blocks = crew.blocks?.filter((b) => b.id !== 'FLEET') ?? [];
   if (options.fleetTopology) {
-    commonBlocks.push({ id: 'FLEET', content: options.fleetTopology });
+    blocks.push({ id: 'FLEET', content: options.fleetTopology });
   }
 
   // Discover vessel-specific host block from apps/<vessel>/config/blocks/hosts/%host%.md.
@@ -1423,97 +1412,59 @@ async function injectBlocks(vessel, crew, fleetCrew, options, summary) {
   );
   if (await pathExists(vesselHostBlockPath)) {
     const safeVesselId = vessel.name.toUpperCase().replace(/[^A-Z0-9]/g, '_');
-    hostBlocks.push({
-      id: `HOST-${safeVesselId}`,
-      source: vesselHostBlockPath,
-    });
+    blocks.push({ id: `HOST-${safeVesselId}`, source: vesselHostBlockPath });
   }
 
-  // Clean up stale host file when no host blocks are configured.
-  if (hostBlocks.length === 0 && (await pathExists(hostFilePath))) {
-    if (!dryRun) {
-      await unlink(hostFilePath);
-    }
-    console.log(
-      `[block] ${vessel.name}: removed stale host file ${path.relative(process.cwd(), hostFilePath)}`,
-    );
-  }
-
-  // Ensure host file pattern is excluded from the crew repo.
+  // The render is generated per host and never committed.
   await addToGitExclude(crewRepoRoot, '**/AGENTS.*.md', dryRun);
 
-  const totalBlocks = commonBlocks.length + hostBlocks.length;
-  if (totalBlocks === 0) {
+  if (blocks.length === 0) {
     return;
   }
 
-  // Strip host block sections from AGENTS.md so they no longer pollute the
-  // versioned file (migration from old behaviour where host blocks were
-  // injected into AGENTS.md).
-  if (hostBlocks.length > 0 && (await pathExists(targetPath))) {
-    if (dryRun) {
-      console.log(
-        `[dry-run] strip host blocks from ${path.relative(process.cwd(), targetPath)}`,
-      );
-    } else {
-      let content = await readFile(targetPath, 'utf8');
-      let stripped = false;
-      for (const block of hostBlocks) {
-        const nextContent = stripBlock(content, block.id);
-        if (nextContent !== content) {
-          stripped = true;
-        }
-        content = nextContent;
-      }
-      if (stripped) {
-        await writeFile(targetPath, content, 'utf8');
-      }
-    }
+  const sourceLabel = path.relative(process.cwd(), targetPath);
+  const renderLabel = path.relative(process.cwd(), hostFilePath);
+
+  if (!(await pathExists(targetPath))) {
+    // Mandatory per vessel: nothing to render from, and muster never creates it.
+    console.warn(
+      `[warn] ${vessel.name}: ${sourceLabel} is missing; nothing rendered. Use --fit-out to create it.`,
+    );
+    summary.blocks_skipped += blocks.length;
+    return;
   }
 
-  // Load and inject common blocks into AGENTS.md.
-  const loadedCommonBlocks = await loadBlockContents(vessel, commonBlocks, summary);
-  await injectBlocksIntoFile(vessel, targetPath, loadedCommonBlocks, dryRun, summary);
-
-  // Load and inject host blocks into AGENTS.<hostname>.md.
-  if (hostBlocks.length > 0) {
-    const loadedHostBlocks = await loadBlockContents(vessel, hostBlocks, summary);
-
-    if (loadedHostBlocks.length > 0) {
-      let hostContent;
-      if (await pathExists(targetPath)) {
-        hostContent = await readFile(targetPath, 'utf8');
-      } else {
-        hostContent = buildStub(vessel.name, []);
-      }
-
-      for (const { id, content: blockContent } of loadedHostBlocks) {
-        const result = injectBlock(hostContent, id, blockContent);
-        if (result.status === 'skipped') {
-          console.warn(
-            `[warn] ${vessel.name}: skipping block "${id}" in host file — ${result.reason}`,
-          );
-          summary.blocks_skipped += 1;
-        } else {
-          const changed = result.content !== hostContent;
-          const fileLabel = path.relative(process.cwd(), hostFilePath);
-          if (changed) {
-            const verb = result.status === 'appended' ? 'appended' : 'updated';
-            console.log(`[block] ${vessel.name}: ${verb} ${id} -> ${fileLabel}`);
-          } else {
-            console.log(`[block] ${vessel.name}: in sync ${id} -> ${fileLabel}`);
-          }
-          hostContent = result.content;
-          summary.blocks_injected += 1;
-        }
-      }
-
-      if (!dryRun) {
-        await mkdir(path.dirname(hostFilePath), { recursive: true });
-        await writeFile(hostFilePath, hostContent, 'utf8');
-      }
-    }
+  const loadedBlocks = await loadBlockContents(vessel, blocks, summary);
+  if (loadedBlocks.length === 0) {
+    return;
   }
+
+  // Render even on a dry run: the report is the only way to see unplaced blocks
+  // and un-migrated legacy pairs, and previewing them is the point of --dry-run.
+  const source = await readFile(targetPath, 'utf8');
+  const report = renderBlocks(source, loadedBlocks);
+  reportRender(vessel, report, sourceLabel, summary);
+
+  if (dryRun) {
+    const ids = report.expanded.concat(report.missing).join(', ');
+    console.log(
+      `[dry-run] render blocks [${ids}] ${sourceLabel} -> ${renderLabel}`,
+    );
+    summary.blocks_injected += report.expanded.length + report.missing.length;
+    return;
+  }
+
+  const existing = (await pathExists(hostFilePath)) ? await readFile(hostFilePath, 'utf8') : null;
+  if (existing === report.content) {
+    console.log(`[block] ${vessel.name}: in sync ${renderLabel}`);
+  } else {
+    await mkdir(path.dirname(hostFilePath), { recursive: true });
+    await writeFile(hostFilePath, report.content, 'utf8');
+    const ids = report.expanded.concat(report.missing).join(', ');
+    console.log(`[block] ${vessel.name}: rendered ${renderLabel} [${ids}]`);
+  }
+
+  summary.blocks_injected += report.expanded.length + report.missing.length;
 }
 
 async function ensureVesselAgentsMdSource(vessel, crew, fleetCrew, options) {
@@ -1522,13 +1473,10 @@ async function ensureVesselAgentsMdSource(vessel, crew, fleetCrew, options) {
     return false;
   }
 
-  const rootAgentsMd = fleetCrew?.agents_md;
-  if (!rootAgentsMd) {
-    return false;
-  }
-
-  const crewRepoRoot = path.dirname(rootAgentsMd);
-  if (vessel.target && path.resolve(vessel.target) === path.resolve(crewRepoRoot)) {
+  const crewRepoRoot =
+    deriveCrewRootFromConfiguredPaths(fleetCrew) ??
+    deriveCrewRootFromAppsPath(crew.agents_md, vessel);
+  if (!crewRepoRoot) {
     return false;
   }
 
@@ -1552,8 +1500,11 @@ async function ensureVesselAgentsMdSource(vessel, crew, fleetCrew, options) {
     return true;
   }
 
+  // The stub marks each configured block with a directive; bodies are filled in
+  // at render time, never stored in the versioned file.
+  const blockIds = (crew.blocks ?? []).map(({ id }) => ({ id }));
   await mkdir(path.dirname(sourcePath), { recursive: true });
-  await writeFile(sourcePath, buildStub(vessel.name, []), 'utf8');
+  await writeFile(sourcePath, buildStub(vessel.name, blockIds), 'utf8');
   console.log(`[fit-out] ${vessel.name}: created agents_md stub ${relSource}`);
   return true;
 }
@@ -1597,7 +1548,7 @@ export async function musterVessel(vessel, fleetCrew, options = {}) {
     fleetCrewContext,
     rootManifestPath,
   );
-  const crew = resolveCrewForVessel(fleetCrewContext, effectiveVesselCrew);
+  const crew = resolveCrewForVessel(fleetCrewContext, effectiveVesselCrew, [], vessel.name);
 
   await cleanVesselBrokenLinks(vessel, crew, dryRun, summary);
   await distributeAgents(vessel, crew, summary, dryRun);
@@ -1617,9 +1568,12 @@ export async function musterVessel(vessel, fleetCrew, options = {}) {
       console.warn(`[warn] ${vessel.name}: agents_md source missing at ${crew.agents_md}`);
     } else {
       const hostFilePath = crew.agents_md.replace(/\.md$/, `.${os.hostname()}.md`);
-      const hasHostBlocks = crew.blocks?.some((b) => b.isHostBlock) ?? false;
-      const useHostFile = hasHostBlocks || (await pathExists(hostFilePath));
-      const agentsMdSource = useHostFile ? hostFilePath : crew.agents_md;
+      const hasBlocks = (crew.blocks?.length ?? 0) > 0;
+      // injectBlocks() has already rendered the host variant by now, so its
+      // presence is authoritative — linking to a render that was never written
+      // (no blocks configured at all) would leave a broken symlink.
+      const useRender = (await pathExists(hostFilePath)) || (dryRun && hasBlocks);
+      const agentsMdSource = useRender ? hostFilePath : crew.agents_md;
       const agentsMdTarget = path.join(vessel.target, 'AGENTS.md');
       // Skip self-referential symlinks (e.g. crew-repo vessel whose per-vessel
       // file lives at the target path itself).
@@ -1719,6 +1673,8 @@ export async function musterVessels(vessels, options = {}) {
     blocks_skipped: 0,
   };
 
+  warnObsoleteInstructionPaths(fleetCrew);
+
   const fleetTopology = buildFleetTopologyBlock({ fleetCrew, vessels });
 
   const composition = await composeVesselConfigs(
@@ -1731,16 +1687,11 @@ export async function musterVessels(vessels, options = {}) {
   if (!composition.enabled) {
     await injectVesselPermissions(selected, fleetCrew, { dryRun, rootManifestPath }, summary);
 
-    // Hint: suggest setting agents_md if agents/AGENTS.md exists next to the manifest
-    // but agents_md is not configured at the fleet-level crew.
-    if (!fleetCrew?.agents_md && rootManifestPath) {
-      const conventionalAgentsMd = path.join(path.dirname(rootManifestPath), 'agents', 'AGENTS.md');
-      if (await pathExists(conventionalAgentsMd)) {
-        const relPath = path.relative(path.dirname(rootManifestPath), conventionalAgentsMd);
-        console.log(
-          `[info] config composition is disabled. Set agents_md: ${relPath} in your fleet-level crew to enable full compilation of config/agents.json into assistant configs.`,
-        );
-      }
+    // Hint: config composition needs a derivable crew root plus a baseline.
+    if (!deriveCrewRootFromConfiguredPaths(fleetCrew)) {
+      console.log(
+        '[info] config composition is disabled: the crew repo root cannot be derived. Set agents, commands, or skills in your fleet-level crew to enable full compilation of config/agents.json into assistant configs.',
+      );
     }
   }
 

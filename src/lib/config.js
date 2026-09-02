@@ -3,7 +3,12 @@ import { constants } from 'fs';
 import os from 'os';
 import path from 'path';
 import { parseSimpleYaml, SimpleYamlError } from './simple-yaml.js';
-import { expandBlockSource, expandHomePath } from './paths.js';
+import {
+  VESSEL_PLACEHOLDER,
+  expandBlockSource,
+  expandHomePath,
+  hasVesselPlaceholder,
+} from './paths.js';
 import { getFlagshipChain, getSquadron } from './vessel-hierarchy.js';
 
 const DEFAULT_CREW_ASSISTANTS = ['claude', 'opencode', 'codex', 'gemini', 'hermes'];
@@ -343,6 +348,43 @@ export class FleetConfigLoader {
     })));
   }
 
+  /**
+   * Normalize a crew instruction path (`agents_md` / `claude_md`).
+   *
+   * Fleet-level values may carry the `{vessel}` placeholder so one declaration
+   * serves every vessel; vessel-level values may not, because the vessel is
+   * already known. The placeholder must be a complete path segment, matching
+   * the rule applied to `writable_paths`.
+   */
+  normalizeCrewInstructionPath(value, contextLabel, { allowVesselPlaceholder }) {
+    if (value === undefined) {
+      return null;
+    }
+    if (typeof value !== 'string' || value.trim().length === 0) {
+      throw new FleetConfigError(`${contextLabel} must be a non-empty string path.`);
+    }
+
+    const entry = value.trim();
+    if (!hasVesselPlaceholder(entry)) {
+      return entry;
+    }
+
+    if (!allowVesselPlaceholder) {
+      throw new FleetConfigError(
+        `${contextLabel} must not use {vessel}; the vessel is already known. Found: ${entry}`,
+      );
+    }
+
+    const segments = entry.replaceAll('\\', '/').split('/');
+    if (segments.some((segment) => segment.includes(VESSEL_PLACEHOLDER) && segment !== VESSEL_PLACEHOLDER)) {
+      throw new FleetConfigError(
+        `${contextLabel} may use {vessel} only as a complete path segment. Found: ${entry}`,
+      );
+    }
+
+    return entry;
+  }
+
   normalizeCoupled(value, contextLabel) {
     if (value === undefined) {
       return [];
@@ -535,6 +577,10 @@ export class FleetConfigLoader {
     ];
 
     for (const sourcePath of sourcePaths) {
+      // Templated paths name no single file; muster warns per vessel instead.
+      if (hasVesselPlaceholder(sourcePath)) {
+        continue;
+      }
       if (!(await pathExists(sourcePath))) {
         console.warn(`Fleet warning: ${contextLabel} source path does not exist: ${sourcePath}`);
       }
@@ -605,7 +651,7 @@ export class FleetConfigLoader {
     return scripts;
   }
 
-  normalizeCrewRaw(crewConfig, { contextLabel, defaultAssistants }) {
+  normalizeCrewRaw(crewConfig, { contextLabel, defaultAssistants, allowVesselPlaceholder = false }) {
     if (typeof crewConfig !== 'object' || crewConfig === null || Array.isArray(crewConfig)) {
       throw new FleetConfigError(`${contextLabel} must be an object.`);
     }
@@ -623,22 +669,16 @@ export class FleetConfigLoader {
       commands: this.normalizeCrewPathList(crewConfig.commands, `${contextLabel}.commands`),
       skills: this.normalizeCrewPathList(crewConfig.skills, `${contextLabel}.skills`),
       plugins: this.normalizeCrewPathList(crewConfig.plugins, `${contextLabel}.plugins`),
-      agents_md:
-        crewConfig.agents_md === undefined
-          ? null
-          : typeof crewConfig.agents_md === 'string' && crewConfig.agents_md.trim().length > 0
-            ? crewConfig.agents_md.trim()
-            : (() => {
-                throw new FleetConfigError(`${contextLabel}.agents_md must be a non-empty string path.`);
-              })(),
-      claude_md:
-        crewConfig.claude_md === undefined
-          ? null
-          : typeof crewConfig.claude_md === 'string' && crewConfig.claude_md.trim().length > 0
-            ? crewConfig.claude_md.trim()
-            : (() => {
-                throw new FleetConfigError(`${contextLabel}.claude_md must be a non-empty string path.`);
-              })(),
+      agents_md: this.normalizeCrewInstructionPath(
+        crewConfig.agents_md,
+        `${contextLabel}.agents_md`,
+        { allowVesselPlaceholder },
+      ),
+      claude_md: this.normalizeCrewInstructionPath(
+        crewConfig.claude_md,
+        `${contextLabel}.claude_md`,
+        { allowVesselPlaceholder },
+      ),
       cargo: this.normalizeCargo(crewConfig.cargo, `${contextLabel}.cargo`),
       writable_paths: this.normalizeCrewWritablePaths(
         crewConfig.writable_paths,
@@ -659,6 +699,7 @@ export class FleetConfigLoader {
     const rawCrew = this.normalizeCrewRaw(crewConfig, {
       contextLabel: `Manifest ${sourcePath} crew`,
       defaultAssistants: true,
+      allowVesselPlaceholder: true,
     });
     const resolvedCrew = this.resolveCrewPaths(rawCrew, path.dirname(sourcePath));
     await this.warnMissingCrewPaths(resolvedCrew, `Manifest ${sourcePath} crew`);

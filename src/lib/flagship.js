@@ -1,5 +1,7 @@
 import path from 'node:path';
 
+import { deriveCrewRootFromConfiguredPaths } from './crew.js';
+
 const CONTENT_HUB_VESSEL = 'content-hub';
 
 export function resolveFlagshipBearings(vessels) {
@@ -36,7 +38,11 @@ export function buildFleetTopologyBlock({ fleetCrew, vessels }) {
   if (!contentHub) return null;
 
   const bearings = resolveFlagshipBearings(vessels);
-  const crewRoot = fleetCrew?.agents_md ? path.dirname(path.resolve(fleetCrew.agents_md)) : null;
+  // agents_md is only one of the ways a crew repo is configured; fall back to
+  // the agents/commands/skills/cargo conventions so the topology block still
+  // names the crew repo when no fleet-level agents_md is set.
+  const configuredCrewRoot = deriveCrewRootFromConfiguredPaths(fleetCrew);
+  const crewRoot = configuredCrewRoot ? path.resolve(configuredCrewRoot) : null;
   const lines = [
     '## Fleet topology',
     `- Agents/crew repo: ${crewRoot ?? 'not configured'}`,

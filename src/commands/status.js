@@ -277,7 +277,7 @@ export async function detectCrewState(vessel, { fleetCrew = null } = {}) {
     };
   }
 
-  const crew = resolveCrewForVessel(crewContext, vessel.crew);
+  const crew = resolveCrewForVessel(crewContext, vessel.crew, [], vessel.name);
   const expectedLinks = await collectExpectedCrewLinks(vessel, crew);
 
   let foundSymlinks = 0;

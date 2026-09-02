@@ -15,8 +15,62 @@ Merge behavior by key:
 - `skills`: merged by directory name; vessel skills override same-named fleet skills.
 - `cargo`: merged by name; vessel cargo overrides fleet cargo with the same key.
 - `logbooks`: union of fleet and vessel lists (deduplicated).
-- `agents_md`, `claude_md`: vessel values override fleet values.
+- `agents_md`, `claude_md`: vessel values override fleet values. The fleet-level value must carry the `{vessel}` placeholder (see below); a vessel-level value must not.
 - `writable_paths`: vessel paths are listed first, then fleet paths (deduplicated).
+
+## The Per-Vessel Instruction File
+
+Every vessel has its own mandatory `AGENTS.md` inside the crew vessel at `apps/<vessel>/AGENTS.md`. There is no shared org-level file distributed to several vessels. The crew vessel is a target like any other and gets `apps/<crew-vessel>/AGENTS.md` too.
+
+Because the fleet-level `crew:` block is vessel-agnostic, declare the file once with the `{vessel}` placeholder rather than repeating it per vessel:
+
+```yaml
+crew:
+  agents:    agents/agents/
+  commands:  agents/commands/
+  skills:    agents/skills/
+  plugins:   agents/plugins/
+  agents_md: agents/apps/{vessel}/AGENTS.md
+```
+
+`{vessel}` must be a complete path segment; `AGENTS-{vessel}.md` is rejected. A fleet-level `agents_md` without the placeholder names one shared file, has no target, and is reported as obsolete and ignored.
+
+This is also the default when `agents_md` is omitted entirely, as long as the crew root is derivable and contains an `apps/` directory.
+
+## Blocks: Directives and the Rendered Host Variant
+
+Shared blocks (organizational context, security guardrails, fleet topology) are not stored in the versioned instruction file. Three files are involved per vessel:
+
+| File | Owner | Tracked | Contents |
+|---|---|---|---|
+| `apps/<vessel>/AGENTS.md` | author | yes | vessel prose plus one-line block directives |
+| `apps/<vessel>/AGENTS.<hostname>.md` | fleet | no | the render: the file above with directives expanded |
+| `<vessel>/AGENTS.md` | fleet | n/a | relative symlink to the render |
+
+Mark where a block belongs with a directive on its own line:
+
+```markdown
+# Agent Instructions for `strategie`
+
+Vessel-specific notes here.
+
+<!-- FLEET:BLOCK COMMON -->
+<!-- FLEET:BLOCK SECURITY -->
+<!-- FLEET:BLOCK HOSTS -->
+```
+
+On every `fleet crew muster`:
+
+- The render is written whenever the versioned file exists — host block or not. It is the verbatim file with each directive replaced by `<!-- ID:START -->` / body / `<!-- ID:END -->`. Prose and whitespace are reproduced byte-for-byte.
+- The render is added to the crew repo's `.git/info/exclude` via `**/AGENTS.*.md` and is always the symlink target.
+- **Muster never writes the versioned file.** A directive naming an unconfigured block is reported and left in place. A configured block that the file places nowhere is appended to the render and reported, so a forgotten directive cannot silently drop a guardrail.
+- A missing versioned file is reported; nothing is rendered and no symlink is created. `fleet crew muster --fit-out` creates it as a directive-only stub.
+
+### Migrating from expanded blocks
+
+Fleet used to inject block bodies directly into `apps/<vessel>/AGENTS.md`. An expanded `<!-- ID:START -->…<!-- ID:END -->` pair left over from that is reported on each run and otherwise left completely alone — never refreshed, emptied, stripped, or reordered. It counts as that block's placement, so nothing is appended alongside it and the render carries it verbatim, stale body included.
+
+Migrate a file by replacing each expanded pair with its one-line directive. Repos can be migrated one vessel at a time; a partly migrated file renders correctly. The one state to avoid is a directive *and* a legacy pair for the same block, which renders it twice and is reported as a duplicate.
 
 ## Routing Rules for Agents
 
@@ -38,7 +92,8 @@ Supported assistants:
 
 - Assistant and cargo identifiers must match `^[A-Za-z0-9._-]+$` and cannot include path separators or `..`.
 - Relative crew paths resolve against the manifest that defines them. Absolute paths and `~` are allowed.
-- Missing crew source paths emit warnings but do not block config load; muster skips missing direct sources for `agents_md`, `claude_md`, and `cargo`. Use `fleet crew muster --fit-out` to create missing per-vessel crew stubs before symlinking; today this fits out `apps/<vessel>/AGENTS.md`.
+- Missing crew source paths emit warnings but do not block config load; muster skips missing direct sources for `agents_md`, `claude_md`, and `cargo`. Use `fleet crew muster --fit-out` to create missing per-vessel crew stubs before symlinking; today this fits out `apps/<vessel>/AGENTS.md` as a directive-only stub.
+- The crew repository root is derived from the configured crew source paths — the `agents`, `commands`, or `skills` directory conventions, or a `config/` cargo source. It is never derived from `agents_md`, which is templated at fleet level and points two segments below the root at vessel level.
 
 ## Cross-Vessel Permissions
 
@@ -46,7 +101,7 @@ When `crew.coupled` is defined, `fleet crew muster` automatically injects cross-
 
 **Two operating modes:**
 
-- **Config composition (recommended):** Place a `config/agents.json` baseline in the crew repo root. Fleet compiles it into per-vessel `opencode.json` and `claude-settings.json` files under `apps/<vessel>/config/`, merges vessel-level addons from `apps/<vessel>/config/agents.json`, and injects cross-vessel topology permissions — all in one `fleet crew muster` run. Enable by setting `crew.agents_md` to the crew repo root `AGENTS.md` path.
+- **Config composition (recommended):** Place a `config/agents.json` baseline in the crew repo root. Fleet compiles it into per-vessel `opencode.json` and `claude-settings.json` files under `apps/<vessel>/config/`, merges vessel-level addons from `apps/<vessel>/config/agents.json`, and injects cross-vessel topology permissions — all in one `fleet crew muster` run. Enabled whenever the crew repo root is derivable and holds a readable `config/agents.json`.
 - **Legacy injection (fallback):** If `config/agents.json` is absent or invalid, fleet falls back to reading the existing cargo files pointed to by `crew.cargo.opencode` and `crew.cargo.claude_settings`, then deep-merging topology permission entries into them directly. This is the pre-composition behavior and is preserved for backward compatibility.
 
 ### Permission Baseline Format
@@ -100,13 +155,13 @@ Config composition can grant restricted write access back into the authoritative
 
 ```yaml
 crew:
-  agents_md: crew/AGENTS.md
+  agents: crew/agents/
   writable_paths:
     - apps/{vessel}/skills/**
     - openspec/**
 ```
 
-Entries resolve relative to the crew repository root (`dirname(agents_md)`). They may use `{vessel}` as a complete path segment and may end in `/**`; absolute paths, traversal with `..`, and other wildcard forms are rejected. A vessel-level list is merged before the fleet-level list.
+Entries resolve relative to the crew repository root (see *Constraints and Path Resolution* for how that root is derived). They may use `{vessel}` as a complete path segment and may end in `/**`; absolute paths, traversal with `..`, and other wildcard forms are rejected. A vessel-level list is merged before the fleet-level list.
 
 Fleet emits relative and canonical absolute exceptions for OpenCode after its broad crew deny, matching OpenCode's last-rule-wins behavior. Claude uses deny-first evaluation, so Fleet replaces the broad deny with concrete denies for non-writable crew branches instead of relying on allow ordering. Explicit external edit allows in a vessel addon remain effective as additional exceptions.
 

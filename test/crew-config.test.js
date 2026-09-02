@@ -4,7 +4,11 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { loadFleetConfig, FleetConfigError } from '../src/lib/config.js';
-import { parseAgentFileName, resolveCrewForVessel } from '../src/lib/crew.js';
+import {
+  deriveCrewRootFromConfiguredPaths,
+  parseAgentFileName,
+  resolveCrewForVessel,
+} from '../src/lib/crew.js';
 import { cleanupTempPaths, createTempDir } from './helpers/test-helpers.js';
 
 afterEach(cleanupTempPaths);
@@ -653,6 +657,133 @@ describe('blocks config', () => {
   });
 });
 
+describe('vessel placeholder in crew instruction paths', () => {
+  const templateManifest = [
+    'crew:',
+    '  agents: agents/agents',
+    '  agents_md: agents/apps/{vessel}/AGENTS.md',
+    '  claude_md: agents/apps/{vessel}/CLAUDE.md',
+    'vessels:',
+    '  - name: core',
+    '    remote: git@example.com:org/core.git',
+    '  - name: dogwatch',
+    '    remote: git@example.com:org/dogwatch.git',
+    '',
+  ].join('\n');
+
+  async function loadWithCrew(crewLines) {
+    const tempDir = await createTempDir();
+    await mkdir(path.join(tempDir, 'agents', 'agents'), { recursive: true });
+    await writeFile(path.join(tempDir, '.fleet.yml'), crewLines, 'utf8');
+    return { tempDir, config: await loadFleetConfig({ cwd: tempDir }) };
+  }
+
+  it('expands {vessel} per vessel from one fleet-level declaration', async () => {
+    const { tempDir, config } = await loadWithCrew(templateManifest);
+
+    const core = resolveCrewForVessel(config.crew, undefined, [], 'core');
+    const dogwatch = resolveCrewForVessel(config.crew, undefined, [], 'dogwatch');
+
+    assert.equal(core.agents_md, path.join(tempDir, 'agents', 'apps', 'core', 'AGENTS.md'));
+    assert.equal(core.claude_md, path.join(tempDir, 'agents', 'apps', 'core', 'CLAUDE.md'));
+    assert.equal(dogwatch.agents_md, path.join(tempDir, 'agents', 'apps', 'dogwatch', 'AGENTS.md'));
+  });
+
+  it('lets a vessel-level value override the template', async () => {
+    const { tempDir, config } = await loadWithCrew(templateManifest);
+
+    const merged = resolveCrewForVessel(
+      config.crew,
+      { agents_md: path.join(tempDir, 'docs', 'legacy-agents.md') },
+      [],
+      'core',
+    );
+
+    assert.equal(merged.agents_md, path.join(tempDir, 'docs', 'legacy-agents.md'));
+  });
+
+  it('ignores a fleet-level value that carries no placeholder', async () => {
+    const { config } = await loadWithCrew(
+      [
+        'crew:',
+        '  agents: agents/agents',
+        '  agents_md: agents/AGENTS.md',
+        'vessels:',
+        '  - name: core',
+        '    remote: git@example.com:org/core.git',
+        '',
+      ].join('\n'),
+    );
+
+    const merged = resolveCrewForVessel(config.crew, undefined, [], 'core');
+    assert.equal(merged.agents_md, null);
+  });
+
+  it('rejects {vessel} outside a complete path segment', async () => {
+    await assert.rejects(
+      () =>
+        loadWithCrew(
+          [
+            'crew:',
+            '  agents: agents/agents',
+            '  agents_md: agents/apps/AGENTS-{vessel}.md',
+            'vessels:',
+            '  - name: core',
+            '    remote: git@example.com:org/core.git',
+            '',
+          ].join('\n'),
+        ),
+      (error) =>
+        error instanceof FleetConfigError
+        && /complete path segment/.test(error.message),
+    );
+  });
+
+  it('rejects {vessel} in a vessel-level value', async () => {
+    await assert.rejects(
+      () =>
+        loadWithCrew(
+          [
+            'crew:',
+            '  agents: agents/agents',
+            'vessels:',
+            '  - name: core',
+            '    remote: git@example.com:org/core.git',
+            '    crew:',
+            '      agents_md: agents/apps/{vessel}/AGENTS.md',
+            '',
+          ].join('\n'),
+        ),
+      (error) =>
+        error instanceof FleetConfigError
+        && /must not use \{vessel\}/.test(error.message),
+    );
+  });
+});
+
+describe('crew root derivation', () => {
+  it('derives the crew root from a templated agents_md', () => {
+    assert.equal(
+      deriveCrewRootFromConfiguredPaths({ agents_md: '/work/agents/apps/{vessel}/AGENTS.md' }),
+      '/work/agents',
+    );
+  });
+
+  it('derives the crew root from directory conventions when agents_md is unset', () => {
+    assert.equal(
+      deriveCrewRootFromConfiguredPaths({ agents: ['/work/agents/agents'], agents_md: null }),
+      '/work/agents',
+    );
+  });
+
+  it('never derives the crew root from a per-vessel agents_md', () => {
+    assert.equal(
+      deriveCrewRootFromConfiguredPaths({ agents_md: '/work/agents/apps/core/AGENTS.md' }),
+      null,
+    );
+  });
+});
+
 describe('crew resolution utilities', () => {
   it('parses assistant-suffixed and universal agent file names', () => {
     assert.deepEqual(parseAgentFileName('reviewer.opencode.md', ['claude', 'opencode']), {
@@ -683,7 +814,7 @@ describe('crew resolution utilities', () => {
         writable_paths: ['apps/{vessel}/skills/**', 'openspec/**'],
         logbooks: ['doc/research', 'doc/reviews'],
         coupled: [['core', 'dogwatch']],
-        agents_md: '/fleet/AGENTS.md',
+        agents_md: '/fleet/apps/{vessel}/AGENTS.md',
       },
       {
         agents: ['/vessel/agents/override'],
@@ -696,6 +827,7 @@ describe('crew resolution utilities', () => {
         claude_md: '/vessel/CLAUDE.md',
       },
       ['claude'],
+      'core',
     );
 
     assert.deepEqual(merged.assistants, ['claude']);
@@ -716,7 +848,7 @@ describe('crew resolution utilities', () => {
       'openspec/**',
     ]);
     assert.deepEqual(merged.logbooks, ['doc/research', 'doc/reviews', 'doc/worklogs']);
-    assert.equal(merged.agents_md, '/fleet/AGENTS.md');
+    assert.equal(merged.agents_md, '/fleet/apps/core/AGENTS.md');
     assert.equal(merged.claude_md, '/vessel/CLAUDE.md');
     assert.deepEqual(merged.coupled, [
       ['core', 'dogwatch'],

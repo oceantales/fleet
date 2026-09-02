@@ -14,3 +14,16 @@ export function expandHomePath(value) {
 export function expandBlockSource(sourcePath) {
   return sourcePath.replace(/%host%/g, os.hostname());
 }
+
+export const VESSEL_PLACEHOLDER = '{vessel}';
+
+export function hasVesselPlaceholder(value) {
+  return typeof value === 'string' && value.includes(VESSEL_PLACEHOLDER);
+}
+
+export function expandVesselPlaceholder(value, vesselName) {
+  if (typeof value !== 'string' || typeof vesselName !== 'string') {
+    return value;
+  }
+  return value.replaceAll(VESSEL_PLACEHOLDER, vesselName);
+}
