@@ -4,6 +4,7 @@ import {
   buildStub,
   findDirectives,
   findExpandedBlocks,
+  findMalformedBlocks,
   injectBlock,
   renderBlocks,
 } from '../src/lib/blocks.js';
@@ -154,72 +155,223 @@ describe('renderBlocks', () => {
   });
 
   it('expands directives in document order', () => {
-    const source = '<!-- FLEET:BLOCK COMMON -->\n<!-- FLEET:BLOCK SECURITY -->\n';
-    const result = renderBlocks(source, blocks);
-    assert.ok(result.content.indexOf('Org context.') < result.content.indexOf('Security rules.'));
+    const result = renderBlocks('<!-- FLEET:BLOCK COMMON -->\n<!-- FLEET:BLOCK SECURITY -->\n', blocks);
+    assert.equal(
+      result.content,
+      [
+        '<!-- COMMON:START -->',
+        'Org context.',
+        '<!-- COMMON:END -->',
+        '<!-- SECURITY:START -->',
+        'Security rules.',
+        '<!-- SECURITY:END -->',
+        '',
+      ].join('\n'),
+    );
     assert.deepEqual(result.expanded, ['COMMON', 'SECURITY']);
   });
 
   it('leaves an unknown directive in place and reports it', () => {
-    const result = renderBlocks('<!-- FLEET:BLOCK TYPO -->\n', blocks);
-    assert.ok(result.content.includes('<!-- FLEET:BLOCK TYPO -->'));
+    const result = renderBlocks('<!-- FLEET:BLOCK TYPO -->\n', []);
+    assert.equal(result.content, '<!-- FLEET:BLOCK TYPO -->\n');
     assert.deepEqual(result.unknown, ['TYPO']);
   });
 
   it('appends a configured block that has no directive and reports it', () => {
     const result = renderBlocks('# api\n\n<!-- FLEET:BLOCK SECURITY -->\n', blocks);
+    assert.equal(
+      result.content,
+      [
+        '# api',
+        '',
+        '<!-- SECURITY:START -->',
+        'Security rules.',
+        '<!-- SECURITY:END -->',
+        '',
+        '<!-- COMMON:START -->',
+        'Org context.',
+        '<!-- COMMON:END -->',
+        '',
+      ].join('\n'),
+      'the unplaced block is appended last, and nothing else moves',
+    );
     assert.deepEqual(result.expanded, ['SECURITY']);
     assert.deepEqual(result.missing, ['COMMON']);
-    assert.ok(result.content.includes('Org context.'));
-    assert.ok(
-      result.content.indexOf('Security rules.') < result.content.indexOf('Org context.'),
-      'the appended block goes last',
-    );
   });
 
-  it('passes a legacy expanded pair through verbatim and reports it', () => {
+  it('passes a legacy expanded pair through verbatim and appends nothing', () => {
     const source = '# api\n\n<!-- SECURITY:START -->\nStale body.\n<!-- SECURITY:END -->\n';
     const result = renderBlocks(source, [blocks[0]]);
-    assert.ok(result.content.includes('Stale body.'), 'stale body must survive untouched');
-    assert.deepEqual(result.legacy, ['SECURITY']);
-    assert.deepEqual(result.duplicated, []);
-  });
-
-  it('treats a legacy pair as a placement so the block is not appended twice', () => {
-    const source = '# api\n\n<!-- SECURITY:START -->\nStale body.\n<!-- SECURITY:END -->\n';
-    const result = renderBlocks(source, [blocks[0]]);
-    assert.deepEqual(result.missing, [], 'legacy placement suppresses the append');
     assert.equal(
-      result.content.match(/<!-- SECURITY:START -->/g).length,
-      1,
-      'the block must appear exactly once',
+      result.content,
+      source,
+      'a legacy pair is the placement: the file renders back byte-for-byte',
     );
+    assert.deepEqual(result.legacy, ['SECURITY']);
+    assert.deepEqual(result.missing, [], 'legacy placement suppresses the append');
+    assert.deepEqual(result.duplicated, []);
   });
 
   it('reports a block placed both as a directive and as a legacy pair', () => {
     const source = '<!-- FLEET:BLOCK SECURITY -->\n\n<!-- SECURITY:START -->\nStale.\n<!-- SECURITY:END -->\n';
     const result = renderBlocks(source, [blocks[0]]);
+    assert.equal(
+      result.content,
+      [
+        '<!-- SECURITY:START -->',
+        'Security rules.',
+        '<!-- SECURITY:END -->',
+        '',
+        '<!-- SECURITY:START -->',
+        'Stale.',
+        '<!-- SECURITY:END -->',
+        '',
+      ].join('\n'),
+      'the duplicate is rendered as authored — reported, not silently repaired',
+    );
     assert.deepEqual(result.duplicated, ['SECURITY']);
   });
 
   it('ignores a directive that is not alone on its line', () => {
     const result = renderBlocks('text <!-- FLEET:BLOCK SECURITY --> more\n', [blocks[0]]);
+    assert.equal(
+      result.content,
+      [
+        'text <!-- FLEET:BLOCK SECURITY --> more',
+        '',
+        '<!-- SECURITY:START -->',
+        'Security rules.',
+        '<!-- SECURITY:END -->',
+        '',
+      ].join('\n'),
+    );
     assert.deepEqual(result.expanded, []);
     assert.deepEqual(result.missing, ['SECURITY']);
-    assert.ok(result.content.startsWith('text <!-- FLEET:BLOCK SECURITY --> more'));
   });
 
   it('tolerates leading whitespace around a directive', () => {
     const result = renderBlocks('  <!--  FLEET:BLOCK SECURITY  -->  \n', [blocks[0]]);
+    assert.equal(
+      result.content,
+      '<!-- SECURITY:START -->\nSecurity rules.\n<!-- SECURITY:END -->\n',
+    );
     assert.deepEqual(result.expanded, ['SECURITY']);
   });
 
   it('expands directives in a CRLF file', () => {
     const result = renderBlocks('# api\r\n\r\n<!-- FLEET:BLOCK SECURITY -->\r\n', [blocks[0]]);
-    assert.deepEqual(result.expanded, ['SECURITY'], 'a trailing \\r must not defeat the match');
+    assert.equal(
+      result.content,
+      '# api\r\n\r\n<!-- SECURITY:START -->\nSecurity rules.\n<!-- SECURITY:END -->\n',
+      'a trailing \\r must not defeat the match',
+    );
+    assert.deepEqual(result.expanded, ['SECURITY']);
     assert.deepEqual(result.missing, [], 'the block must not also be appended');
-    assert.ok(result.content.includes('Security rules.'));
   });
+
+  it('renders an empty file as the appended blocks alone', () => {
+    const result = renderBlocks('', [blocks[0]]);
+    assert.equal(
+      result.content,
+      '<!-- SECURITY:START -->\nSecurity rules.\n<!-- SECURITY:END -->\n',
+    );
+    assert.deepEqual(result.missing, ['SECURITY']);
+  });
+});
+
+/**
+ * The bug this guards against shipped green: `SECURITY` was reported in both
+ * `legacy` and `missing`, so the block rendered twice. Every configured id must
+ * be accounted for exactly once across expanded/legacy/missing, whatever the
+ * file looks like.
+ */
+describe('renderBlocks report invariants', () => {
+  const blocks = [
+    { id: 'SECURITY', content: 'Security rules.' },
+    { id: 'COMMON', content: 'Org context.' },
+  ];
+
+  const fixtures = {
+    'empty file': '',
+    'prose only': '# api\n\nJust prose.\n',
+    'one directive': '# api\n\n<!-- FLEET:BLOCK SECURITY -->\n',
+    'both directives': '<!-- FLEET:BLOCK SECURITY -->\n<!-- FLEET:BLOCK COMMON -->\n',
+    'one legacy pair': '<!-- SECURITY:START -->\nx\n<!-- SECURITY:END -->\n',
+    'both legacy pairs':
+      '<!-- SECURITY:START -->\nx\n<!-- SECURITY:END -->\n<!-- COMMON:START -->\ny\n<!-- COMMON:END -->\n',
+    'directive plus legacy pair, same block':
+      '<!-- FLEET:BLOCK SECURITY -->\n<!-- SECURITY:START -->\nx\n<!-- SECURITY:END -->\n',
+    'directive for one, legacy for the other':
+      '<!-- FLEET:BLOCK SECURITY -->\n<!-- COMMON:START -->\ny\n<!-- COMMON:END -->\n',
+    'unknown directive': '<!-- FLEET:BLOCK TYPO -->\n',
+    'unknown directive beside a known one':
+      '<!-- FLEET:BLOCK TYPO -->\n<!-- FLEET:BLOCK SECURITY -->\n',
+    'half a legacy pair': '<!-- SECURITY:START -->\nx\n',
+    'CRLF directive': '# api\r\n<!-- FLEET:BLOCK SECURITY -->\r\n',
+  };
+
+  const blockSets = {
+    'no blocks': [],
+    'one block': [blocks[0]],
+    'two blocks': blocks,
+  };
+
+  for (const [fixtureName, source] of Object.entries(fixtures)) {
+    for (const [setName, configured] of Object.entries(blockSets)) {
+      it(`accounts for every block exactly once — ${fixtureName} / ${setName}`, () => {
+        const report = renderBlocks(source, configured);
+        const ids = configured.map((block) => block.id);
+
+        for (const id of ids) {
+          const placements = [
+            report.expanded.includes(id),
+            report.legacy.includes(id),
+            report.missing.includes(id),
+          ].filter(Boolean).length;
+          // A block authored twice — directive and legacy pair — is placed twice
+          // on purpose and reported via `duplicated`; everything else is placed once.
+          const allowed = report.duplicated.includes(id) ? 2 : 1;
+          assert.equal(
+            placements,
+            allowed,
+            `${id} must be reported in exactly ${allowed} of expanded/legacy/missing, got ${placements}`,
+          );
+        }
+
+        assert.deepEqual(
+          report.missing.filter((id) => report.legacy.includes(id)),
+          [],
+          'a legacy placement must never also be reported missing',
+        );
+        assert.deepEqual(
+          report.missing.filter((id) => report.expanded.includes(id)),
+          [],
+          'an expanded block must never also be reported missing',
+        );
+        assert.deepEqual(
+          report.duplicated,
+          report.legacy.filter((id) => report.expanded.includes(id)),
+          'duplicated is exactly the legacy/expanded overlap',
+        );
+        for (const id of report.unknown) {
+          assert.ok(!ids.includes(id), 'a configured id must never be reported unknown');
+        }
+      });
+
+      it(`renders every configured block exactly once — ${fixtureName} / ${setName}`, () => {
+        const report = renderBlocks(source, configured);
+        for (const { id } of configured) {
+          if (report.duplicated.includes(id) || report.malformed.includes(id)) {
+            // Authored twice, or left half-written: rendered as authored and
+            // reported, not silently repaired.
+            continue;
+          }
+          const starts = report.content.split(`<!-- ${id}:START -->`).length - 1;
+          assert.equal(starts, 1, `${id} must appear exactly once in the render, got ${starts}`);
+        }
+      });
+    }
+  }
 });
 
 describe('findDirectives and findExpandedBlocks', () => {
@@ -237,5 +389,20 @@ describe('findDirectives and findExpandedBlocks', () => {
 
   it('recognises a pair whose markers use unusual spacing', () => {
     assert.deepEqual(findExpandedBlocks('<!--A:START-->\nx\n<!--A:END-->\n'), ['A']);
+  });
+
+  it('reports an unpaired marker as malformed, not as a placement', () => {
+    assert.deepEqual(findMalformedBlocks('<!-- A:START -->\nx\n'), ['A']);
+    assert.deepEqual(findMalformedBlocks('x\n<!-- A:END -->\n'), ['A']);
+    assert.deepEqual(findMalformedBlocks('<!-- A:START -->\nx\n<!-- A:END -->\n'), []);
+  });
+
+  it('a half-pair leaves the block unplaced so it is still appended', () => {
+    const result = renderBlocks('<!-- SECURITY:START -->\nx\n', [
+      { id: 'SECURITY', content: 'Security rules.' },
+    ]);
+    assert.deepEqual(result.malformed, ['SECURITY']);
+    assert.deepEqual(result.legacy, [], 'a half-pair is not a legacy placement');
+    assert.deepEqual(result.missing, ['SECURITY'], 'so the block must still reach the vessel');
   });
 });

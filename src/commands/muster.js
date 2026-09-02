@@ -1354,6 +1354,12 @@ function reportRender(vessel, report, sourceLabel, summary) {
       `[warn] ${vessel.name}: block "${id}" has no directive in ${sourceLabel}; appended to the render. Add ${buildDirective(id)} to place it.`,
     );
   }
+  for (const id of report.malformed) {
+    console.warn(
+      `[warn] ${vessel.name}: ${sourceLabel} has an unpaired "${id}" marker; the orphan is rendered as written and the block appended separately`,
+    );
+    summary.blocks_skipped += 1;
+  }
   for (const id of report.legacy) {
     if (report.duplicated.includes(id)) {
       console.warn(

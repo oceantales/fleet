@@ -2049,6 +2049,36 @@ function renderPathFor(versionedPath) {
   return versionedPath.replace(/\.md$/, `.${os.hostname()}.md`);
 }
 
+/**
+ * Assert a block is rendered exactly once, with the given body.
+ *
+ * Prefer this over `content.includes(body)`: a presence check passes whether
+ * the block appears once or five times, which is how a duplicate-render bug
+ * previously shipped with a green suite.
+ */
+function assertBlockRenderedOnce(content, id, body) {
+  const starts = content.split(`<!-- ${id}:START -->`).length - 1;
+  assert.equal(starts, 1, `${id} should render exactly once, found ${starts}`);
+  const ends = content.split(`<!-- ${id}:END -->`).length - 1;
+  assert.equal(ends, 1, `${id} should have exactly one END marker, found ${ends}`);
+  if (body !== undefined) {
+    const block = content.slice(
+      content.indexOf(`<!-- ${id}:START -->`),
+      content.indexOf(`<!-- ${id}:END -->`),
+    );
+    assert.ok(block.includes(body), `${id} should carry its configured body`);
+  }
+}
+
+/** Assert a block does not appear in the render at all. */
+function assertBlockAbsent(content, id) {
+  assert.equal(
+    content.includes(`<!-- ${id}:START -->`),
+    false,
+    `${id} should not appear in the render`,
+  );
+}
+
 test('block rendering: directive is expanded into the host variant', async () => {
   const tempDir = await createTempDir('fleet-muster-blocks-');
   const source = await setupCrewSourcesWithBlocks(tempDir);
@@ -2071,8 +2101,7 @@ test('block rendering: directive is expanded into the host variant', async () =>
   );
 
   const rendered = await readFile(renderPathFor(vesselAgentsMd), 'utf8');
-  assert.ok(rendered.includes('<!-- SECURITY:START -->'));
-  assert.ok(rendered.includes('Security rules here.'));
+  assertBlockRenderedOnce(rendered, 'SECURITY', 'Security rules here.');
   assert.ok(rendered.includes('Vessel-specific content.'), 'prose is preserved');
   assert.equal(summary.blocks_injected, 1);
   assert.equal(summary.blocks_skipped, 0);
@@ -2096,7 +2125,7 @@ test('block rendering: refreshed block content reaches the render, not the sourc
   await musterVessels([vessel], { fleetCrew: makeBlockFleetCrew(source) });
 
   const rendered = await readFile(renderPathFor(vesselAgentsMd), 'utf8');
-  assert.ok(rendered.includes('Updated security rules.'), 'render picks up the new body');
+  assertBlockRenderedOnce(rendered, 'SECURITY', 'Updated security rules.');
   assert.ok(!rendered.includes('Security rules here.'), 'old body is gone from the render');
 
   const authored = await readFile(vesselAgentsMd, 'utf8');
@@ -2127,15 +2156,10 @@ test('block rendering: a legacy expanded block is reported and passed through un
   );
 
   const rendered = await readFile(renderPathFor(vesselAgentsMd), 'utf8');
-  assert.ok(rendered.includes('Stale security content.'), 'stale body survives in the render');
+  assertBlockRenderedOnce(rendered, 'SECURITY', 'Stale security content.');
   assert.ok(
     !rendered.includes('Security rules here.'),
     'the legacy pair is the placement; the block is not appended alongside it',
-  );
-  assert.equal(
-    rendered.match(/<!-- SECURITY:START -->/g).length,
-    1,
-    'the block must not render twice',
   );
 });
 
@@ -2160,7 +2184,7 @@ test('block rendering: a configured block with no directive is appended and repo
     'should name the directive to add',
   );
   const rendered = await readFile(renderPathFor(vesselAgentsMd), 'utf8');
-  assert.ok(rendered.includes('Security rules here.'), 'guardrail still reaches the vessel');
+  assertBlockRenderedOnce(rendered, 'SECURITY', 'Security rules here.');
 });
 
 test('block rendering: an unknown directive is left in place and reported', async () => {
@@ -2186,7 +2210,8 @@ test('block rendering: an unknown directive is left in place and reported', asyn
   assert.ok(warns.some((w) => w.includes('directive "TYPO"')), 'should name the unknown directive');
   const rendered = await readFile(renderPathFor(vesselAgentsMd), 'utf8');
   assert.ok(rendered.includes('<!-- FLEET:BLOCK TYPO -->'), 'unknown directive stays put');
-  assert.ok(rendered.includes('Security rules here.'), 'known directive still expands');
+  assertBlockRenderedOnce(rendered, 'SECURITY', 'Security rules here.');
+  assertBlockAbsent(rendered, 'TYPO');
 });
 
 test('block rendering: no stub is created for a vessel with no AGENTS.md', async () => {
@@ -2276,8 +2301,7 @@ test('block rendering: expands %host% placeholder in block source path', async (
   );
 
   const content = await readFile(renderPathFor(vesselAgentsMd), 'utf8');
-  assert.ok(content.includes('<!-- HOST:START -->'), 'START marker should be present');
-  assert.ok(content.includes('Host-specific rules here.'), 'Host-specific content should be rendered');
+  assertBlockRenderedOnce(content, 'HOST', 'Host-specific rules here.');
 });
 
 test('block rendering: common and host blocks render together into the host variant', async () => {
@@ -2321,8 +2345,8 @@ test('block rendering: common and host blocks render together into the host vari
 
   const hostAgentsMd = renderPathFor(perVesselAgentsMd);
   const hostContent = await readFile(hostAgentsMd, 'utf8');
-  assert.ok(hostContent.includes('Security rules here.'), 'render should contain SECURITY block');
-  assert.ok(hostContent.includes('Host-specific rules here.'), 'render should contain HOST block');
+  assertBlockRenderedOnce(hostContent, 'SECURITY', 'Security rules here.');
+  assertBlockRenderedOnce(hostContent, 'HOST', 'Host-specific rules here.');
   assert.ok(hostContent.includes('Custom content.'), 'render should preserve manual content');
 
   await assertSymlinkTarget(path.join(vesselRoot, 'AGENTS.md'), hostAgentsMd);
@@ -2377,8 +2401,8 @@ test('block injection: per-vessel agents_md without a fleet-level agents_md does
 
   const hostAgentsMd = renderPathFor(perVesselAgentsMd);
   const hostContent = await readFile(hostAgentsMd, 'utf8');
-  assert.ok(hostContent.includes('Security rules here.'), 'render should contain SECURITY block');
-  assert.ok(hostContent.includes('Host-specific rules here.'), 'render should contain HOST block');
+  assertBlockRenderedOnce(hostContent, 'SECURITY', 'Security rules here.');
+  assertBlockRenderedOnce(hostContent, 'HOST', 'Host-specific rules here.');
   assert.ok(hostContent.includes('Custom content.'), 'render should preserve manual content');
 
   await assertSymlinkTarget(path.join(vesselRoot, 'AGENTS.md'), hostAgentsMd);
@@ -2410,8 +2434,8 @@ test('block rendering: render is produced even when a host block source is missi
 
   const hostAgentsMd = renderPathFor(perVesselAgentsMd);
   const hostContent = await readFile(hostAgentsMd, 'utf8');
-  assert.ok(hostContent.includes('Security rules here.'), 'the resolvable block still renders');
-  assert.ok(!hostContent.includes('HOST:START'), 'the unresolvable block is skipped');
+  assertBlockRenderedOnce(hostContent, 'SECURITY', 'Security rules here.');
+  assertBlockAbsent(hostContent, 'HOST');
   assert.ok(warns.some((w) => w.includes('block "HOST" source missing')));
 
   await assertSymlinkTarget(path.join(vesselRoot, 'AGENTS.md'), hostAgentsMd);
@@ -2445,7 +2469,7 @@ test('block rendering: the host variant is produced when no host block is config
 
   const hostContent = await readFile(hostAgentsMd, 'utf8');
   assert.ok(!hostContent.includes('Stale host content.'), 'stale render should be replaced');
-  assert.ok(hostContent.includes('Security rules here.'));
+  assertBlockRenderedOnce(hostContent, 'SECURITY', 'Security rules here.');
 
   // The render is always the symlink target, host block or not.
   await assertSymlinkTarget(path.join(vesselRoot, 'AGENTS.md'), hostAgentsMd);
@@ -2497,8 +2521,8 @@ test('block rendering: a partly migrated file keeps its legacy blocks and expand
   assert.ok(warns.some((w) => w.includes('still carries an expanded "HOST" block')));
 
   const hostContent = await readFile(renderPathFor(perVesselAgentsMd), 'utf8');
-  assert.ok(hostContent.includes('Security rules here.'), 'the directive expands');
-  assert.ok(hostContent.includes('Old host rules.'), 'the legacy body passes through');
+  assertBlockRenderedOnce(hostContent, 'SECURITY', 'Security rules here.');
+  assertBlockRenderedOnce(hostContent, 'HOST', 'Old host rules.');
   assert.ok(
     !hostContent.includes('New host rules.'),
     'the legacy HOST pair is its placement; the fresh body waits for the directive',
@@ -2556,10 +2580,10 @@ test('block injection: crew repo vessel uses apps/<vessel>/AGENTS.md like any ot
     'must not create a nested apps/agents/apps tree',
   );
 
-  const hostFilePath = perVesselAgentsMd.replace(/\.md$/, `.${os.hostname()}.md`);
+  const hostFilePath = renderPathFor(perVesselAgentsMd);
   const hostContent = await readFile(hostFilePath, 'utf8');
-  assert.ok(hostContent.includes('Host rules.'), 'host file should contain HOST block');
-  assert.ok(hostContent.includes('Security rules here.'), 'host file should contain SECURITY block');
+  assertBlockRenderedOnce(hostContent, 'HOST', 'Host rules.');
+  assertBlockRenderedOnce(hostContent, 'SECURITY', 'Security rules here.');
   assert.ok(hostContent.includes('Custom content.'), 'host file should preserve manual content');
 
   await assertSymlinkTarget(path.join(crewRoot, 'AGENTS.md'), hostFilePath);

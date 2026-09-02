@@ -102,6 +102,32 @@ export function findExpandedBlocks(content) {
 }
 
 /**
+ * List block ids with exactly one of the two markers.
+ *
+ * A half-pair is not a placement, so its block is still appended — but the
+ * orphan marker stays in the render and needs reporting, the way the older
+ * marker-injection path reported `mismatched-markers`.
+ *
+ * @param {string} content
+ * @returns {string[]}
+ */
+export function findMalformedBlocks(content) {
+  const ids = new Set();
+  const complete = new Set(findExpandedBlocks(content));
+  for (const marker of ['START', 'END']) {
+    const pattern = new RegExp(`<!--\\s*([A-Za-z0-9_-]+):${marker}\\s*-->`, 'g');
+    let match = pattern.exec(content);
+    while (match) {
+      if (!complete.has(match[1])) {
+        ids.add(match[1]);
+      }
+      match = pattern.exec(content);
+    }
+  }
+  return [...ids];
+}
+
+/**
  * Render an author-owned AGENTS.md into its host variant.
  *
  * The result is the input verbatim, with every known directive line replaced by
@@ -111,7 +137,7 @@ export function findExpandedBlocks(content) {
  *
  * @param {string} content - The versioned file's content.
  * @param {Array<{id: string, content: string}>} blocks - Configured blocks, in order.
- * @returns {{content: string, expanded: string[], unknown: string[], missing: string[], legacy: string[], duplicated: string[]}}
+ * @returns {{content: string, expanded: string[], unknown: string[], missing: string[], legacy: string[], malformed: string[], duplicated: string[]}}
  */
 export function renderBlocks(content, blocks) {
   const blockById = new Map(blocks.map((block) => [block.id, block.content]));
@@ -156,6 +182,7 @@ export function renderBlocks(content, blocks) {
     unknown,
     missing,
     legacy,
+    malformed: findMalformedBlocks(content),
     duplicated: legacy.filter((id) => expanded.includes(id)),
   };
 }
