@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-## [2.0.0] - 2026-09-02
+## [2.0.0] - 2026-09-03
 ### Added
 - Fleet-level `crew.agents_md` and `crew.claude_md` now accept the `{vessel}` placeholder as a complete path segment, so the mandatory per-vessel instruction file is declared once instead of repeated in every vessel entry.
 - Added the block directive `<!-- FLEET:BLOCK <ID> -->`. Authors place it in `apps/<vessel>/AGENTS.md` to mark where a block belongs, and `fleet crew muster` renders `apps/<vessel>/AGENTS.<hostname>.md` with the bodies filled in.
@@ -24,6 +24,7 @@ All notable changes to this project will be documented in this file.
 - `fleet crew muster --fit-out` no longer returns silently without creating a stub when no fleet-level `agents_md` is set.
 - A vessel is no longer symlinked to a host variant that was never rendered, which previously left a broken `AGENTS.md` link when a host had no block source.
 - Block directives are now recognised in CRLF files.
+- An unpaired `<!-- ID:START -->` or `<!-- ID:END -->` marker is reported again. The older marker-injection path warned about `mismatched-markers`; the render pass had dropped that, so a half-written pair passed silently. The block is still appended so it reaches the vessel.
 
 ## [1.9.1] - 2026-07-30
 ### Fixed
