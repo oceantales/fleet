@@ -5,8 +5,41 @@
  * translation, and prototype-pollution-safe deep merging.
  */
 
-import { FORBIDDEN_KEYS, isSafeKey, isPlainObject, cloneValue } from './object-utils.js';
+import {
+  FORBIDDEN_KEYS,
+  isSafeKey,
+  isDocumentationKey,
+  isPlainObject,
+  cloneValue,
+} from './object-utils.js';
 
+/**
+ * Patterns already reported this run.
+ *
+ * Compilation runs once per vessel over the same baseline, so without this a
+ * fleet of nine vessels reports each offending pattern ten times and the
+ * warning stops being read.
+ */
+const warnedAnchorPatterns = new Set();
+
+/** Clear the reported-pattern cache. Exposed for tests. */
+export function resetAnchorWarnings() {
+  warnedAnchorPatterns.clear();
+}
+
+/**
+ * Translate a path permission pattern to Claude's rule syntax.
+ *
+ * Claude anchors a pattern four ways: `//` at the filesystem root, `~/` at the
+ * home directory, `/` relative to the settings source, and a bare name that
+ * matches at any depth. Every one of them must be reachable from agents.json,
+ * because a pattern that lands on the wrong anchor does not fail loudly — it
+ * simply matches nothing, and an inert deny rule reads exactly like an enforced
+ * one.
+ *
+ * @param {string} pattern - Raw path pattern from agents.json.
+ * @returns {string|null} Translated pattern, or null to skip the rule.
+ */
 function toClaudePathPattern(pattern) {
   if (pattern === '*') {
     return null;
@@ -20,6 +53,23 @@ function toClaudePathPattern(pattern) {
   if (pattern.startsWith('/')) {
     // Claude uses a double slash to anchor patterns at the filesystem root.
     return `/${pattern}`;
+  }
+  if (pattern.startsWith('~/')) {
+    // Claude's home anchor. Without this branch the pattern falls through to
+    // the bare-name catch-all as `./**/~/…`, which matches no path at all.
+    return pattern;
+  }
+  if (pattern.startsWith('$HOME/')) {
+    // Not an anchor in either syntax. Rewriting keeps the operator's rule in
+    // force; the warning is what stops the next author reaching for it again.
+    const normalized = `~/${pattern.slice('$HOME/'.length)}`;
+    if (!warnedAnchorPatterns.has(pattern)) {
+      warnedAnchorPatterns.add(pattern);
+      console.warn(
+        `[warn] agents.json: "${pattern}" is not a Claude anchor; compiled as "${normalized}". Use "~/" for portability.`,
+      );
+    }
+    return normalized;
   }
   if (pattern.startsWith('**/')) {
     return `./${pattern}`;
@@ -53,13 +103,39 @@ function toClaudeBashPattern(pattern) {
   return pattern;
 }
 
+/**
+ * Drop documentation keys from one permission map.
+ *
+ * A note sitting inside `read` or `edit` would otherwise reach OpenCode as a
+ * pattern whose verdict is prose.
+ *
+ * @param {unknown} value - A cloned permission map, or any other value.
+ * @returns {unknown}
+ */
+function withoutDocumentationKeys(value) {
+  if (!isPlainObject(value)) {
+    return value;
+  }
+  const filtered = {};
+  for (const [key, nested] of Object.entries(value)) {
+    if (isDocumentationKey(key)) {
+      continue;
+    }
+    filtered[key] = nested;
+  }
+  return filtered;
+}
+
 function addClaudeRules(target, capability, entries) {
   if (!isPlainObject(entries)) {
     return;
   }
 
   for (const [pattern, level] of Object.entries(entries)) {
-    if (!isSafeKey(pattern) || !['allow', 'deny', 'ask'].includes(level)) {
+    if (!isSafeKey(pattern) || isDocumentationKey(pattern)) {
+      continue;
+    }
+    if (!['allow', 'deny', 'ask'].includes(level)) {
       continue;
     }
     const normalized = toClaudePathPattern(pattern);
@@ -143,11 +219,11 @@ export function compileToOpencode(agentsJson = {}) {
 
   if (isPlainObject(agentsJson)) {
     for (const [key, value] of Object.entries(agentsJson)) {
-      if (!isSafeKey(key)) {
+      if (!isSafeKey(key) || isDocumentationKey(key)) {
         continue;
       }
       if (PERMISSION_KEYS.has(key)) {
-        permission[key] = cloneValue(value);
+        permission[key] = withoutDocumentationKeys(cloneValue(value));
       } else {
         toplevel[key] = cloneValue(value);
       }
@@ -166,11 +242,13 @@ export function compileToOpencode(agentsJson = {}) {
  *
  * Translation rules:
  * - `read` entries → `Read(<pattern>)` rules (path translation via `toClaudePathPattern`)
- * - `edit` entries → `Edit(<pattern>)`, `Write(<pattern>)`, `MultiEdit(<pattern>)` triplets
+ * - `edit` entries → `Edit(<pattern>)` rules; `Write`/`MultiEdit` are deliberately
+ *   not emitted, as Claude consults neither for file permission checks
  * - `bash` entries → `Bash(<pattern>)` rules (pattern translation via `toClaudeBashPattern`)
  * - Permission levels `allow`, `deny`, and `ask` route to the corresponding array.
  * - The wildcard `"*"` pattern is dropped instead of emitting an unrestricted Bash rule.
  * - Bash patterns with embedded wildcards are preserved because Claude supports them.
+ * - `_`-prefixed keys are documentation and are dropped.
  *
  * @param {object} [agentsJson={}] - Merged agents.json content.
  * @returns {{ permissions: { allow: string[], deny: string[], ask: string[] } }} Claude settings object.
@@ -187,14 +265,18 @@ export function compileToClaude(agentsJson = {}) {
     };
   }
 
+  // Edit only: Claude checks file permissions against Edit(path) and Read(path)
+  // rules alone. A Write() or MultiEdit() path rule is accepted, never
+  // consulted, and reported as unmatched at startup.
   addClaudeRules(translated, 'Read', agentsJson.read);
   addClaudeRules(translated, 'Edit', agentsJson.edit);
-  addClaudeRules(translated, 'Write', agentsJson.edit);
-  addClaudeRules(translated, 'MultiEdit', agentsJson.edit);
 
   if (isPlainObject(agentsJson.bash)) {
     for (const [pattern, level] of Object.entries(agentsJson.bash)) {
-      if (!isSafeKey(pattern) || !['allow', 'deny', 'ask'].includes(level)) {
+      if (!isSafeKey(pattern) || isDocumentationKey(pattern)) {
+        continue;
+      }
+      if (!['allow', 'deny', 'ask'].includes(level)) {
         continue;
       }
       const normalized = toClaudeBashPattern(pattern);

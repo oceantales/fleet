@@ -17,6 +17,22 @@ export function isSafeKey(key) {
 }
 
 /**
+ * Return true when the key is a documentation note rather than configuration.
+ *
+ * `config/agents.json` is JSON and cannot carry comments, so an `_`-prefixed key
+ * is the way to record a convention beside the rules it governs. Such keys are
+ * dropped from every compiled output. Kept separate from `isSafeKey()` on
+ * purpose: that one is a prototype-pollution guard, this one is an authoring
+ * convention, and collapsing them would hide both.
+ *
+ * @param {string} key
+ * @returns {boolean}
+ */
+export function isDocumentationKey(key) {
+  return typeof key === 'string' && key.startsWith('_');
+}
+
+/**
  * Return true when value is a plain (non-array, non-null) object.
  * @param {unknown} value
  * @returns {boolean}

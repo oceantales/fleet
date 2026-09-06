@@ -247,6 +247,30 @@ Crew repos should include `config/agents.json` as the abstract permission baseli
 
 Each vessel may add optional overrides in `apps/<vessel>/config/agents.json`; Fleet merges them on top of the org baseline before compilation. Fleet locates the crew repo root from the configured crew source paths — the `agents`, `commands`, or `skills` directory conventions, or a `config/` cargo source.
 
+#### Path anchors in `agents.json`
+
+OpenCode receives `read` and `edit` patterns verbatim. Claude anchors patterns differently, so Fleet translates them — write the abstract form on the left and Fleet emits the right:
+
+| In `agents.json` | Compiled for Claude | Matches |
+|---|---|---|
+| `/tmp/**` | `Read(//tmp/**)` | absolute, from the filesystem root |
+| `~/.ssh/**` | `Read(~/.ssh/**)` | the home directory |
+| `./src/**`, `../core/**` | unchanged | relative to the vessel |
+| `**/*.pem`, `*.env` | `Read(./**/*.pem)` | that name at any depth |
+
+Write a **single** leading slash for absolute paths; the `//` form is Fleet's output, not its input. `$HOME/…` is not an anchor in either syntax — Fleet compiles it as the `~/` equivalent and warns, so prefer `~/`.
+
+Only `Read(…)` and `Edit(…)` rules are emitted. Claude consults those two for file permissions and ignores `Write`/`MultiEdit` path rules, reporting them as unmatched at startup.
+
+Because JSON has no comments, any key beginning with `_` is treated as documentation and dropped from both compiled outputs — at the top level and inside the permission maps. Use it to record conventions next to the rules they govern:
+
+```json
+{
+  "_comment": "Absolute paths take one leading slash; fleet emits Claude's //.",
+  "read": { "~/.ssh/**": "deny" }
+}
+```
+
 `crew.agents_md` and `crew.claude_md` declare the mandatory per-vessel instruction file. At fleet level they carry the `{vessel}` placeholder so one line serves every vessel; a value without it names a single shared file, has no target, and is reported as obsolete. Blocks are not stored in that file: mark their position with `<!-- FLEET:BLOCK <ID> -->` and Fleet renders `apps/<vessel>/AGENTS.<hostname>.md` with the bodies filled in, symlinking the render into the vessel. See `doc/guides/crew-provisioning.md`.
 
 ### Stowage: the Fleet-Owned Ignore Region
