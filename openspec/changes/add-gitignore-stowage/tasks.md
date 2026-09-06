@@ -116,9 +116,16 @@
       every `.git/info/exclude` holding git's default template and nothing else.
 - [x] 8.5 Second run leaves `.gitignore` byte-identical. *Verified on the live fleet:* a real
       second muster left all eight vessel `.gitignore` checksums unchanged. Also covered by 6.3.
-- [ ] 8.6 Drop the now-unnecessary `!/apps/*/AGENTS.md` negation from `agents/.gitignore`.
-      *Verified safe but not applied:* with only the anchored `/AGENTS.md` and `**/AGENTS.*.md`,
-      `git check-ignore` leaves `apps/<vessel>/AGENTS.md` visible and still hides the
-      `AGENTS.<host>.md` render, so the negation is inert. The edit belongs to the downstream
-      crew repo (`~/bh/agents`), not to this one, and is left to its owner. The two comment
-      blocks that describe fleet's old unanchored `.git/info/exclude` rule are obsolete with it.
+- [x] 8.6 Drop the now-unnecessary `!/apps/*/AGENTS.md` negation from `agents/.gitignore`.
+      *Done by the crew repo's owner in `~/bh/agents`,* together with every hand-written rule the
+      region now supersedes: `/AGENTS.md`, `**/AGENTS.*.md`, `/opencode.json`,
+      `/.claude/settings.local.json`, the four `/.{assistant}/skills/` directory rules, and the
+      two comment blocks describing fleet's old unanchored `.git/info/exclude` rule. The
+      directory-form skills rules mattered: git cannot re-include a file whose parent directory
+      is excluded, so they would have made the region's negations inert.
+      Only the rules fleet does not emit were kept — `/config/opencode.json`,
+      `/config/claude-settings.json`, `/apps/*/config/` (all three are
+      `add-generated-config-stowage`'s territory) and `/tmp/`.
+      Verified afterwards on the real repo: `git check-ignore` reports `apps/<vessel>/AGENTS.md`
+      visible while `/AGENTS.md` and `apps/<vessel>/AGENTS.<host>.md` stay ignored, and a further
+      muster left `.gitignore` byte-identical.
