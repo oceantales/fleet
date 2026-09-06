@@ -1,6 +1,7 @@
 import path from 'path';
 
 import { VESSEL_PLACEHOLDER, expandVesselPlaceholder, hasVesselPlaceholder } from './paths.js';
+import { DEFAULT_STOWAGE_MODE } from './stowage.js';
 
 /**
  * Pick the effective instruction path for a vessel, expanding `{vessel}` in a
@@ -174,6 +175,7 @@ export function resolveCrewForVessel(fleetCrew, vesselCrew, assistants = [], ves
     coupled: mergeCoupled(fleetCrew?.coupled, vesselCrew?.coupled),
     blocks: mergeBlocksById(fleetBlocks, vesselBlocks),
     excludes: mergeExcludes(fleetExcludes, vesselExcludes),
+    stowage: vesselCrew?.stowage ?? fleetCrew?.stowage ?? DEFAULT_STOWAGE_MODE,
   };
 }
 

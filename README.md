@@ -235,6 +235,9 @@ crew:
   blocks:
     - id: SECURITY
       source: config/security.md
+  stowage: gitignore
+  excludes:
+    - tmp/*.log
 ```
 
 Crew repos should include `config/agents.json` as the abstract permission baseline (same syntax used by OpenCode permissions). During `fleet crew muster`, Fleet composes this baseline into per-vessel generated files:
@@ -245,6 +248,34 @@ Crew repos should include `config/agents.json` as the abstract permission baseli
 Each vessel may add optional overrides in `apps/<vessel>/config/agents.json`; Fleet merges them on top of the org baseline before compilation. Fleet locates the crew repo root from the configured crew source paths — the `agents`, `commands`, or `skills` directory conventions, or a `config/` cargo source.
 
 `crew.agents_md` and `crew.claude_md` declare the mandatory per-vessel instruction file. At fleet level they carry the `{vessel}` placeholder so one line serves every vessel; a value without it names a single shared file, has no target, and is reported as obsolete. Blocks are not stored in that file: mark their position with `<!-- FLEET:BLOCK <ID> -->` and Fleet renders `apps/<vessel>/AGENTS.<hostname>.md` with the bodies filled in, symlinking the render into the vessel. See `doc/guides/crew-provisioning.md`.
+
+### Stowage: the Fleet-Owned Ignore Region
+
+Everything muster symlinks into a vessel is generated, so it has to be ignored. Fleet maintains those rules as one contiguous region delimited by `# FLEET:STOWAGE:START` / `# FLEET:STOWAGE:END`, rewritten in full on every muster. Content outside the markers is never touched, and a rule fleet no longer needs simply stops being written — there is no pruning step.
+
+```gitignore
+# FLEET:STOWAGE:START — managed by fleet crew muster; do not edit
+/AGENTS.md
+/CLAUDE.md
+/opencode.json
+/.claude/settings.local.json
+/.claude/agents/*
+/.claude/commands/*
+/.claude/skills/*
+!/.claude/skills/deploy-runbook/
+/.opencode/agents/*
+/.opencode/commands/*
+/.opencode/skills/*
+tmp/*.log
+# FLEET:STOWAGE:END
+```
+
+Paths fleet writes are root-anchored and escaped, so `/AGENTS.md` cannot also hide `apps/<vessel>/AGENTS.md`. The four fleet-owned collection directories (`agents/`, `commands/`, `skills/`, `plugins/`) collapse to one rule each instead of one rule per asset; the assistant directory itself is never ignored, so `.claude/settings.json` stays committed. The region is sorted and host-independent, so every machine mustering the same fleet renders identical bytes.
+
+- `crew.stowage` — `gitignore` (default), `exclude`, or `none`. `gitignore` writes the region to the vessel's `.gitignore`; `exclude` writes the identical region to `.git/info/exclude`, keeping the rules out of the tree; `none` writes no rules at all. Merges fleet→vessel with vessel values taking precedence. `fleet crew muster --no-stow` forces `exclude` for a single run.
+- `crew.excludes` — extra ignore patterns, written into the region verbatim in declaration order. Unlike derived paths these are patterns by intent, so they are neither anchored nor escaped.
+
+Crew assets conventionally live in the crew vessel. A native asset kept beside the mustered ones is supported but is not the convention: subtree rules glob directory *contents*, so fleet emits a negation for any entry git already tracks. Negations come from `git ls-files`, never from a directory scan — a brand-new native asset is therefore hidden until `git add -f <path>` is run once. Muster warns for every path the region hides that fleet did not create and git does not track, naming that command.
 
 `crew.writable_paths` grants narrowly scoped edit access inside that crew repo. Entries are relative to the crew repo root, may use the `{vessel}` placeholder, and may end in `/**`. Fleet emits both relative and absolute OpenCode rules after the broad crew deny; for Claude it emits deny-first-compatible rules that keep every other crew branch blocked.
 
@@ -258,7 +289,7 @@ For portable relative paths, keep vessel targets inside the same fleet directory
 
 If `config/agents.json` is missing or invalid, Fleet falls back to the legacy cargo-file injection flow and warns.
 
-Pass `--dry-run` to `fleet crew muster` to preview composition and symlink changes without writing generated config files.
+Pass `--dry-run` to `fleet crew muster` to preview composition, symlink, and stowage changes — including the region it would write and the legacy exclude lines it would prune — without writing anything.
 
 `fleet crew init` side effects:
 

@@ -12,8 +12,19 @@ import {
 import os from 'os';
 import path from 'path';
 import { deriveCrewRootFromConfiguredPaths, mergeCoupled, parseAgentFileName, resolveCrewForVessel } from '../lib/crew.js';
-import { buildDirective, buildStub, renderBlocks } from '../lib/blocks.js';
+import { buildDirective, buildStub, removeRegion, renderBlocks, upsertRegion } from '../lib/blocks.js';
+import { runGit } from '../lib/git.js';
 import { isInsideFleetRoot, pathExists } from '../lib/manifest.js';
+import {
+  DEFAULT_STOWAGE_MODE,
+  STOWAGE_MARKERS,
+  buildStowageRules,
+  classifyTarget,
+  legacyExcludeLines,
+  renderStowageRegion,
+  stowedCollectionDirs,
+  toPosixPath,
+} from '../lib/stowage.js';
 import { expandBlockSource, hasVesselPlaceholder } from '../lib/paths.js';
 import { compileToClaude, compileToOpencode, mergeAgentsJson } from '../lib/config-compiler.js';
 import {
@@ -111,13 +122,6 @@ export async function cleanBrokenSymlinks(dirPath, { dryRun = false } = {}) {
   }
 
   return removed;
-}
-
-function normalizeExcludeContent(content) {
-  return content
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
 }
 
 function countObjectEntries(value) {
@@ -295,10 +299,6 @@ async function applyCrewInitVesselConventions(vessel, fleetCrew, rootManifestPat
   return vesselCrew;
 }
 
-function toPosixPath(value) {
-  return value.split(path.sep).join('/');
-}
-
 function appendObjectRule(rules, pattern, level) {
   delete rules[pattern];
   rules[pattern] = level;
@@ -409,6 +409,10 @@ async function collectClaudeCrewDenials(
     virtualDirectories.add(`apps/${vessel.name}/${directory}`);
   }
   virtualFiles.add(`apps/${vessel.name}/AGENTS.md`);
+  // Muster writes its stowage region into the crew repo's .gitignore, so the
+  // file is part of the crew layout whether or not it exists yet. Naming it
+  // here keeps the denial list identical on the first run and every run after.
+  virtualFiles.add('.gitignore');
 
   for (const cargoEntry of Object.values(cargoEntries || {})) {
     const target = (cargoEntry.target ?? cargoEntry).replaceAll('\\', '/').replace(/^\.\//, '');
@@ -955,44 +959,284 @@ async function composeVesselConfigs(vessels, fleetCrew, options, summary) {
   return { enabled: true, generatedCargoSources, plannedGeneratedSources };
 }
 
-export async function addToGitExclude(repoRoot, relativePath, dryRun = false) {
-  const gitDir = path.join(repoRoot, '.git');
-  let gitDirStat;
+/**
+ * The per-host AGENTS render is generated, never committed. Unlike every other
+ * rule in the region this one is a deliberate pattern, so it joins the verbatim
+ * group rather than being anchored.
+ */
+const CREW_RENDER_PATTERN = '**/AGENTS.*.md';
+
+/**
+ * Resolve a repository's `.git` directory, or null when the path is not a git
+ * repository. A `.git` file (worktree, submodule) counts as non-git here, as it
+ * always has.
+ *
+ * @param {string} repoRoot
+ * @returns {Promise<string|null>}
+ */
+async function resolveGitDir(repoRoot) {
   try {
-    gitDirStat = await lstat(gitDir);
+    const gitDirStat = await lstat(path.join(repoRoot, '.git'));
+    return gitDirStat.isDirectory() ? path.join(repoRoot, '.git') : null;
   } catch {
+    return null;
+  }
+}
+
+/**
+ * List the repo-relative paths git tracks under the given directories.
+ *
+ * Negations are derived from tracked files rather than a directory scan so the
+ * region stays a pure function of committed state: an untracked local file on
+ * one machine must not change the bytes fleet renders on another.
+ *
+ * @param {string} repoRoot
+ * @param {string[]} dirs
+ * @returns {Promise<string[]>}
+ */
+async function listTrackedEntries(repoRoot, dirs) {
+  if (dirs.length === 0) {
+    return [];
+  }
+  try {
+    const stdout = await runGit(['ls-files', '-z', '--', ...dirs], { cwd: repoRoot });
+    return stdout.split('\0').filter((entry) => entry.length > 0);
+  } catch {
+    // A directory that merely looks like a repository (or a git that refuses to
+    // read it) yields no tracked files; the region is still written.
+    return [];
+  }
+}
+
+function relativeLabel(filePath) {
+  return path.relative(process.cwd(), filePath);
+}
+
+async function readFileOrEmpty(filePath) {
+  return (await pathExists(filePath)) ? await readFile(filePath, 'utf8') : '';
+}
+
+/**
+ * Write `content`, or delete the trailing blank space a removed region left.
+ *
+ * @param {string} filePath
+ * @param {string} content
+ */
+async function writeIgnoreFile(filePath, content) {
+  const trimmed = content.trimEnd();
+  await mkdir(path.dirname(filePath), { recursive: true });
+  await writeFile(filePath, trimmed.length > 0 ? `${trimmed}\n` : '', 'utf8');
+}
+
+/**
+ * Drop the region from a file that no longer hosts it.
+ *
+ * @param {string} filePath
+ * @param {boolean} dryRun
+ * @param {string} vesselName
+ * @returns {Promise<boolean>} Whether a region was found and removed.
+ */
+async function dropStowageRegion(filePath, dryRun, vesselName) {
+  if (!(await pathExists(filePath))) {
+    return false;
+  }
+  const current = await readFile(filePath, 'utf8');
+  const stripped = removeRegion(current, STOWAGE_MARKERS);
+  if (stripped === current) {
+    return false;
+  }
+  if (dryRun) {
+    console.log(`[dry-run] unstow ${vesselName} ${relativeLabel(filePath)}`);
+    return true;
+  }
+  await writeIgnoreFile(filePath, stripped);
+  return true;
+}
+
+/**
+ * Retire `.git/info/exclude` when `.gitignore` takes over: drop any region it
+ * still carries, and remove the unmarked lines an earlier fleet version
+ * appended for paths this run emits.
+ *
+ * Precedence is not enough on its own: the legacy lines are unanchored, so
+ * `AGENTS.md` keeps hiding `apps/<vessel>/AGENTS.md` no matter what `.gitignore`
+ * says, and no negation can rescue a file under an excluded directory. The
+ * match is byte-exact, so anything a human wrote survives.
+ *
+ * Both edits happen in one pass so a dry run reports the prunes it would
+ * actually make, rather than counting the outgoing region's own rules.
+ *
+ * @param {string} excludePath
+ * @param {Set<string>} legacyLines
+ * @param {boolean} dryRun
+ * @param {string} vesselName
+ * @returns {Promise<string[]>} The pruned lines.
+ */
+async function retireLegacyExcludes(excludePath, legacyLines, dryRun, vesselName) {
+  if (!(await pathExists(excludePath))) {
+    return [];
+  }
+  const current = await readFile(excludePath, 'utf8');
+  const withoutRegion = removeRegion(current, STOWAGE_MARKERS);
+  if (withoutRegion !== current && dryRun) {
+    console.log(`[dry-run] unstow ${vesselName} ${relativeLabel(excludePath)}`);
+  }
+
+  const pruned = [];
+  const kept = withoutRegion.split('\n').filter((line) => {
+    if (!legacyLines.has(line.trim())) {
+      return true;
+    }
+    pruned.push(line.trim());
+    return false;
+  });
+
+  if (dryRun) {
+    for (const line of pruned) {
+      console.log(`[dry-run] prune ${vesselName} ${line} <- ${relativeLabel(excludePath)}`);
+    }
+    return pruned;
+  }
+
+  const next = kept.join('\n');
+  if (next !== current) {
+    await writeIgnoreFile(excludePath, next);
+  }
+  return pruned;
+}
+
+/**
+ * Warn about every path the region hides that fleet did not create and git does
+ * not track.
+ *
+ * Collapsing hundreds of per-asset rules into four subtree rules is what makes
+ * the region small enough to commit; this report is what makes it safe. The
+ * original failure — a file silently missing from `git status` — becomes loud.
+ */
+async function reportHiddenPaths(vessel, collectionDirs, fleetOwned, trackedEntries) {
+  const trackedTop = new Set();
+  for (const tracked of trackedEntries) {
+    const relPath = toPosixPath(tracked);
+    const classified = classifyTarget(relPath);
+    if (classified) {
+      trackedTop.add(`${classified.dir}/${classified.entry}`);
+    }
+  }
+
+  for (const dir of collectionDirs) {
+    const entries = await listDirectoryEntries(path.join(vessel.target, dir));
+    for (const entry of entries) {
+      const relPath = `${dir}/${entry.name}`;
+      if (fleetOwned.has(relPath) || trackedTop.has(relPath)) {
+        continue;
+      }
+      console.warn(
+        `[warn] ${vessel.name}: ${relPath} is hidden by fleet's stowage region and not tracked.\n`
+        + `       Crew assets conventionally live in the crew vessel. To keep it here: git add -f ${relPath}`,
+      );
+    }
+  }
+}
+
+/**
+ * Maintain the vessel's fleet-owned ignore region.
+ *
+ * Runs once per vessel, after everything has been distributed, and rewrites the
+ * region in full: a rule fleet no longer needs simply stops being written.
+ *
+ * @param {object} vessel
+ * @param {object} options
+ * @param {'gitignore'|'exclude'|'none'} options.mode
+ * @param {Iterable<string>} options.targets - Vessel-relative paths fleet wrote.
+ * @param {string[]} [options.excludes] - Operator patterns, written verbatim.
+ * @param {string[]} [options.extraPatterns] - Fleet patterns that precede them.
+ * @param {boolean} [options.dryRun]
+ * @param {boolean} [options.onlyIfAbsent] - Leave an existing region alone.
+ * @returns {Promise<{status: string, reason?: string}>}
+ */
+export async function writeStowage(
+  vessel,
+  { mode, targets, excludes = [], extraPatterns = [], dryRun = false, onlyIfAbsent = false },
+) {
+  const gitDir = await resolveGitDir(vessel.target);
+  if (!gitDir) {
     return { status: 'skipped', reason: 'non-git' };
   }
 
-  if (!gitDirStat.isDirectory()) {
-    return { status: 'skipped', reason: 'non-git' };
+  const gitignorePath = path.join(vessel.target, '.gitignore');
+  const excludePath = path.join(gitDir, 'info', 'exclude');
+  const relTargets = [...targets].map(toPosixPath);
+  const patterns = [...extraPatterns, ...excludes];
+
+  const collectionDirs = stowedCollectionDirs(relTargets);
+  const trackedEntries = await listTrackedEntries(vessel.target, collectionDirs);
+  const rules = buildStowageRules({ targets: relTargets, trackedEntries, excludes: patterns });
+
+  const destination = mode === 'gitignore' ? gitignorePath : mode === 'exclude' ? excludePath : null;
+
+  // A file the mode no longer targets must lose its region, or two regions would
+  // hide the same paths from two places.
+  if (mode === 'gitignore') {
+    await retireLegacyExcludes(
+      excludePath,
+      legacyExcludeLines(relTargets, patterns),
+      dryRun,
+      vessel.name,
+    );
+  } else {
+    await dropStowageRegion(gitignorePath, dryRun, vessel.name);
+    if (mode === 'none') {
+      await dropStowageRegion(excludePath, dryRun, vessel.name);
+    }
   }
 
-  const infoDir = path.join(gitDir, 'info');
-  const excludePath = path.join(infoDir, 'exclude');
-  const entry = relativePath.replaceAll(path.sep, '/');
-
-  let existingEntries = [];
-  if (await pathExists(excludePath)) {
-    const raw = await readFile(excludePath, 'utf8');
-    existingEntries = normalizeExcludeContent(raw);
+  if (mode === 'none') {
+    return { status: 'skipped', reason: 'none' };
   }
 
-  if (existingEntries.includes(entry)) {
+  const fleetOwned = new Set(
+    relTargets
+      .map((relPath) => classifyTarget(relPath))
+      .filter(Boolean)
+      .map(({ dir, entry }) => `${dir}/${entry}`),
+  );
+
+  const existing = await readFileOrEmpty(destination);
+  if (onlyIfAbsent && STOWAGE_MARKERS.startPattern.test(existing)) {
     return { status: 'skipped', reason: 'exists' };
   }
 
-  if (dryRun) {
-    console.log(`[dry-run] exclude ${entry} -> ${excludePath}`);
-    return { status: 'added' };
+  // An empty rule set has no region: leave the file as if fleet had never
+  // touched it rather than committing a pair of empty markers.
+  if (rules.length === 0) {
+    await dropStowageRegion(destination, dryRun, vessel.name);
+    return { status: 'skipped', reason: 'empty' };
   }
 
-  await mkdir(infoDir, { recursive: true });
-  const current = await pathExists(excludePath) ? await readFile(excludePath, 'utf8') : '';
-  const needsNewline = current.length > 0 && !current.endsWith('\n');
-  const line = `${needsNewline ? '\n' : ''}${entry}\n`;
-  await writeFile(excludePath, `${current}${line}`, 'utf8');
-  return { status: 'added' };
+  const result = upsertRegion(existing, STOWAGE_MARKERS, renderStowageRegion(rules));
+  if (result.status === 'skipped') {
+    console.warn(
+      `[warn] ${vessel.name}: ${relativeLabel(destination)} has an unpaired FLEET:STOWAGE marker; left unchanged`,
+    );
+    return result;
+  }
+
+  await reportHiddenPaths(vessel, collectionDirs, fleetOwned, trackedEntries);
+
+  if (dryRun) {
+    console.log(
+      `[dry-run] stow ${vessel.name} ${rules.length} rule(s) -> ${relativeLabel(destination)}`,
+    );
+    for (const rule of rules) {
+      console.log(`[dry-run]   ${rule}`);
+    }
+    return { status: result.status };
+  }
+
+  if (result.content !== existing) {
+    await writeIgnoreFile(destination, result.content);
+  }
+  return { status: result.status };
 }
 
 async function listDirectoryEntries(dirPath) {
@@ -1019,7 +1263,7 @@ async function isDirectoryOrSymlinkToDir(entry, dirPath) {
   return false;
 }
 
-async function distributeSymlink({ sourcePath, targetPath, vessel, dryRun, summary, addExclude = true }) {
+async function distributeSymlink({ sourcePath, targetPath, vessel, dryRun, summary, targets = null }) {
   if (dryRun) {
     console.log(`[dry-run] symlink ${sourcePath} -> ${targetPath}`);
   }
@@ -1033,13 +1277,14 @@ async function distributeSymlink({ sourcePath, targetPath, vessel, dryRun, summa
     summary.skipped += 1;
   }
 
-  if (addExclude && result.reason !== 'protected') {
-    const relPath = path.relative(vessel.target, targetPath);
-    await addToGitExclude(vessel.target, relPath, dryRun);
+  // Collect rather than write: the region is rendered once per vessel, after
+  // everything has been distributed, so it can be regenerated in full.
+  if (targets && result.reason !== 'protected') {
+    targets.add(toPosixPath(path.relative(vessel.target, targetPath)));
   }
 }
 
-async function distributeAgents(vessel, crew, summary, dryRun) {
+async function distributeAgents(vessel, crew, summary, dryRun, targets) {
   const claimedTargets = new Set();
 
   for (const sourceDir of crew.agents) {
@@ -1068,13 +1313,13 @@ async function distributeAgents(vessel, crew, summary, dryRun) {
           continue;
         }
         claimedTargets.add(targetPath);
-        await distributeSymlink({ sourcePath, targetPath, vessel, dryRun, summary });
+        await distributeSymlink({ sourcePath, targetPath, vessel, dryRun, summary, targets });
       }
     }
   }
 }
 
-async function distributeCommands(vessel, crew, summary, dryRun) {
+async function distributeCommands(vessel, crew, summary, dryRun, targets) {
   const claimedTargets = new Set();
 
   for (const sourceDir of crew.commands) {
@@ -1103,13 +1348,13 @@ async function distributeCommands(vessel, crew, summary, dryRun) {
           continue;
         }
         claimedTargets.add(targetPath);
-        await distributeSymlink({ sourcePath, targetPath, vessel, dryRun, summary });
+        await distributeSymlink({ sourcePath, targetPath, vessel, dryRun, summary, targets });
       }
     }
   }
 }
 
-async function distributeSkills(vessel, crew, summary, dryRun) {
+async function distributeSkills(vessel, crew, summary, dryRun, targets) {
   const claimedTargets = new Set();
 
   for (const sourceDir of crew.skills) {
@@ -1129,13 +1374,13 @@ async function distributeSkills(vessel, crew, summary, dryRun) {
           continue;
         }
         claimedTargets.add(targetPath);
-        await distributeSymlink({ sourcePath, targetPath, vessel, dryRun, summary });
+        await distributeSymlink({ sourcePath, targetPath, vessel, dryRun, summary, targets });
       }
     }
   }
 }
 
-async function distributePlugins(vessel, crew, summary, dryRun) {
+async function distributePlugins(vessel, crew, summary, dryRun, targets) {
   const claimedTargets = new Set();
 
   for (const sourceDir of crew.plugins) {
@@ -1152,7 +1397,7 @@ async function distributePlugins(vessel, crew, summary, dryRun) {
           continue;
         }
         claimedTargets.add(targetPath);
-        await distributeSymlink({ sourcePath, targetPath, vessel, dryRun, summary });
+        await distributeSymlink({ sourcePath, targetPath, vessel, dryRun, summary, targets });
       }
     }
   }
@@ -1173,6 +1418,7 @@ async function distributeHermesSkills(fleetCrew, summary, dryRun) {
 
   const hermesVessel = { target: hermesHome, name: 'hermes' };
   const claimedTargets = new Set();
+  const targets = new Set();
 
   for (const sourceDir of toCrewPathList(fleetCrew.skills)) {
     const entries = await listDirectoryEntries(sourceDir);
@@ -1187,9 +1433,20 @@ async function distributeHermesSkills(fleetCrew, summary, dryRun) {
         continue;
       }
       claimedTargets.add(targetPath);
-      await distributeSymlink({ sourcePath, targetPath, vessel: hermesVessel, dryRun, summary });
+      await distributeSymlink({
+        sourcePath,
+        targetPath,
+        vessel: hermesVessel,
+        dryRun,
+        summary,
+        targets,
+      });
     }
   }
+
+  // `$HERMES_HOME` is a home directory, not a vessel someone clones, so its
+  // rules stay machine-local whatever the fleet's stowage mode is.
+  await writeStowage(hermesVessel, { mode: 'exclude', targets, dryRun });
 }
 
 // All assistant names that fleet has ever supported.  Scanning every name
@@ -1263,6 +1520,25 @@ function warnObsoleteInstructionPaths(fleetCrew) {
 }
 
 /**
+ * Derive the crew repository root for one vessel.
+ *
+ * Never derive it from a per-vessel `agents_md`: that path already points at
+ * `<crewRoot>/apps/<vessel>/AGENTS.md`, so treating it as the root appends a
+ * second `apps/<vessel>` segment.
+ *
+ * @param {object} vessel
+ * @param {object} crew
+ * @param {object|null} fleetCrew
+ * @returns {string|null}
+ */
+function deriveCrewRepoRoot(vessel, crew, fleetCrew) {
+  return (
+    deriveCrewRootFromConfiguredPaths(fleetCrew)
+    ?? deriveCrewRootFromAppsPath(crew.agents_md, vessel)
+  );
+}
+
+/**
  * Derive the AGENTS.md target path and the corresponding host-specific path.
  *
  * @param {object} vessel
@@ -1271,12 +1547,7 @@ function warnObsoleteInstructionPaths(fleetCrew) {
  * @returns {{targetPath: string, hostFilePath: string, crewRepoRoot: string}|null}
  */
 function deriveAgentsMdPaths(vessel, crew, fleetCrew) {
-  // Never derive the crew repo root from a per-vessel agents_md: that path
-  // already points at <crewRoot>/apps/<vessel>/AGENTS.md, so treating it as the
-  // root appends a second apps/<vessel> segment.
-  const crewRepoRoot =
-    deriveCrewRootFromConfiguredPaths(fleetCrew) ??
-    deriveCrewRootFromAppsPath(crew.agents_md, vessel);
+  const crewRepoRoot = deriveCrewRepoRoot(vessel, crew, fleetCrew);
   if (!crewRepoRoot) {
     return null;
   }
@@ -1421,9 +1692,6 @@ async function injectBlocks(vessel, crew, fleetCrew, options, summary) {
     blocks.push({ id: `HOST-${safeVesselId}`, source: vesselHostBlockPath });
   }
 
-  // The render is generated per host and never committed.
-  await addToGitExclude(crewRepoRoot, '**/AGENTS.*.md', dryRun);
-
   if (blocks.length === 0) {
     return;
   }
@@ -1529,6 +1797,8 @@ export async function musterVessel(vessel, fleetCrew, options = {}) {
     composedCargoSources = null,
     plannedGeneratedSources = null,
     rootManifestPath = null,
+    stowageOverride = null,
+    stowedRoots = null,
   } = options;
   const summary = {
     created: 0,
@@ -1556,11 +1826,15 @@ export async function musterVessel(vessel, fleetCrew, options = {}) {
   );
   const crew = resolveCrewForVessel(fleetCrewContext, effectiveVesselCrew, [], vessel.name);
 
+  // Every path fleet writes into this vessel, collected for the stowage region
+  // that is rendered once at the end of the run.
+  const targets = new Set();
+
   await cleanVesselBrokenLinks(vessel, crew, dryRun, summary);
-  await distributeAgents(vessel, crew, summary, dryRun);
-  await distributeCommands(vessel, crew, summary, dryRun);
-  await distributeSkills(vessel, crew, summary, dryRun);
-  await distributePlugins(vessel, crew, summary, dryRun);
+  await distributeAgents(vessel, crew, summary, dryRun, targets);
+  await distributeCommands(vessel, crew, summary, dryRun, targets);
+  await distributeSkills(vessel, crew, summary, dryRun, targets);
+  await distributePlugins(vessel, crew, summary, dryRun, targets);
   await injectBlocks(vessel, crew, vessel.fleetCrew ?? fleetCrew, options, summary);
 
   if (crew.agents_md) {
@@ -1590,6 +1864,7 @@ export async function musterVessel(vessel, fleetCrew, options = {}) {
           vessel,
           dryRun,
           summary,
+          targets,
         });
       }
     }
@@ -1605,6 +1880,7 @@ export async function musterVessel(vessel, fleetCrew, options = {}) {
         vessel,
         dryRun,
         summary,
+        targets,
       });
     }
   }
@@ -1624,12 +1900,24 @@ export async function musterVessel(vessel, fleetCrew, options = {}) {
       vessel,
       dryRun,
       summary,
+      targets,
     });
   }
 
-  for (const excludePattern of crew.excludes ?? []) {
-    await addToGitExclude(vessel.target, excludePattern, dryRun);
-  }
+  const crewRepoRoot = deriveCrewRepoRoot(vessel, crew, fleetCrewContext);
+  const isCrewRepo =
+    crewRepoRoot !== null && path.resolve(crewRepoRoot) === path.resolve(vessel.target);
+
+  await writeStowage(vessel, {
+    mode: stowageOverride ?? crew.stowage ?? DEFAULT_STOWAGE_MODE,
+    targets,
+    excludes: crew.excludes ?? [],
+    // The per-host render lives in the crew vessel, so only that vessel's
+    // region carries the pattern that hides it.
+    extraPatterns: isCrewRepo ? [CREW_RENDER_PATTERN] : [],
+    dryRun,
+  });
+  stowedRoots?.add(path.resolve(vessel.target));
 
   return summary;
 }
@@ -1642,6 +1930,39 @@ function mergeSummary(total, current) {
   total.topology_permissions_injected += current.topology_permissions_injected;
   total.blocks_injected += current.blocks_injected;
   total.blocks_skipped += current.blocks_skipped;
+}
+
+/**
+ * Make sure the per-host AGENTS render stays ignored in the crew repository.
+ *
+ * The crew repo is normally a vessel, and its own region carries the pattern.
+ * A scoped run may not touch that vessel at all, though, so the pattern is
+ * written here instead — and only when no region exists yet, since overwriting
+ * the crew vessel's region with this single rule would drop everything else it
+ * hides.
+ *
+ * @param {object|null} fleetCrew
+ * @param {object} options
+ */
+async function stowCrewRenderPattern(fleetCrew, { dryRun, stowageOverride, stowedRoots }) {
+  const crewRepoRoot = deriveCrewRootFromConfiguredPaths(fleetCrew);
+  if (!crewRepoRoot || stowedRoots.has(path.resolve(crewRepoRoot))) {
+    return;
+  }
+  if (!(await pathExists(crewRepoRoot))) {
+    return;
+  }
+
+  await writeStowage(
+    { name: 'crew', target: crewRepoRoot },
+    {
+      mode: stowageOverride ?? fleetCrew?.stowage ?? DEFAULT_STOWAGE_MODE,
+      targets: [],
+      extraPatterns: [CREW_RENDER_PATTERN],
+      dryRun,
+      onlyIfAbsent: true,
+    },
+  );
 }
 
 /**
@@ -1658,6 +1979,7 @@ export async function musterVessels(vessels, options = {}) {
     fleetCrew = null,
     manifestGraph,
     rootManifestPath,
+    stowageOverride = null,
   } = options;
 
   const selected = scope
@@ -1680,6 +2002,9 @@ export async function musterVessels(vessels, options = {}) {
   };
 
   warnObsoleteInstructionPaths(fleetCrew);
+
+  // Vessel targets whose stowage region this run has already rewritten.
+  const stowedRoots = new Set();
 
   const fleetTopology = buildFleetTopologyBlock({ fleetCrew, vessels });
 
@@ -1704,6 +2029,8 @@ export async function musterVessels(vessels, options = {}) {
   for (const vessel of selected) {
     const vesselSummary = await musterVessel(vessel, fleetCrew, {
       dryRun,
+      stowageOverride,
+      stowedRoots,
       composedCargoSources: composition.generatedCargoSources.get(vessel.name) ?? null,
       plannedGeneratedSources: composition.plannedGeneratedSources,
       rootManifestPath,
@@ -1714,6 +2041,8 @@ export async function musterVessels(vessels, options = {}) {
   }
 
   await distributeHermesSkills(fleetCrew, summary, dryRun);
+
+  await stowCrewRenderPattern(fleetCrew, { dryRun, stowageOverride, stowedRoots });
 
   console.log(
     `[muster] created=${summary.created} updated=${summary.updated} skipped=${summary.skipped} removed=${summary.removed} topology_permissions_injected=${summary.topology_permissions_injected} blocks_injected=${summary.blocks_injected} blocks_skipped=${summary.blocks_skipped}`,

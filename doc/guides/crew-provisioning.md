@@ -17,6 +17,8 @@ Merge behavior by key:
 - `logbooks`: union of fleet and vessel lists (deduplicated).
 - `agents_md`, `claude_md`: vessel values override fleet values. The fleet-level value must carry the `{vessel}` placeholder (see below); a vessel-level value must not.
 - `writable_paths`: vessel paths are listed first, then fleet paths (deduplicated).
+- `excludes`: union of fleet and vessel lists (deduplicated).
+- `stowage`: vessel value overrides the fleet value; `gitignore` when neither is set.
 
 ## The Per-Vessel Instruction File
 
@@ -62,7 +64,7 @@ Vessel-specific notes here.
 On every `fleet crew muster`:
 
 - The render is written whenever the versioned file exists — host block or not. It is the verbatim file with each directive replaced by `<!-- ID:START -->` / body / `<!-- ID:END -->`. Prose and whitespace are reproduced byte-for-byte.
-- The render is added to the crew repo's `.git/info/exclude` via `**/AGENTS.*.md` and is always the symlink target.
+- The render is hidden by `**/AGENTS.*.md` in the crew vessel's stowage region (see below) and is always the symlink target.
 - **Muster never writes the versioned file.** A directive naming an unconfigured block is reported and left in place. A configured block that the file places nowhere is appended to the render and reported, so a forgotten directive cannot silently drop a guardrail.
 - A missing versioned file is reported; nothing is rendered and no symlink is created. `fleet crew muster --fit-out` creates it as a directive-only stub.
 
@@ -71,6 +73,67 @@ On every `fleet crew muster`:
 Fleet used to inject block bodies directly into `apps/<vessel>/AGENTS.md`. An expanded `<!-- ID:START -->…<!-- ID:END -->` pair left over from that is reported on each run and otherwise left completely alone — never refreshed, emptied, stripped, or reordered. It counts as that block's placement, so nothing is appended alongside it and the render carries it verbatim, stale body included.
 
 Migrate a file by replacing each expanded pair with its one-line directive. Repos can be migrated one vessel at a time; a partly migrated file renders correctly. The one state to avoid is a directive *and* a legacy pair for the same block, which renders it twice and is reported as a duplicate.
+
+## Stowage: the Fleet-Owned Ignore Region
+
+Everything muster distributes is generated and has to be ignored. Fleet maintains those rules as one contiguous region:
+
+```gitignore
+# FLEET:STOWAGE:START — managed by fleet crew muster; do not edit
+/AGENTS.md
+/CLAUDE.md
+/opencode.json
+/.claude/settings.local.json
+/.claude/agents/*
+/.claude/commands/*
+/.claude/skills/*
+!/.claude/skills/deploy-runbook/
+/.opencode/agents/*
+/.opencode/commands/*
+/.opencode/skills/*
+tmp/*.log
+# FLEET:STOWAGE:END
+```
+
+### How the region is maintained
+
+- **Regenerated in full, every run.** Nothing is appended, so a rule fleet no longer needs disappears on its own when a vessel is renamed, an assistant dropped, or a cargo entry retargeted. Content outside the markers is never modified.
+- **Anchored and escaped.** A path fleet wrote becomes `/AGENTS.md`, not `AGENTS.md` — a slash-free pattern would match that basename at *any* depth and hide `apps/<vessel>/AGENTS.md` too. Gitignore metacharacters in a derived path are escaped. Patterns from `crew.excludes` are written verbatim: those are patterns by intent.
+- **One rule per collection, not per asset.** `agents/`, `commands/`, `skills/` and `plugins/` under an assistant directory are wholly fleet-owned, so each becomes a single rule. A real fleet distributes hundreds of files; enumerating them in a committed file would impose exactly the bookkeeping fleet exists to remove. The assistant directory itself is never ignored — `.claude/settings.json` and cargo targets beside it are legitimately committed.
+- **Deterministic.** Sorted, host-independent, and derived only from the manifest plus the files git tracks, so every machine mustering the same fleet renders identical bytes. Nothing host-derived may enter it; note that `**/AGENTS.*.md` is host-agnostic even though the file it hides is not.
+- **Unpaired markers are refused, not repaired.** A hand-edited file carrying one marker without its pair is reported and left exactly as written.
+- **Non-git vessels are skipped**, as they always have been.
+
+### Where the region is written
+
+`crew.stowage` names the destination:
+
+| Value | Destination | When to use it |
+|---|---|---|
+| `gitignore` (default) | `<vessel>/.gitignore` | The rules are visible, diffable, cloned, and reviewable. |
+| `exclude` | `<vessel>/.git/info/exclude` | Keep fleet's rules out of a tree shared with people who do not use fleet. |
+| `none` | nowhere | Manage every ignore rule yourself. |
+
+`fleet crew muster --no-stow` forces `exclude` for a single run. When the effective mode stops targeting a file that carries a region, fleet removes the region from it — the surrounding content stays.
+
+On the first run in `gitignore` mode, fleet also prunes the unmarked `.git/info/exclude` lines an older version appended for paths it emits now. The match is byte-exact against both the anchored and the legacy unanchored form; everything else, including anything a human added, is left alone. Precedence alone would not be enough: the legacy unanchored lines keep hiding files no matter what `.gitignore` says, and no negation can rescue a file under an excluded directory.
+
+### Native assets beside mustered ones
+
+The conventional shape is one crew vessel carrying the crew and cargo for the whole fleet. A vessel that keeps its own skill or agent beside the mustered ones is *supported* — fleet permits it rather than restricting you — but it is not the convention, and it takes one deliberate step:
+
+1. Subtree rules glob directory *contents* (`/.claude/skills/*`), never the directory, because git cannot re-include a file whose parent directory is excluded. That leaves negation available.
+2. Fleet emits a negation for every entry inside a stowed collection that it did not create **and that git already tracks**. Negations come from `git ls-files`, never from a directory scan: an untracked local file must not change the bytes another machine renders.
+3. So a brand-new native asset is hidden until you run `git add -f <path>` once. After that it is tracked, the negation appears, and it stays visible.
+
+Muster warns about exactly this case:
+
+```
+[warn] api: .claude/skills/deploy-runbook is hidden by fleet's stowage region and not tracked.
+       Crew assets conventionally live in the crew vessel. To keep it here: git add -f .claude/skills/deploy-runbook
+```
+
+Coarse rules are what keep the region small enough to commit; this report is what keeps them safe. A file silently missing from `git status` was the original failure — the warning makes it loud.
 
 ## Routing Rules for Agents
 

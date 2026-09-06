@@ -3,6 +3,20 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+### Added
+- Added `crew.stowage` (`gitignore` | `exclude` | `none`, default `gitignore`) and `fleet crew muster --no-stow`, which forces `exclude` for a single run. The key merges fleet→vessel with vessel values taking precedence.
+- `fleet crew muster` now warns for every path its ignore rules hide that fleet did not create and git does not track, naming the `git add -f` that keeps it under version control.
+- Documented `crew.excludes`, which had been undocumented since it was added.
+
+### Changed
+- **BREAKING** `fleet crew muster` writes its ignore rules to the vessel's `.gitignore` by default instead of `.git/info/exclude`, so they are visible, diffable, cloned, and identical on every machine. Set `crew.stowage: exclude` to keep them out of the tree.
+- **BREAKING** The rules are now one contiguous region delimited by `# FLEET:STOWAGE:START` / `# FLEET:STOWAGE:END`, regenerated in full on every run instead of appended to. A rule fleet no longer needs — after a vessel rename, a dropped assistant, a retargeted cargo entry — stops being written on its own. Content outside the markers is never modified, and a file carrying one marker without its pair is reported and left unchanged.
+- **BREAKING** Assets no longer get one rule each. The fleet-owned collection directories (`agents`, `commands`, `skills`, `plugins`) collapse to one rule per directory, globbing the directory's contents so a negation can still re-include an entry. Fleet emits such a negation for every entry it did not create that git already tracks; a native asset that is untracked is hidden until `git add -f` is run once, which is what the new warning reports.
+- Vessel-level `crew.excludes` now reach muster. They were parsed and then dropped before the fleet→vessel merge, so only fleet-level entries had any effect.
+
+### Fixed
+- Ignore rules derived from paths fleet wrote are now root-anchored and escaped. They were emitted as gitignore *patterns*, and a slash-free pattern matches that basename at any depth, so the rule for the root `AGENTS.md` render also hid every `apps/<vessel>/AGENTS.md` crew source, and `opencode.json` hid `config/opencode.json` and `apps/*/config/opencode.json`. Those files had never been committed and nothing in `git status` said why.
+- On the first run in `gitignore` mode, muster removes the unmarked `.git/info/exclude` lines an earlier version appended for paths it emits now, matching byte-exactly against both the anchored and the legacy unanchored form. Every other line is preserved. Precedence alone would not do: the legacy unanchored lines keep hiding files whatever `.gitignore` says, and no negation can rescue a file under an excluded directory.
 
 ## [2.0.0] - 2026-09-03
 ### Added

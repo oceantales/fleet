@@ -8,7 +8,11 @@ import {
   computeRelativePath,
   musterVessels,
 } from '../src/commands/muster.js';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { cleanupTempPaths, captureOutput, createTempDir, pathExists } from './helpers/test-helpers.js';
+
+const execFileAsync = promisify(execFile);
 
 afterEach(cleanupTempPaths);
 
@@ -554,7 +558,7 @@ test('muster distributes symlinked skills as directories', async () => {
   );
 });
 
-test('git exclude adds entries once without duplicates', async () => {
+test('stowage region anchors generated rules and stays byte-identical across runs', async () => {
   const tempDir = await createTempDir('fleet-muster-test-');
   const source = await setupCrewSources(tempDir);
   const vesselRoot = await setupVesselRepo(tempDir, 'api');
@@ -563,51 +567,57 @@ test('git exclude adds entries once without duplicates', async () => {
   const vessel = { name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') };
 
   await musterVessels([vessel], { fleetCrew });
+  const first = await readFile(path.join(vesselRoot, '.gitignore'), 'utf8');
   await musterVessels([vessel], { fleetCrew });
+  const second = await readFile(path.join(vesselRoot, '.gitignore'), 'utf8');
 
-  const exclude = await readFile(path.join(vesselRoot, '.git', 'info', 'exclude'), 'utf8');
-  const entries = exclude
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
-  const unique = new Set(entries);
+  assert.equal(second, first, 'a second muster must leave .gitignore byte-identical');
+  assert.equal(
+    first,
+    [
+      '# FLEET:STOWAGE:START — managed by fleet crew muster; do not edit',
+      '/AGENTS.md',
+      '/CLAUDE.md',
+      '/openspec',
+      '/.claude/agents/*',
+      '/.claude/commands/*',
+      '/.claude/skills/*',
+      '/.opencode/agents/*',
+      '/.opencode/commands/*',
+      '/.opencode/skills/*',
+      '# FLEET:STOWAGE:END',
+      '',
+    ].join('\n'),
+  );
 
-  assert.equal(entries.length, unique.size);
-  assert.ok(entries.includes('.opencode/agents/reviewer.md'));
-  assert.ok(entries.includes('.claude/agents/coder.md'));
-  assert.ok(entries.includes('AGENTS.md'));
+  // The per-asset rules are gone: one rule per fleet-owned collection replaces them.
+  assert.ok(!first.includes('coder.md'));
+  assert.ok(!first.includes('reviewer.md'));
 });
 
-test('crew.excludes entries are added to .git/info/exclude on muster', async () => {
+test('crew.excludes entries are written verbatim inside the region', async () => {
   const tempDir = await createTempDir('fleet-muster-test-');
   const source = await setupCrewSources(tempDir);
   const vesselRoot = await setupVesselRepo(tempDir, 'api');
   const fleetCrew = {
     ...makeFleetCrew(source),
-    excludes: ['.opencode/package-lock.json', 'tmp/generated.log'],
+    excludes: ['.opencode/package-lock.json', 'tmp/*.log'],
   };
   const vessel = { name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') };
 
   await musterVessels([vessel], { fleetCrew });
 
-  const exclude = await readFile(path.join(vesselRoot, '.git', 'info', 'exclude'), 'utf8');
-  const entries = exclude
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
+  const gitignore = await readFile(path.join(vesselRoot, '.gitignore'), 'utf8');
+  const lines = gitignore.split('\n');
 
-  assert.ok(entries.includes('.opencode/package-lock.json'), 'fleet exclude entry must appear');
-  assert.ok(entries.includes('tmp/generated.log'), 'second fleet exclude entry must appear');
-
-  // Running muster a second time must not duplicate the entries.
-  await musterVessels([vessel], { fleetCrew });
-  const exclude2 = await readFile(path.join(vesselRoot, '.git', 'info', 'exclude'), 'utf8');
-  const entries2 = exclude2
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
-  const unique = new Set(entries2);
-  assert.equal(entries2.length, unique.size, 'entries must not be duplicated on repeated muster');
+  // Patterns by intent: never anchored, never escaped, declaration order kept.
+  assert.ok(lines.includes('.opencode/package-lock.json'));
+  assert.ok(lines.includes('tmp/*.log'));
+  assert.ok(
+    lines.indexOf('.opencode/package-lock.json') < lines.indexOf('tmp/*.log'),
+    'crew.excludes keep their declared order so their own negations still work',
+  );
+  assert.ok(!lines.includes('/tmp/\\*.log'));
 });
 
 test('cleanBrokenSymlinks removes broken links', async () => {
@@ -2947,13 +2957,12 @@ test('muster symlinks fleet skills into $HERMES_HOME/skills/ when hermes is conf
     // No .hermes/skills/* symlinks should be created inside the vessel
     assert.equal(await pathExists(path.join(vesselRoot, '.hermes', 'skills', 'review')), false);
 
-    // Git exclude in $HERMES_HOME should contain the entries
+    // $HERMES_HOME is a home directory, not a cloned vessel: its region stays
+    // machine-local whatever the fleet's stowage mode is.
     const exclude = await readFile(path.join(hermesHome, '.git', 'info', 'exclude'), 'utf8');
-    const entries = exclude
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter((line) => line.length > 0);
-    assert.ok(entries.includes('skills/review'));
+    assert.ok(exclude.includes('# FLEET:STOWAGE:START'));
+    assert.ok(exclude.includes('/skills/review'));
+    assert.equal(await pathExists(path.join(hermesHome, '.gitignore')), false);
   } finally {
     if (originalHermesHome === undefined) {
       delete process.env.HERMES_HOME;
@@ -2991,4 +3000,260 @@ test('muster skips hermes when HERMES_HOME is unset', async () => {
       process.env.HERMES_HOME = originalHermesHome;
     }
   }
+});
+
+/**
+ * A real git repository, so that `git ls-files` can answer which entries beside
+ * fleet's own are tracked. The fake `.git` directory `setupVesselRepo()` makes
+ * is enough for everything that does not consult git itself.
+ */
+async function setupGitVesselRepo(rootDir, vesselName) {
+  const vesselRoot = path.join(rootDir, 'repos', vesselName);
+  await mkdir(vesselRoot, { recursive: true });
+  await execFileAsync('git', ['init', '-q'], { cwd: vesselRoot, env: process.env });
+  await execFileAsync('git', ['config', 'user.name', 'Fleet Test'], { cwd: vesselRoot });
+  await execFileAsync('git', ['config', 'user.email', 'fleet@example.com'], { cwd: vesselRoot });
+  return vesselRoot;
+}
+
+async function commitAll(vesselRoot) {
+  await execFileAsync('git', ['add', '-A'], { cwd: vesselRoot, env: process.env });
+  await execFileAsync('git', ['commit', '-q', '-m', 'chore: seed'], {
+    cwd: vesselRoot,
+    env: process.env,
+  });
+}
+
+function stowageRegion(content) {
+  const lines = content.split('\n');
+  const start = lines.findIndex((line) => line.startsWith('# FLEET:STOWAGE:START'));
+  const end = lines.findIndex((line) => line.startsWith('# FLEET:STOWAGE:END'));
+  return start === -1 || end === -1 ? null : lines.slice(start + 1, end);
+}
+
+test('stowage negates a tracked native asset and warns about an untracked one', async () => {
+  const tempDir = await createTempDir('fleet-muster-test-');
+  const source = await setupCrewSources(tempDir);
+  const vesselRoot = await setupGitVesselRepo(tempDir, 'api');
+  const fleetCrew = makeFleetCrew(source);
+  const vessel = { name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') };
+
+  // A committed native skill, and a scratch one that was never added.
+  await mkdir(path.join(vesselRoot, '.claude', 'skills', 'deploy-runbook'), { recursive: true });
+  await writeFile(
+    path.join(vesselRoot, '.claude', 'skills', 'deploy-runbook', 'SKILL.md'),
+    '# deploy\n',
+    'utf8',
+  );
+  await commitAll(vesselRoot);
+  await mkdir(path.join(vesselRoot, '.claude', 'skills', 'scratch'), { recursive: true });
+  await writeFile(path.join(vesselRoot, '.claude', 'skills', 'scratch', 'SKILL.md'), '#\n', 'utf8');
+
+  const { warns } = await captureOutput(() => musterVessels([vessel], { fleetCrew }));
+
+  const region = stowageRegion(await readFile(path.join(vesselRoot, '.gitignore'), 'utf8'));
+  assert.ok(region.includes('/.claude/skills/*'));
+  assert.ok(
+    region.indexOf('!/.claude/skills/deploy-runbook/') > region.indexOf('/.claude/skills/*'),
+    'the negation must follow the rule it re-includes',
+  );
+  // An untracked asset must not reach the region: two machines would otherwise
+  // render different bytes for the same commit.
+  assert.ok(!region.some((rule) => rule.includes('scratch')));
+
+  const warning = warns.find((line) => line.includes('.claude/skills/scratch'));
+  assert.ok(warning, 'an untracked hidden path must be reported');
+  assert.ok(warning.includes("hidden by fleet's stowage region and not tracked"));
+  assert.ok(warning.includes('git add -f .claude/skills/scratch'));
+
+  // Nothing to report when every entry is fleet's own.
+  const clean = await captureOutput(() => musterVessels([vessel], { fleetCrew }));
+  assert.ok(!clean.warns.some((line) => line.includes('deploy-runbook')));
+});
+
+test('stowage drops a rule whose manifest entry is gone, leaving other lines alone', async () => {
+  const tempDir = await createTempDir('fleet-muster-test-');
+  const source = await setupCrewSources(tempDir);
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+  const vessel = { name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') };
+  const gitignorePath = path.join(vesselRoot, '.gitignore');
+  await writeFile(gitignorePath, 'node_modules/\n', 'utf8');
+
+  const withCargo = makeFleetCrew(source);
+  await musterVessels([vessel], { fleetCrew: withCargo });
+  assert.ok(stowageRegion(await readFile(gitignorePath, 'utf8')).includes('/openspec'));
+
+  await musterVessels([vessel], { fleetCrew: { ...withCargo, cargo: {} } });
+
+  const after = await readFile(gitignorePath, 'utf8');
+  assert.ok(!stowageRegion(after).includes('/openspec'), 'a stale rule must simply stop being written');
+  assert.ok(after.startsWith('node_modules/\n'), 'content outside the markers is never touched');
+});
+
+test('stowage prunes legacy exclude lines and keeps human-authored ones', async () => {
+  const tempDir = await createTempDir('fleet-muster-test-');
+  const source = await setupCrewSources(tempDir);
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+  await setupVesselCrewFiles(source.crewRoot, 'api');
+  const excludePath = path.join(vesselRoot, '.git', 'info', 'exclude');
+  // What an older fleet appended: exact paths written as slash-free patterns.
+  await writeFile(
+    excludePath,
+    ['# git ls-files --others --exclude-from=.git/info/exclude',
+      'AGENTS.md',
+      '.claude/agents/coder.md',
+      'notes-to-self.md',
+      ''].join('\n'),
+    'utf8',
+  );
+
+  await musterVessels(
+    [{ name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
+    { fleetCrew: makeFleetCrew(source) },
+  );
+
+  const exclude = await readFile(excludePath, 'utf8');
+  const lines = exclude.split('\n');
+  assert.ok(!lines.includes('AGENTS.md'), 'an unanchored legacy line keeps hiding apps/<vessel>/AGENTS.md');
+  assert.ok(!lines.includes('.claude/agents/coder.md'));
+  assert.ok(lines.includes('notes-to-self.md'), 'a human-authored line must survive');
+  assert.ok(lines.includes('# git ls-files --others --exclude-from=.git/info/exclude'));
+  assert.ok(!exclude.includes('# FLEET:STOWAGE:START'), 'gitignore mode owns no region here');
+});
+
+test('stowage moves the region between destinations when the mode changes', async () => {
+  const tempDir = await createTempDir('fleet-muster-test-');
+  const source = await setupCrewSources(tempDir);
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+  await setupVesselCrewFiles(source.crewRoot, 'api');
+  const vessel = { name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') };
+  const gitignorePath = path.join(vesselRoot, '.gitignore');
+  const excludePath = path.join(vesselRoot, '.git', 'info', 'exclude');
+  await writeFile(gitignorePath, '# hand-written\nbuild/\n', 'utf8');
+
+  const fleetCrew = makeFleetCrew(source);
+  await musterVessels([vessel], { fleetCrew });
+  assert.ok((await readFile(gitignorePath, 'utf8')).includes('# FLEET:STOWAGE:START'));
+
+  await musterVessels([vessel], { fleetCrew: { ...fleetCrew, stowage: 'exclude' } });
+
+  const gitignore = await readFile(gitignorePath, 'utf8');
+  assert.ok(!gitignore.includes('# FLEET:STOWAGE:START'), 'the region leaves the old destination');
+  assert.equal(gitignore, '# hand-written\nbuild/\n');
+  const exclude = await readFile(excludePath, 'utf8');
+  assert.ok(stowageRegion(exclude).includes('/AGENTS.md'));
+});
+
+test('--no-stow forces the region into .git/info/exclude for one run', async () => {
+  const tempDir = await createTempDir('fleet-muster-test-');
+  const source = await setupCrewSources(tempDir);
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+  await setupVesselCrewFiles(source.crewRoot, 'api');
+  const vessel = { name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') };
+
+  await musterVessels([vessel], { fleetCrew: makeFleetCrew(source), stowageOverride: 'exclude' });
+
+  assert.equal(await pathExists(path.join(vesselRoot, '.gitignore')), false);
+  const exclude = await readFile(path.join(vesselRoot, '.git', 'info', 'exclude'), 'utf8');
+  assert.ok(stowageRegion(exclude).includes('/AGENTS.md'));
+});
+
+test('crew.stowage none writes no rules anywhere', async () => {
+  const tempDir = await createTempDir('fleet-muster-test-');
+  const source = await setupCrewSources(tempDir);
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+  const vessel = { name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') };
+  const fleetCrew = makeFleetCrew(source);
+
+  await musterVessels([vessel], { fleetCrew });
+  await musterVessels([vessel], { fleetCrew: { ...fleetCrew, stowage: 'none' } });
+
+  const gitignore = await readFile(path.join(vesselRoot, '.gitignore'), 'utf8');
+  const exclude = await readFile(path.join(vesselRoot, '.git', 'info', 'exclude'), 'utf8');
+  assert.ok(!gitignore.includes('FLEET:STOWAGE'));
+  assert.ok(!exclude.includes('FLEET:STOWAGE'));
+  // The symlinks are still distributed; only the rules are withheld.
+  await assertSymlinkTarget(
+    path.join(vesselRoot, '.claude', 'agents', 'coder.md'),
+    path.join(source.agentsDir, 'coder.md'),
+  );
+});
+
+test('stowage refuses to rewrite a .gitignore with an unpaired marker', async () => {
+  const tempDir = await createTempDir('fleet-muster-test-');
+  const source = await setupCrewSources(tempDir);
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+  const gitignorePath = path.join(vesselRoot, '.gitignore');
+  const original = '# FLEET:STOWAGE:START\n/AGENTS.md\nbuild/\n';
+  await writeFile(gitignorePath, original, 'utf8');
+
+  const { warns } = await captureOutput(() =>
+    musterVessels(
+      [{ name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
+      { fleetCrew: makeFleetCrew(source) },
+    ),
+  );
+
+  assert.equal(await readFile(gitignorePath, 'utf8'), original);
+  assert.ok(warns.some((line) => line.includes('unpaired FLEET:STOWAGE marker')));
+});
+
+test('stowage skips a vessel whose target is not a git repository', async () => {
+  const tempDir = await createTempDir('fleet-muster-test-');
+  const source = await setupCrewSources(tempDir);
+  const vesselRoot = path.join(tempDir, 'repos', 'api');
+  await mkdir(vesselRoot, { recursive: true });
+
+  await musterVessels(
+    [{ name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
+    { fleetCrew: makeFleetCrew(source) },
+  );
+
+  assert.equal(await pathExists(path.join(vesselRoot, '.gitignore')), false);
+  await assertSymlinkTarget(
+    path.join(vesselRoot, '.claude', 'agents', 'coder.md'),
+    path.join(source.agentsDir, 'coder.md'),
+  );
+});
+
+test('stowage dry run reports the region and the prunes without writing', async () => {
+  const tempDir = await createTempDir('fleet-muster-test-');
+  const source = await setupCrewSources(tempDir);
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+  await setupVesselCrewFiles(source.crewRoot, 'api');
+  const excludePath = path.join(vesselRoot, '.git', 'info', 'exclude');
+  await writeFile(excludePath, 'AGENTS.md\n', 'utf8');
+
+  const { logs } = await captureOutput(() =>
+    musterVessels(
+      [{ name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
+      { fleetCrew: makeFleetCrew(source), dryRun: true },
+    ),
+  );
+
+  assert.ok(logs.some((line) => line.startsWith('[dry-run] stow api')));
+  assert.ok(logs.some((line) => line.trim() === '[dry-run]   /AGENTS.md'));
+  assert.ok(logs.some((line) => line.includes('[dry-run] prune api AGENTS.md')));
+  assert.equal(await pathExists(path.join(vesselRoot, '.gitignore')), false);
+  assert.equal(await readFile(excludePath, 'utf8'), 'AGENTS.md\n');
+});
+
+test('the crew vessel region hides the per-host render and names no hostname', async () => {
+  const tempDir = await createTempDir('fleet-muster-test-');
+  const source = await setupCrewSources(tempDir);
+  await mkdir(path.join(source.crewRoot, '.git', 'info'), { recursive: true });
+  await writeFile(path.join(source.crewRoot, '.git', 'info', 'exclude'), '', 'utf8');
+  await setupVesselCrewFiles(source.crewRoot, 'agents');
+
+  await musterVessels(
+    [{ name: 'agents', target: source.crewRoot, source: path.join(tempDir, '.fleet.yml') }],
+    { fleetCrew: makeFleetCrew(source) },
+  );
+
+  const region = stowageRegion(await readFile(path.join(source.crewRoot, '.gitignore'), 'utf8'));
+  assert.ok(region.includes('**/AGENTS.*.md'), 'the render is generated per host and never committed');
+  assert.ok(
+    !region.some((rule) => rule.includes(os.hostname())),
+    'nothing host-derived may enter a region that every machine has to render identically',
+  );
 });

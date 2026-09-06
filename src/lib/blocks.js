@@ -8,28 +8,56 @@
  */
 
 /**
- * Inject (or refresh) a single block into a content string.
+ * A marked region is a start marker, a body, and an end marker.
+ *
+ * `start` and `end` are the exact lines written. Detection is separate: a
+ * marker set may carry `startPattern` / `endPattern` regexes so a hand-written
+ * marker that omits a trailing comment still counts as the pair's half. The
+ * patterns must be non-global; anchored ones must carry the `m` flag.
+ *
+ * @typedef {{start: string, end: string, startPattern?: RegExp, endPattern?: RegExp}} RegionMarkers
+ */
+
+function markerPattern(marker, custom) {
+  return custom ?? new RegExp(escapeRegex(marker));
+}
+
+function spanningPattern(startRe, endRe, flags) {
+  return new RegExp(`${startRe.source}[\\s\\S]*?${endRe.source}`, flags);
+}
+
+function regionFlags(markers) {
+  return markers.startPattern || markers.endPattern ? 'm' : '';
+}
+
+function renderRegion(markers, body) {
+  return body.length > 0
+    ? `${markers.start}\n${body}\n${markers.end}`
+    : `${markers.start}\n${markers.end}`;
+}
+
+/**
+ * Insert (or refresh) a marked region in a content string.
+ *
+ * The region is rewritten in full: whatever sat between the markers is
+ * replaced, so a caller that regenerates its body every run never has to prune
+ * anything. Content outside the markers is untouched.
  *
  * @param {string} content - The current file content.
- * @param {string} blockId - The block identifier (e.g. 'SECURITY').
- * @param {string} blockContent - The content to inject between the markers.
+ * @param {RegionMarkers} markers
+ * @param {string} body - The content to place between the markers.
  * @returns {{ content: string, status: 'injected'|'appended'|'skipped', reason?: string }}
  */
-export function injectBlock(content, blockId, blockContent) {
-  const startMarker = `<!-- ${blockId}:START -->`;
-  const endMarker = `<!-- ${blockId}:END -->`;
-  const hasStart = content.includes(startMarker);
-  const hasEnd = content.includes(endMarker);
+export function upsertRegion(content, markers, body) {
+  const flags = regionFlags(markers);
+  const startRe = markerPattern(markers.start, markers.startPattern);
+  const endRe = markerPattern(markers.end, markers.endPattern);
+  const hasStart = startRe.test(content);
+  const hasEnd = endRe.test(content);
+  const region = renderRegion(markers, body);
 
   if (hasStart && hasEnd) {
-    // Replace content between markers
-    const block = `${startMarker}\n${blockContent}\n${endMarker}`;
-    const replaced = content.replace(
-      new RegExp(
-        `${escapeRegex(startMarker)}[\\s\\S]*?${escapeRegex(endMarker)}`,
-      ),
-      block,
-    );
+    const replaced = content.replace(spanningPattern(startRe, endRe, flags), region);
     return { content: replaced, status: 'injected' };
   }
 
@@ -39,10 +67,43 @@ export function injectBlock(content, blockId, blockContent) {
   }
 
   // No markers — append at end of file
-  const block = `${startMarker}\n${blockContent}\n${endMarker}`;
   const trimmed = content.trimEnd();
-  const appended = trimmed.length > 0 ? `${trimmed}\n\n${block}\n` : `${block}\n`;
+  const appended = trimmed.length > 0 ? `${trimmed}\n\n${region}\n` : `${region}\n`;
   return { content: appended, status: 'appended' };
+}
+
+/**
+ * Remove a marked region, markers included, from a content string.
+ *
+ * @param {string} content
+ * @param {RegionMarkers} markers
+ * @returns {string}
+ */
+export function removeRegion(content, markers) {
+  const flags = `g${regionFlags(markers)}`;
+  const startRe = markerPattern(markers.start, markers.startPattern);
+  const endRe = markerPattern(markers.end, markers.endPattern);
+  const pattern = new RegExp(
+    `${spanningPattern(startRe, endRe, '').source}\\n?`,
+    flags,
+  );
+  return content.replace(pattern, '');
+}
+
+function blockMarkers(blockId) {
+  return { start: `<!-- ${blockId}:START -->`, end: `<!-- ${blockId}:END -->` };
+}
+
+/**
+ * Inject (or refresh) a single block into a content string.
+ *
+ * @param {string} content - The current file content.
+ * @param {string} blockId - The block identifier (e.g. 'SECURITY').
+ * @param {string} blockContent - The content to inject between the markers.
+ * @returns {{ content: string, status: 'injected'|'appended'|'skipped', reason?: string }}
+ */
+export function injectBlock(content, blockId, blockContent) {
+  return upsertRegion(content, blockMarkers(blockId), blockContent);
 }
 
 /**
@@ -222,13 +283,7 @@ export function buildStub(vesselName, blocks) {
  * @returns {string} Content with the block removed.
  */
 export function stripBlock(content, blockId) {
-  const startMarker = `<!-- ${blockId}:START -->`;
-  const endMarker = `<!-- ${blockId}:END -->`;
-  const pattern = new RegExp(
-    `${escapeRegex(startMarker)}[\\s\\S]*?${escapeRegex(endMarker)}\\n?`,
-    'g',
-  );
-  return content.replace(pattern, '');
+  return removeRegion(content, blockMarkers(blockId));
 }
 
 function escapeRegex(str) {

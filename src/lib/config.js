@@ -10,6 +10,7 @@ import {
   hasVesselPlaceholder,
 } from './paths.js';
 import { getFlagshipChain, getSquadron } from './vessel-hierarchy.js';
+import { STOWAGE_MODES } from './stowage.js';
 
 const DEFAULT_CREW_ASSISTANTS = ['claude', 'opencode', 'codex', 'gemini', 'hermes'];
 const SAFE_IDENTIFIER_PATTERN = /^[A-Za-z0-9._-]+$/;
@@ -562,6 +563,7 @@ export class FleetConfigLoader {
         isHostBlock: block.source.includes('%host%'),
       })),
       excludes: [...rawCrew.excludes],
+      stowage: rawCrew.stowage,
     };
   }
 
@@ -608,6 +610,24 @@ export class FleetConfigLoader {
       }
       return entry.trim();
     });
+  }
+
+  /**
+   * Normalize `crew.stowage`, the destination for fleet's ignore-rule region.
+   *
+   * Returns `undefined` when unset so that fleet→vessel precedence stays
+   * meaningful; the `gitignore` default is applied when the crew is resolved.
+   */
+  normalizeStowage(value, contextLabel) {
+    if (value === undefined || value === null) {
+      return undefined;
+    }
+    if (typeof value !== 'string' || !STOWAGE_MODES.includes(value.trim())) {
+      throw new FleetConfigError(
+        `${contextLabel} must be one of: ${STOWAGE_MODES.join(', ')}.`,
+      );
+    }
+    return value.trim();
   }
 
   normalizeScripts(value, contextLabel) {
@@ -688,6 +708,7 @@ export class FleetConfigLoader {
       coupled: this.normalizeCoupled(crewConfig.coupled, `${contextLabel}.coupled`),
       blocks: this.normalizeBlocks(crewConfig.blocks, `${contextLabel}.blocks`),
       excludes: this.normalizeExcludes(crewConfig.excludes, `${contextLabel}.excludes`),
+      stowage: this.normalizeStowage(crewConfig.stowage, `${contextLabel}.stowage`),
     };
   }
 
@@ -773,6 +794,12 @@ export class FleetConfigLoader {
     }
     if (resolvedCrew.blocks.length > 0) {
       vesselCrew.blocks = resolvedCrew.blocks;
+    }
+    if (resolvedCrew.excludes.length > 0) {
+      vesselCrew.excludes = resolvedCrew.excludes;
+    }
+    if (resolvedCrew.stowage !== undefined) {
+      vesselCrew.stowage = resolvedCrew.stowage;
     }
 
     return vesselCrew;

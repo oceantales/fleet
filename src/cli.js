@@ -237,7 +237,7 @@ Options:
     }
     case 'muster': {
       console.log(`Usage:
-  fleet muster [vessel|sub-fleet|path] [--dry-run] [--fit-out] [--no-color]
+  fleet muster [vessel|sub-fleet|path] [--dry-run] [--fit-out] [--no-stow] [--no-color]
 
 Description:
   Alias for \"fleet crew muster\". Distribute crew files into vessel
@@ -246,8 +246,9 @@ Description:
   with local context and store findings.
 
 Options:
-  --dry-run   Show planned symlink and exclude changes without writing
+  --dry-run   Show planned symlink and stowage changes without writing
   --fit-out   Fit out missing per-vessel crew stubs before symlinking
+  --no-stow   Stow this run's ignore rules in .git/info/exclude, not .gitignore
   --no-color  Disable colored muster output
   -h, --help  Show this help message`);
       return true;
@@ -294,7 +295,7 @@ Options:
     }
     case 'crew muster': {
       console.log(`Usage:
-  fleet crew muster [vessel|sub-fleet|path] [--dry-run] [--fit-out] [--no-color]
+  fleet crew muster [vessel|sub-fleet|path] [--dry-run] [--fit-out] [--no-stow] [--no-color]
 
 Description:
   Distribute crew files into vessel workspaces by creating relative symlinks.
@@ -302,8 +303,9 @@ Description:
   project, enabling them to work with local context and store findings.
 
 Options:
-  --dry-run   Show planned symlink and exclude changes without writing
+  --dry-run   Show planned symlink and stowage changes without writing
   --fit-out   Fit out missing per-vessel crew stubs before symlinking
+  --no-stow   Stow this run's ignore rules in .git/info/exclude, not .gitignore
   --no-color  Disable colored muster output
   -h, --help  Show this help message`);
       return true;
@@ -601,6 +603,7 @@ async function main() {
     let dryRun = false;
     let fitOut = false;
     let noColor = false;
+    let noStow = false;
     let targetArg = null;
 
     for (const arg of args) {
@@ -608,6 +611,8 @@ async function main() {
         dryRun = true;
       } else if (arg === '--fit-out') {
         fitOut = true;
+      } else if (arg === '--no-stow') {
+        noStow = true;
       } else if (arg === '--no-color') {
         noColor = true;
       } else if (!arg.startsWith('-') && targetArg === null) {
@@ -623,6 +628,8 @@ async function main() {
       musterVessels(vessels, {
         dryRun,
         fitOut,
+        // Keep this run's rules out of the tree without editing the manifest.
+        stowageOverride: noStow ? 'exclude' : null,
         scope: targetArg,
         fleetCrew: fleet.crew,
         manifestGraph: fleet.manifestGraph,

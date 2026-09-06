@@ -6,7 +6,9 @@ import {
   findExpandedBlocks,
   findMalformedBlocks,
   injectBlock,
+  removeRegion,
   renderBlocks,
+  upsertRegion,
 } from '../src/lib/blocks.js';
 
 describe('injectBlock', () => {
@@ -404,5 +406,56 @@ describe('findDirectives and findExpandedBlocks', () => {
     assert.deepEqual(result.malformed, ['SECURITY']);
     assert.deepEqual(result.legacy, [], 'a half-pair is not a legacy placement');
     assert.deepEqual(result.missing, ['SECURITY'], 'so the block must still reach the vessel');
+  });
+});
+
+describe('upsertRegion', () => {
+  // Markers whose written form carries a note the detector must not require.
+  const markers = {
+    start: '# FLEET:STOWAGE:START — managed by fleet crew muster; do not edit',
+    end: '# FLEET:STOWAGE:END',
+    startPattern: /^[ \t]*# FLEET:STOWAGE:START\b.*$/m,
+    endPattern: /^[ \t]*# FLEET:STOWAGE:END\b.*$/m,
+  };
+
+  it('appends a region to a file that has none, keeping existing content', () => {
+    const result = upsertRegion('build/\n', markers, '/AGENTS.md');
+    assert.equal(result.status, 'appended');
+    assert.equal(
+      result.content,
+      `build/\n\n${markers.start}\n/AGENTS.md\n${markers.end}\n`,
+    );
+  });
+
+  it('replaces the whole region, so a dropped rule needs no removal step', () => {
+    const existing = `# keep\n${markers.start}\n/OLD.md\n/GONE.md\n${markers.end}\n# also keep\n`;
+    const result = upsertRegion(existing, markers, '/NEW.md');
+    assert.equal(result.status, 'injected');
+    assert.equal(
+      result.content,
+      `# keep\n${markers.start}\n/NEW.md\n${markers.end}\n# also keep\n`,
+    );
+  });
+
+  it('recognises a hand-trimmed marker as half of a pair and refuses to modify', () => {
+    const existing = '# FLEET:STOWAGE:START\n/AGENTS.md\nbuild/\n';
+    const result = upsertRegion(existing, markers, '/AGENTS.md');
+    assert.equal(result.status, 'skipped');
+    assert.equal(result.reason, 'mismatched-markers');
+    assert.equal(result.content, existing);
+  });
+
+  it('writes a bare marker pair for an empty body', () => {
+    const result = upsertRegion('', markers, '');
+    assert.equal(result.content, `${markers.start}\n${markers.end}\n`);
+  });
+
+  it('removeRegion takes the markers with it and leaves the rest', () => {
+    const existing = `# keep\n${markers.start}\n/AGENTS.md\n${markers.end}\nbuild/\n`;
+    assert.equal(removeRegion(existing, markers), '# keep\nbuild/\n');
+  });
+
+  it('removeRegion leaves a file that carries no region untouched', () => {
+    assert.equal(removeRegion('build/\n', markers), 'build/\n');
   });
 });
