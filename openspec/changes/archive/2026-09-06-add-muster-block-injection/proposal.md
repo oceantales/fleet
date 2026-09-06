@@ -1,5 +1,15 @@
 # Proposal: Muster Block Injection into Vessel AGENTS.md Files
 
+> **Superseded — archived without being carried further.**
+> This proposal had muster write block bodies directly into the versioned
+> `apps/<vessel>/AGENTS.md`. `add-agents-md-block-directives` replaced that
+> approach: the versioned file became author-owned and carries one-line
+> `<!-- FLEET:BLOCK ID -->` directives, and muster renders
+> `apps/<vessel>/AGENTS.<hostname>.md` on every run instead of ever writing the
+> source. The problem stated below is real and was solved; only the mechanism
+> here is obsolete. See `openspec/changes/add-agents-md-block-directives/` and
+> `backlog/tasks/task-27`.
+
 ## Summary
 
 Extend `fleet crew muster` to inject and refresh independently-marked content
