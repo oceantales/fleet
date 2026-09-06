@@ -305,7 +305,7 @@ Crew assets conventionally live in the crew vessel. A native asset kept beside t
 
 Crew paths resolve relative to the manifest that defines them. Vessel-level `crew:` entries merge with the fleet crew (vessel values take precedence). Included manifests can define their own fleet crew, which applies to vessels defined in that sub-fleet.
 
-`crew.coupled` declares groups of vessels that should keep write access to each other when Fleet composes cross-vessel permissions during `fleet crew muster`. Groups can contain two or more vessel names; a group of N names expands into N*(N-1)/2 pairs. By default, all vessels get read access to sibling vessel directories via generated `external_directory` permissions. Vessels that are not listed in any coupled group are generated as read-only (`edit: deny`) in `opencode.json` and with `Edit`/`Write`/`MultiEdit` denies in `claude-settings.json`.
+`crew.coupled` declares groups of vessels that should keep write access to each other when Fleet composes cross-vessel permissions during `fleet crew muster`. Groups can contain two or more vessel names; a group of N names expands into N*(N-1)/2 pairs. By default, all vessels get read access to sibling vessel directories via generated `external_directory` permissions. Vessels that are not listed in any coupled group are generated as read-only (`edit: deny`) in `opencode.json` and with `Edit` denies in `claude-settings.json`.
 
 **Important:** being listed in a coupled group makes a vessel writable from *all other fleet vessels*, not just its declared group partners. Coupled status is org-wide — per-vessel write scoping is not currently supported.
 

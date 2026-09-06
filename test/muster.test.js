@@ -3095,6 +3095,8 @@ test('stowage prunes legacy exclude lines and keeps human-authored ones', async 
     ['# git ls-files --others --exclude-from=.git/info/exclude',
       'AGENTS.md',
       '.claude/agents/coder.md',
+      ' AGENTS.md',
+      'AGENTS.md ',
       'notes-to-self.md',
       ''].join('\n'),
     'utf8',
@@ -3109,6 +3111,8 @@ test('stowage prunes legacy exclude lines and keeps human-authored ones', async 
   const lines = exclude.split('\n');
   assert.ok(!lines.includes('AGENTS.md'), 'an unanchored legacy line keeps hiding apps/<vessel>/AGENTS.md');
   assert.ok(!lines.includes('.claude/agents/coder.md'));
+  assert.ok(lines.includes(' AGENTS.md'), 'a non-byte-equal human rule must survive');
+  assert.ok(lines.includes('AGENTS.md '), 'trailing whitespace must not broaden migration cleanup');
   assert.ok(lines.includes('notes-to-self.md'), 'a human-authored line must survive');
   assert.ok(lines.includes('# git ls-files --others --exclude-from=.git/info/exclude'));
   assert.ok(!exclude.includes('# FLEET:STOWAGE:START'), 'gitignore mode owns no region here');
@@ -3178,6 +3182,66 @@ test('stowage refuses to rewrite a .gitignore with an unpaired marker', async ()
   const vesselRoot = await setupVesselRepo(tempDir, 'api');
   const gitignorePath = path.join(vesselRoot, '.gitignore');
   const original = '# FLEET:STOWAGE:START\n/AGENTS.md\nbuild/\n';
+  await writeFile(gitignorePath, original, 'utf8');
+
+  const { warns } = await captureOutput(() =>
+    musterVessels(
+      [{ name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
+      { fleetCrew: makeFleetCrew(source) },
+    ),
+  );
+
+  assert.equal(await readFile(gitignorePath, 'utf8'), original);
+  assert.ok(warns.some((line) => line.includes('unpaired FLEET:STOWAGE marker')));
+});
+
+test('stowage reports an unpaired marker in the outgoing destination', async () => {
+  const tempDir = await createTempDir('fleet-muster-test-');
+  const source = await setupCrewSources(tempDir);
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+  const gitignorePath = path.join(vesselRoot, '.gitignore');
+  const original = '# hand-written\n# FLEET:STOWAGE:END\n';
+  await writeFile(gitignorePath, original, 'utf8');
+
+  const { warns } = await captureOutput(() =>
+    musterVessels(
+      [{ name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
+      { fleetCrew: { ...makeFleetCrew(source), stowage: 'exclude' } },
+    ),
+  );
+
+  assert.equal(await readFile(gitignorePath, 'utf8'), original);
+  assert.ok(warns.some((line) => line.includes('unpaired FLEET:STOWAGE marker')));
+});
+
+test('stowage does not prune legacy lines from an exclude file with unpaired markers', async () => {
+  const tempDir = await createTempDir('fleet-muster-test-');
+  const source = await setupCrewSources(tempDir);
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+  await setupVesselCrewFiles(source.crewRoot, 'api');
+  const excludePath = path.join(vesselRoot, '.git', 'info', 'exclude');
+  const original = '# FLEET:STOWAGE:START\nAGENTS.md\n';
+  await writeFile(excludePath, original, 'utf8');
+
+  const { warns } = await captureOutput(() =>
+    musterVessels(
+      [{ name: 'api', target: vesselRoot, source: path.join(tempDir, '.fleet.yml') }],
+      { fleetCrew: makeFleetCrew(source) },
+    ),
+  );
+
+  assert.equal(await readFile(excludePath, 'utf8'), original);
+  assert.ok(warns.some((line) => line.includes('unpaired FLEET:STOWAGE marker')));
+});
+
+test('scoped muster reports an unpaired marker in the crew repository', async () => {
+  const tempDir = await createTempDir('fleet-muster-test-');
+  const source = await setupCrewSources(tempDir);
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+  await mkdir(path.join(source.crewRoot, '.git', 'info'), { recursive: true });
+  await writeFile(path.join(source.crewRoot, '.git', 'info', 'exclude'), '', 'utf8');
+  const gitignorePath = path.join(source.crewRoot, '.gitignore');
+  const original = '# FLEET:STOWAGE:START\n**/AGENTS.*.md\n';
   await writeFile(gitignorePath, original, 'utf8');
 
   const { warns } = await captureOutput(() =>

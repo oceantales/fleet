@@ -1021,6 +1021,21 @@ function relativeLabel(filePath) {
   return path.relative(process.cwd(), filePath);
 }
 
+function stowageMarkerState(content) {
+  const hasStart = STOWAGE_MARKERS.startPattern.test(content);
+  const hasEnd = STOWAGE_MARKERS.endPattern.test(content);
+  if (hasStart !== hasEnd) {
+    return 'mismatched';
+  }
+  return hasStart ? 'paired' : 'absent';
+}
+
+function warnUnpairedStowageMarker(vesselName, filePath) {
+  console.warn(
+    `[warn] ${vesselName}: ${relativeLabel(filePath)} has an unpaired FLEET:STOWAGE marker; left unchanged`,
+  );
+}
+
 async function readFileOrEmpty(filePath) {
   return (await pathExists(filePath)) ? await readFile(filePath, 'utf8') : '';
 }
@@ -1050,6 +1065,10 @@ async function dropStowageRegion(filePath, dryRun, vesselName) {
     return false;
   }
   const current = await readFile(filePath, 'utf8');
+  if (stowageMarkerState(current) === 'mismatched') {
+    warnUnpairedStowageMarker(vesselName, filePath);
+    return false;
+  }
   const stripped = removeRegion(current, STOWAGE_MARKERS);
   if (stripped === current) {
     return false;
@@ -1086,6 +1105,10 @@ async function retireLegacyExcludes(excludePath, legacyLines, dryRun, vesselName
     return [];
   }
   const current = await readFile(excludePath, 'utf8');
+  if (stowageMarkerState(current) === 'mismatched') {
+    warnUnpairedStowageMarker(vesselName, excludePath);
+    return [];
+  }
   const withoutRegion = removeRegion(current, STOWAGE_MARKERS);
   if (withoutRegion !== current && dryRun) {
     console.log(`[dry-run] unstow ${vesselName} ${relativeLabel(excludePath)}`);
@@ -1093,10 +1116,10 @@ async function retireLegacyExcludes(excludePath, legacyLines, dryRun, vesselName
 
   const pruned = [];
   const kept = withoutRegion.split('\n').filter((line) => {
-    if (!legacyLines.has(line.trim())) {
+    if (!legacyLines.has(line)) {
       return true;
     }
-    pruned.push(line.trim());
+    pruned.push(line);
     return false;
   });
 
@@ -1211,7 +1234,12 @@ export async function writeStowage(
   );
 
   const existing = await readFileOrEmpty(destination);
-  if (onlyIfAbsent && STOWAGE_MARKERS.startPattern.test(existing)) {
+  const markerState = stowageMarkerState(existing);
+  if (markerState === 'mismatched') {
+    warnUnpairedStowageMarker(vessel.name, destination);
+    return { status: 'skipped', reason: 'mismatched-markers' };
+  }
+  if (onlyIfAbsent && markerState === 'paired') {
     return { status: 'skipped', reason: 'exists' };
   }
 
@@ -1224,9 +1252,7 @@ export async function writeStowage(
 
   const result = upsertRegion(existing, STOWAGE_MARKERS, renderStowageRegion(rules));
   if (result.status === 'skipped') {
-    console.warn(
-      `[warn] ${vessel.name}: ${relativeLabel(destination)} has an unpaired FLEET:STOWAGE marker; left unchanged`,
-    );
+    warnUnpairedStowageMarker(vessel.name, destination);
     return result;
   }
 
