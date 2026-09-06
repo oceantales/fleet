@@ -941,7 +941,8 @@ test('muster injects vessel permissions into opencode and claude cargo configs',
   assert.ok(claude.permissions.allow.includes('Read(../core/**)'));
   assert.ok(claude.permissions.allow.includes('Edit(../dogwatch/**)'));
   assert.ok(claude.permissions.deny.includes('Edit(../ci/**)'));
-  assert.ok(claude.permissions.deny.includes('Write(../ci/**)'));
+  // Claude consults Edit(path) and Read(path) only; no Write/MultiEdit twins.
+  assert.equal(claude.permissions.deny.some((e) => e.startsWith('Write(')), false);
   assert.ok(summary.topology_permissions_injected > 0);
 });
 
@@ -1250,9 +1251,10 @@ test('muster composes per-vessel assistant configs from config/agents.json', asy
     dogwatchClaude.permissions.deny.includes('Edit(../core/**)'),
     'dogwatch Claude config should deny Edit(../core/**)',
   );
-  assert.ok(
-    dogwatchClaude.permissions.deny.includes('Write(../core/**)'),
-    'dogwatch Claude config should deny Write(../core/**)',
+  assert.equal(
+    dogwatchClaude.permissions.deny.some((entry) => entry.startsWith('Write(')),
+    false,
+    'Claude consults Edit(path) only, so no Write() twin should be emitted',
   );
 
   await assertSymlinkTarget(path.join(coreRoot, 'opencode.json'), coreOpenCodePath);
@@ -1344,14 +1346,6 @@ test('muster per-app explicit edit allow suppresses topology deny for that sibli
   assert.ok(
     !lanyardClaude.permissions.deny.includes('Edit(../agents/**)'),
     'lanyard Claude config should NOT deny Edit(../agents/**)',
-  );
-  assert.ok(
-    !lanyardClaude.permissions.deny.includes('Write(../agents/**)'),
-    'lanyard Claude config should NOT deny Write(../agents/**)',
-  );
-  assert.ok(
-    !lanyardClaude.permissions.deny.includes('MultiEdit(../agents/**)'),
-    'lanyard Claude config should NOT deny MultiEdit(../agents/**)',
   );
 
   // Claude: core deny entries should remain
@@ -1496,8 +1490,6 @@ test('muster compiles crew-relative writable paths without opening the rest of c
   assert.equal(effectiveRule(opencode.permission.edit, path.join(crewRoot, 'openspec', 'private', 'secret.md')), 'deny');
 
   assert.ok(claude.permissions.allow.includes(`Edit(${relativeSkill})`));
-  assert.ok(claude.permissions.allow.includes(`Write(${relativeSkill})`));
-  assert.ok(claude.permissions.allow.includes(`MultiEdit(${relativeSkill})`));
   assert.ok(claude.permissions.allow.includes(`Edit(/${absoluteSkill})`));
   assert.ok(claude.permissions.allow.includes(`Edit(${relativeOpenSpec})`));
   assert.ok(claude.permissions.allow.includes(`Edit(/${absoluteOpenSpec})`));
@@ -1507,8 +1499,9 @@ test('muster compiles crew-relative writable paths without opening the rest of c
   assert.ok(claude.permissions.deny.includes('Edit(../quarterdeck/skills/**)'));
   assert.ok(claude.permissions.deny.includes('Edit(../quarterdeck/config/**)'));
   assert.ok(claude.permissions.deny.includes('Edit(../quarterdeck/apps/grapnel/config/**)'));
-  assert.ok(claude.permissions.deny.includes('Write(../quarterdeck/apps/grapnel/config/**)'));
-  assert.ok(claude.permissions.deny.includes('MultiEdit(../quarterdeck/apps/grapnel/config/**)'));
+  // Claude consults Edit(path) and Read(path) only, so nothing emits the twins.
+  assert.equal(claude.permissions.allow.some((e) => e.startsWith('Write(')), false);
+  assert.equal(claude.permissions.deny.some((e) => e.startsWith('MultiEdit(')), false);
   assert.ok(claude.permissions.deny.includes('Edit(../quarterdeck/openspec/private/**)'));
   assert.ok(claude.permissions.deny.includes(`Edit(/${crewRoot}/openspec/private/**)`));
   assert.ok(claude.permissions.additionalDirectories.includes(crewRoot));

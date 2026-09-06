@@ -106,9 +106,11 @@ test('computeVesselPermissions outputs Claude allow/deny entries', () => {
   const permissions = computeVesselPermissions(vessels, [['core', 'dogwatch']]);
   assert.ok(permissions.claude.allow.includes('Read(../ci/**)'));
   assert.ok(permissions.claude.allow.includes('Edit(../core/**)'));
-  assert.ok(permissions.claude.allow.includes('Write(../dogwatch/**)'));
+  assert.ok(permissions.claude.allow.includes('Edit(../dogwatch/**)'));
   assert.ok(permissions.claude.deny.includes('Edit(../ci/**)'));
-  assert.ok(permissions.claude.deny.includes('MultiEdit(../ci/**)'));
+  // Claude consults Edit(path) and Read(path) only, so no Write/MultiEdit twins.
+  assert.equal(permissions.claude.allow.some((e) => e.startsWith('Write(')), false);
+  assert.equal(permissions.claude.deny.some((e) => e.startsWith('MultiEdit(')), false);
 });
 
 test('computeVesselPermissionsForVessel emits relative and absolute OpenCode topology', () => {
@@ -278,7 +280,7 @@ test('filterTopologyWithExplicitAllows suppresses topology edit deny when per-ap
     },
     claude: {
       allow: ['Read(../agents/**)', 'Read(../ci/**)'],
-      deny: ['Edit(../agents/**)', 'Write(../agents/**)', 'MultiEdit(../agents/**)', 'Edit(../ci/**)', 'Write(../ci/**)', 'MultiEdit(../ci/**)'],
+      deny: ['Edit(../agents/**)', 'Edit(../ci/**)'],
     },
   };
 
@@ -302,12 +304,9 @@ test('filterTopologyWithExplicitAllows suppresses topology edit deny when per-ap
 
   // Claude deny entries for agents should be removed
   assert.ok(!filtered.claude.deny.includes('Edit(../agents/**)'));
-  assert.ok(!filtered.claude.deny.includes('Write(../agents/**)'));
-  assert.ok(!filtered.claude.deny.includes('MultiEdit(../agents/**)'));
 
   // Claude deny entries for ci should remain
   assert.ok(filtered.claude.deny.includes('Edit(../ci/**)'));
-  assert.ok(filtered.claude.deny.includes('Write(../ci/**)'));
 
   // Claude allow entries should be untouched
   assert.ok(filtered.claude.allow.includes('Read(../agents/**)'));
@@ -321,7 +320,7 @@ test('filterTopologyWithExplicitAllows returns topology unchanged when no explic
     },
     claude: {
       allow: ['Read(../agents/**)'],
-      deny: ['Edit(../agents/**)', 'Write(../agents/**)', 'MultiEdit(../agents/**)'],
+      deny: ['Edit(../agents/**)'],
     },
   };
 
@@ -339,7 +338,7 @@ test('filterTopologyWithExplicitAllows does not mutate the original topology', (
     },
     claude: {
       allow: ['Read(../agents/**)'],
-      deny: ['Edit(../agents/**)', 'Write(../agents/**)'],
+      deny: ['Edit(../agents/**)'],
     },
   };
 

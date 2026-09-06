@@ -167,6 +167,15 @@ async function readJsonFile(filePath, { warnPrefix = null } = {}) {
 const RELATIVE_TOPOLOGY_PATTERN = /(?:^|\()\.\.\/([^/]+)\/\*\*/;
 
 /**
+ * Claude capabilities fleet emits for a file-write rule.
+ *
+ * Just `Edit`: Claude checks file permissions against `Edit(path)` and
+ * `Read(path)` alone. A `Write(path)` or `MultiEdit(path)` rule is accepted,
+ * never consulted, and reported as unmatched at startup.
+ */
+const CLAUDE_EDIT_CAPABILITIES = ['Edit'];
+
+/**
  * Extract the vessel name from a single topology permission key.
  *
  * Relative topology entries produced by muster follow the pattern `../name/**`
@@ -549,7 +558,7 @@ async function applyCrewWritablePolicy({
 
   claudeConfig.permissions ||= { allow: [], deny: [], ask: [] };
   const broadClaudeRules = new Set();
-  for (const capability of ['Edit', 'Write', 'MultiEdit']) {
+  for (const capability of CLAUDE_EDIT_CAPABILITIES) {
     broadClaudeRules.add(`${capability}(${crewRelativePattern})`);
     broadClaudeRules.add(`${capability}(${toClaudeAbsolutePattern(crewAbsolutePattern)})`);
   }
@@ -564,7 +573,7 @@ async function applyCrewWritablePolicy({
   claudeAllows.add(`Read(${crewRelativePattern})`);
   claudeAllows.add(`Read(${toClaudeAbsolutePattern(crewAbsolutePattern)})`);
   for (const entry of resolvedWritable) {
-    for (const capability of ['Edit', 'Write', 'MultiEdit']) {
+    for (const capability of CLAUDE_EDIT_CAPABILITIES) {
       claudeAllows.add(`${capability}(${entry.relativePattern})`);
       claudeAllows.add(`${capability}(${toClaudeAbsolutePattern(entry.absolutePattern)})`);
     }
@@ -582,7 +591,7 @@ async function applyCrewWritablePolicy({
     const suffix = denial.isDirectory ? '/**' : '';
     const absolutePattern = `${toPosixPath(path.join(crewRepoRoot, denial.relativePath))}${suffix}`;
     const relativePattern = `${toPosixPath(path.relative(vessel.target, path.join(crewRepoRoot, denial.relativePath)))}${suffix}`;
-    for (const capability of ['Edit', 'Write', 'MultiEdit']) {
+    for (const capability of CLAUDE_EDIT_CAPABILITIES) {
       claudeDenies.add(`${capability}(${relativePattern})`);
       claudeDenies.add(`${capability}(${toClaudeAbsolutePattern(absolutePattern)})`);
     }
@@ -599,7 +608,7 @@ async function applyCrewWritablePolicy({
         continue;
       }
       const target = level === 'deny' ? claudeDenies : claudeAsks;
-      for (const capability of ['Edit', 'Write', 'MultiEdit']) {
+      for (const capability of CLAUDE_EDIT_CAPABILITIES) {
         target.add(`${capability}(${resolved.relativePattern})`);
         target.add(`${capability}(${toClaudeAbsolutePattern(resolved.absolutePattern)})`);
       }

@@ -49,6 +49,9 @@ Fleet MUST compile `edit` entries into `Edit(<pattern>)` rules only. Fleet MUST 
 `Write(<pattern>)` or `MultiEdit(<pattern>)` rules, which Claude Code accepts but never consults
 for file permission checks and reports as unmatched at startup.
 
+This applies to every rule Fleet writes into a Claude settings file, not only to the compiled
+`agents.json` rules: cross-vessel topology rules and crew writable-path rules MUST follow it too.
+
 `read` entries MUST continue to compile into `Read(<pattern>)` rules.
 
 #### Scenario: Edit entry yields a single rule family
@@ -57,6 +60,20 @@ for file permission checks and reports as unmatched at startup.
 - **WHEN** Fleet compiles the vessel's Claude settings
 - **THEN** the deny list contains `Edit(./**/secrets/**)`
 - **AND** the deny list contains no `Write(` or `MultiEdit(` entry
+
+#### Scenario: Cross-vessel topology rules emit Edit alone
+
+- **GIVEN** a fleet whose vessels are not coupled
+- **WHEN** Fleet writes a vessel's Claude settings
+- **THEN** the deny list contains `Edit(../<sibling>/**)`
+- **AND** it contains neither `Write(../<sibling>/**)` nor `MultiEdit(../<sibling>/**)`
+
+#### Scenario: Crew writable paths emit Edit alone
+
+- **GIVEN** `crew.writable_paths` grants edit access to a path inside the crew repo
+- **WHEN** Fleet writes a vessel's Claude settings
+- **THEN** the allow list contains the `Edit(<path>)` rule
+- **AND** it contains no `Write(` or `MultiEdit(` twin
 
 ### Requirement: Underscore-Prefixed Keys Are Documentation
 

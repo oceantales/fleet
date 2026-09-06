@@ -83,9 +83,8 @@ export function deepMergePermissions(existing = {}, computed = {}) {
  * write access to specific siblings without requiring a coupled declaration.
  *
  * For OpenCode, both relative (`../sibling/**`) and resolved absolute forms are
- * removed from `topology.opencode.edit`.  For Claude, the matching
- * `Edit(…)`, `Write(…)`, and `MultiEdit(…)` entries are removed from
- * `topology.claude.deny`.
+ * removed from `topology.opencode.edit`.  For Claude, the matching `Edit(…)`
+ * entry is removed from `topology.claude.deny`.
  *
  * @param {object} topology  - Output of `computeVesselPermissionsForVessel`.
  * @param {object} mergedAgents - The merged agents.json (baseline + per-app addon).
@@ -139,14 +138,11 @@ export function filterTopologyWithExplicitAllows(topology, mergedAgents, vesselT
   }
 
   // Remove Claude deny entries for explicitly allowed edit patterns.
-  // Topology Claude denies use the form: Edit(../path/**), Write(../path/**), MultiEdit(../path/**).
-  const claudeCapabilities = ['Edit', 'Write', 'MultiEdit'];
+  // Topology Claude denies use the form: Edit(../path/**).
   filtered.claude.deny = filtered.claude.deny.filter((entry) => {
     for (const pattern of allowedEditPatterns) {
-      for (const cap of claudeCapabilities) {
-        if (entry === `${cap}(${pattern})`) {
-          return false;
-        }
+      if (entry === `Edit(${pattern})`) {
+        return false;
       }
     }
     return true;
@@ -300,21 +296,14 @@ export function computeVesselPermissionsForVessel(
     if (relative) {
       claudeAllow.add(`Read(${relative})`);
 
-      const writeCapabilities = [
-        `Edit(${relative})`,
-        `Write(${relative})`,
-        `MultiEdit(${relative})`,
-      ];
-
+      // Edit only: Claude consults Edit(path) and Read(path) for file
+      // permissions and ignores Write/MultiEdit path rules, reporting them as
+      // unmatched at startup.
       if (isCoupled) {
-        for (const capability of writeCapabilities) {
-          claudeAllow.add(capability);
-        }
+        claudeAllow.add(`Edit(${relative})`);
       } else {
         opencodeEditDeny.add(relative);
-        for (const capability of writeCapabilities) {
-          claudeDeny.add(capability);
-        }
+        claudeDeny.add(`Edit(${relative})`);
       }
     }
 

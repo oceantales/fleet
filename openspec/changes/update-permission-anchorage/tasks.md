@@ -28,6 +28,13 @@
 
 - [x] 3.1 `compileToClaude()` — drop the `Write` and `MultiEdit` calls at lines 191-193; keep
       `addClaudeRules(translated, 'Edit', agentsJson.edit)`.
+- [x] 3.1a **Two further emitters, found only by inspecting the real fleet's output.** The
+      compiler is not the sole source of Claude rules: `src/lib/vessel-permissions.js` emits the
+      same triplets for cross-vessel topology, and `src/commands/muster.js` does so in four
+      places for crew writable paths and crew denials. Fixing only the compiler left 994
+      `Write(`/`MultiEdit(` rules across the reference fleet's generated files. `muster.js` now
+      uses a single documented `CLAUDE_EDIT_CAPABILITIES` constant, and
+      `filterTopologyWithExplicitAllows()` matches `Edit(…)` alone.
 - [x] 3.2 `addClaudeRules()` — skip pattern keys for which `isDocumentationKey()` is true.
 - [x] 3.3 The `bash` loop in `compileToClaude()` — skip documentation keys the same way.
 - [x] 3.4 `compileToOpencode()` — skip documentation keys at the top level, and inside each
@@ -41,6 +48,9 @@
 - [x] 4.2 `$HOME/x` compiles to `Read(~/x)` and produces a warning naming the pattern.
 - [x] 4.3 `/x` still compiles to `//x`; `**/x`, `./x`, `../x`, and a bare name are unchanged.
 - [x] 4.4 An `edit` entry yields `Edit(...)` and neither `Write(` nor `MultiEdit(`.
+- [x] 4.4a Topology and writable-path rules likewise: existing assertions in
+      `test/vessel-permissions.test.js` and `test/muster.test.js` updated from the triplet
+      contract to `Edit`-only, with explicit "no `Write(`/`MultiEdit(`" checks.
 - [x] 4.5 A top-level `_comment` appears in neither compiled output.
 - [x] 4.6 A `_note` key inside `read` emits no Claude rule and no OpenCode `permission.read` key.
 - [x] 4.7 OpenCode still receives `~/x` and `$HOME/x` verbatim as permission keys.
