@@ -3,6 +3,8 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+
+## [3.0.0] - 2026-09-07
 ### Added
 - Added `crew.stowage` (`gitignore` | `exclude` | `none`, default `gitignore`) and `fleet crew muster --no-stow`, which forces `exclude` for a single run. The key merges fleet→vessel with vessel values taking precedence.
 - `fleet crew muster` now warns for every path its ignore rules hide that fleet did not create and git does not track, naming the `git add -f` that keeps it under version control.
