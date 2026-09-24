@@ -11,8 +11,12 @@ export function expandHomePath(value) {
   return value;
 }
 
-export function expandBlockSource(sourcePath) {
-  return sourcePath.replace(/%host%/g, os.hostname());
+export function expandBlockSource(sourcePath, { ensign = null } = {}) {
+  return sourcePath
+    .replaceAll('{host}', os.hostname())
+    // Keep the original host placeholder working while manifests migrate.
+    .replace(/%host%/g, os.hostname())
+    .replaceAll('{ensign}', ensign ?? '{ensign}');
 }
 
 export const VESSEL_PLACEHOLDER = '{vessel}';

@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- Added the optional top-level `ensign` manifest field for a declared fleet-scoped configuration namespace. `fleet ensign` prints it for scripts and exits non-zero when it is unset. Crew block sources can use `{ensign}`; new manifests should use `{host}` rather than the legacy `%host%` spelling.
+
 ## [3.0.0] - 2026-09-07
 ### Added
 - Added `crew.stowage` (`gitignore` | `exclude` | `none`, default `gitignore`) and `fleet crew muster --no-stow`, which forces `exclude` for a single run. The key merges fleet→vessel with vessel values taking precedence.

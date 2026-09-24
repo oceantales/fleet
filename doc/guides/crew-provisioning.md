@@ -68,6 +68,20 @@ On every `fleet crew muster`:
 - **Muster never writes the versioned file.** A directive naming an unconfigured block is reported and left in place. A configured block that the file places nowhere is appended to the render and reported, so a forgotten directive cannot silently drop a guardrail.
 - A missing versioned file is reported; nothing is rendered and no symlink is created. `fleet crew muster --fit-out` creates it as a directive-only stub.
 
+### Block source placeholders
+
+Block `source` paths can use Fleet context placeholders. `{vessel}` remains for per-vessel instruction paths; block sources support `{host}` and `{ensign}`. `{ensign}` resolves only from the top-level `ensign` declared in the manifest that defines that crew, so it never guesses from a directory or remote. If no ensign is declared, a `{ensign}` source remains unresolved and muster reports the missing source.
+
+```yaml
+ensign: bh
+crew:
+  blocks:
+    - id: FLEET_IDENTITY
+      source: config/blocks/{ensign}.md
+```
+
+`%host%` remains accepted in block sources for compatibility, but new manifests must use `{host}`.
+
 ### Migrating from expanded blocks
 
 Fleet used to inject block bodies directly into `apps/<vessel>/AGENTS.md`. An expanded `<!-- ID:START -->…<!-- ID:END -->` pair left over from that is reported on each run and otherwise left completely alone — never refreshed, emptied, stripped, or reordered. It counts as that block's placement, so nothing is appended alongside it and the render carries it verbatim, stale body included.

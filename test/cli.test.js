@@ -72,6 +72,28 @@ test('fleet version reports the package version', { concurrency: false }, async 
   assert.equal(output, `fleet v${pkg.version}`);
 });
 
+test('fleet ensign prints the declared ensign and reports absence', { concurrency: false }, async () => {
+  const tempDir = await mkdtemp(path.join(os.tmpdir(), 'fleet-cli-'));
+  await writeFile(path.join(tempDir, '.fleet.yml'), 'ensign: bh\nvessels: []\n', 'utf8');
+
+  const declared = await runCliWithArgsDetailed(['ensign'], tempDir);
+  assert.equal(declared.exitCode, 0);
+  assert.equal(declared.stdout, 'bh');
+  assert.equal(declared.stderr, '');
+
+  await writeFile(path.join(tempDir, '.fleet.yml'), 'vessels: []\n', 'utf8');
+  const absent = await runCliWithArgsDetailed(['ensign'], tempDir);
+  assert.equal(absent.exitCode, 1);
+  assert.equal(absent.stdout, '');
+  assert.match(absent.stderr, /declares no ensign/);
+});
+
+test('fleet ensign help describes its declared-only semantics', { concurrency: false }, async () => {
+  const output = await runCliWithArgs(['ensign', '--help']);
+  assert.match(output, /fleet ensign/);
+  assert.match(output, /declares no ensign/);
+});
+
 test('legacy --version flag still works', { concurrency: false }, async () => {
   const output = await runCliWithArgs(['--version']);
   assert.equal(output, `fleet v${pkg.version}`);

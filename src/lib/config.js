@@ -15,6 +15,7 @@ import { STOWAGE_MODES } from './stowage.js';
 const DEFAULT_CREW_ASSISTANTS = ['claude', 'opencode', 'codex', 'gemini', 'hermes'];
 const SAFE_IDENTIFIER_PATTERN = /^[A-Za-z0-9._-]+$/;
 const BLOCK_ID_PATTERN = /^[A-Z][A-Z0-9_]*$/;
+const ENSIGN_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
 const PATH_SEPARATOR_PATTERN = /[\\/]/;
 
 class FleetConfigError extends Error {
@@ -49,9 +50,11 @@ export class FleetConfigLoader {
     this.includeGraph = new Map();
     this.manifestCrewMap = new Map();
     this.manifestScriptsMap = new Map();
+    this.manifestEnsignMap = new Map();
     this.rootManifestPath = null;
     this.rootCrew = null;
     this.rootScripts = null;
+    this.rootEnsign = null;
   }
 
   async load() {
@@ -67,6 +70,7 @@ export class FleetConfigLoader {
       boats: vessels, // legacy alias for backward compatibility
       crew: this.rootCrew,
       scripts: this.rootScripts,
+      ensign: this.rootEnsign,
       hierarchy: {
         chainOf: (vessel) => getFlagshipChain(vessel, this.vesselMap),
         squadronOf: (vessel) => getSquadron(vessel, this.vesselMap),
@@ -139,7 +143,13 @@ export class FleetConfigLoader {
       this.manifestNames.set(resolved, qualifier);
     }
 
-    const manifestCrew = await this.parseFleetCrew(parsed?.crew, resolved);
+    const manifestEnsign = this.normalizeEnsign(parsed?.ensign, `Manifest ${resolved} ensign`);
+    this.manifestEnsignMap.set(resolved, manifestEnsign);
+    if (resolved === this.rootManifestPath) {
+      this.rootEnsign = manifestEnsign;
+    }
+
+    const manifestCrew = await this.parseFleetCrew(parsed?.crew, resolved, manifestEnsign);
     this.manifestCrewMap.set(resolved, manifestCrew);
     if (resolved === this.rootManifestPath) {
       this.rootCrew = manifestCrew;
@@ -172,7 +182,7 @@ export class FleetConfigLoader {
       if (vesselName) {
         manifestVesselNames.add(vesselName);
       }
-      await this.addVessel(vessel, resolved, manifestCrew, manifestScripts);
+      await this.addVessel(vessel, resolved, manifestCrew, manifestScripts, manifestEnsign);
     }
   }
 
@@ -189,7 +199,7 @@ export class FleetConfigLoader {
     return vessels.length > 0 ? vessels : boats;
   }
 
-  async addVessel(vessel, sourcePath, fleetCrew, fleetScripts) {
+  async addVessel(vessel, sourcePath, fleetCrew, fleetScripts, ensign) {
     if (typeof vessel !== 'object' || vessel === null) {
       throw new FleetConfigError(`Invalid vessel entry in ${sourcePath}; expected an object.`);
     }
@@ -254,6 +264,7 @@ export class FleetConfigLoader {
       qualifier,
       crew: vesselCrew,
       fleetCrew: effectiveFleetCrew ?? null,
+      ensign,
       scripts: effectiveScripts,
       flagship: flagship ? flagship.trim() : undefined,
       shadow: shadow ?? false,
@@ -513,6 +524,18 @@ export class FleetConfigLoader {
     });
   }
 
+  normalizeEnsign(value, contextLabel) {
+    if (value === undefined) {
+      return null;
+    }
+    if (typeof value !== 'string' || !ENSIGN_PATTERN.test(value)) {
+      throw new FleetConfigError(
+        `${contextLabel} must match ${ENSIGN_PATTERN}. Got: ${JSON.stringify(value)}`,
+      );
+    }
+    return value;
+  }
+
   normalizeLogbooks(value, contextLabel) {
     if (value === undefined) {
       return [];
@@ -534,7 +557,7 @@ export class FleetConfigLoader {
     });
   }
 
-  resolveCrewPaths(rawCrew, manifestDir) {
+  resolveCrewPaths(rawCrew, manifestDir, ensign) {
     const resolvedCargo = {};
     for (const [name, cargoEntry] of Object.entries(rawCrew.cargo)) {
       resolvedCargo[name] = {
@@ -559,8 +582,8 @@ export class FleetConfigLoader {
       coupled: rawCrew.coupled.map((entry) => [...entry]),
       blocks: rawCrew.blocks.map((block) => ({
         id: block.id,
-        source: expandBlockSource(this.resolveTargetPath(block.source, manifestDir)),
-        isHostBlock: block.source.includes('%host%'),
+        source: expandBlockSource(this.resolveTargetPath(block.source, manifestDir), { ensign }),
+        isHostBlock: block.source.includes('{host}') || block.source.includes('%host%'),
       })),
       excludes: [...rawCrew.excludes],
       stowage: rawCrew.stowage,
@@ -712,7 +735,7 @@ export class FleetConfigLoader {
     };
   }
 
-  async parseFleetCrew(crewConfig, sourcePath) {
+  async parseFleetCrew(crewConfig, sourcePath, ensign) {
     if (crewConfig === undefined) {
       return null;
     }
@@ -722,7 +745,7 @@ export class FleetConfigLoader {
       defaultAssistants: true,
       allowVesselPlaceholder: true,
     });
-    const resolvedCrew = this.resolveCrewPaths(rawCrew, path.dirname(sourcePath));
+    const resolvedCrew = this.resolveCrewPaths(rawCrew, path.dirname(sourcePath), ensign);
     await this.warnMissingCrewPaths(resolvedCrew, `Manifest ${sourcePath} crew`);
     return resolvedCrew;
   }
@@ -755,6 +778,7 @@ export class FleetConfigLoader {
         assistants: rawCrew.assistants ?? fleetAssistants,
       },
       path.dirname(sourcePath),
+      this.manifestEnsignMap.get(path.resolve(sourcePath)) ?? null,
     );
     await this.warnMissingCrewPaths(
       resolvedCrew,

@@ -534,6 +534,52 @@ describe('blocks config', () => {
     assert.equal(config.crew.blocks[0].source, hostFile);
   });
 
+  it('expands {ensign} and canonical {host} placeholders in block source paths', async () => {
+    const tempDir = await createTempDir();
+    await writeFile(
+      path.join(tempDir, '.fleet.yml'),
+      [
+        'ensign: bh',
+        'crew:',
+        '  blocks:',
+        '    - id: IDENTITY',
+        '      source: config/blocks/{ensign}.md',
+        '    - id: HOST',
+        '      source: config/blocks/{host}.md',
+        'vessels: []',
+      ].join('\n'),
+      'utf8',
+    );
+
+    const config = await loadFleetConfig({ cwd: tempDir });
+    assert.equal(config.crew.blocks[0].source, path.join(tempDir, 'config', 'blocks', 'bh.md'));
+    assert.equal(
+      config.crew.blocks[1].source,
+      path.join(tempDir, 'config', 'blocks', `${os.hostname()}.md`),
+    );
+  });
+
+  it('leaves {ensign} unresolved when no ensign is declared', async () => {
+    const tempDir = await createTempDir();
+    await writeFile(
+      path.join(tempDir, '.fleet.yml'),
+      [
+        'crew:',
+        '  blocks:',
+        '    - id: IDENTITY',
+        '      source: config/blocks/{ensign}.md',
+        'vessels: []',
+      ].join('\n'),
+      'utf8',
+    );
+
+    const config = await loadFleetConfig({ cwd: tempDir });
+    assert.equal(
+      config.crew.blocks[0].source,
+      path.join(tempDir, 'config', 'blocks', '{ensign}.md'),
+    );
+  });
+
   it('sets isHostBlock flag for blocks with %host% placeholder', async () => {
     const tempDir = await createTempDir();
     await writeFile(
