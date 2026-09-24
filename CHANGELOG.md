@@ -4,8 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-09-24
+
 ### Added
 - Added the optional top-level `ensign` manifest field for a declared fleet-scoped configuration namespace. `fleet ensign` prints it for scripts and exits non-zero when it is unset. Crew block sources can use `{ensign}`; new manifests should use `{host}` rather than the legacy `%host%` spelling.
+- Shared agentic skills can use `~/.config/$(fleet ensign)/service.env` to select sphere-specific credentials without hardcoding a project path in the skill or exposing the credential itself to the agent.
 
 ## [3.0.0] - 2026-09-07
 ### Added

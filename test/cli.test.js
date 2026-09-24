@@ -86,6 +86,9 @@ test('fleet ensign prints the declared ensign and reports absence', { concurrenc
   assert.equal(absent.exitCode, 1);
   assert.equal(absent.stdout, '');
   assert.match(absent.stderr, /declares no ensign/);
+  assert.ok(absent.stderr.includes(path.join(tempDir, '.fleet.yml')));
+  assert.match(absent.stderr, /ensign: my-fleet/);
+  assert.match(absent.stderr, /lowercase slug/);
 });
 
 test('fleet ensign help describes its declared-only semantics', { concurrency: false }, async () => {

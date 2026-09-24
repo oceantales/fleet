@@ -963,7 +963,11 @@ async function main() {
         break;
       }
       if (fleet.ensign === null) {
-        console.error('This fleet declares no ensign. Add a top-level ensign to its manifest.');
+        console.error(
+          `This fleet declares no ensign. Add a top-level value to ${fleet.manifestPath}:\n\n`
+          + '  ensign: my-fleet\n\n'
+          + 'An ensign must be a lowercase slug, for example "bh".',
+        );
         process.exitCode = 1;
         break;
       }
