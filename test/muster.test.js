@@ -11,6 +11,7 @@ import {
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { cleanupTempPaths, captureOutput, createTempDir, pathExists } from './helpers/test-helpers.js';
+import { loadFleetConfig } from '../src/lib/config.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -2305,6 +2306,47 @@ test('block rendering: expands %host% placeholder in block source path', async (
 
   const content = await readFile(renderPathFor(vesselAgentsMd), 'utf8');
   assertBlockRenderedOnce(content, 'HOST', 'Host-specific rules here.');
+});
+
+test('block rendering: expands {ensign} from the manifest into vessel instructions', async () => {
+  const tempDir = await createTempDir('fleet-muster-blocks-ensign-');
+  const crewRoot = path.join(tempDir, 'crew');
+  const vesselRoot = await setupVesselRepo(tempDir, 'api');
+  await mkdir(path.join(crewRoot, 'agents'), { recursive: true });
+  await mkdir(path.join(crewRoot, 'apps', 'api'), { recursive: true });
+  await mkdir(path.join(crewRoot, 'config', 'blocks'), { recursive: true });
+  await writeFile(path.join(crewRoot, 'apps', 'api', 'AGENTS.md'), '<!-- FLEET:BLOCK IDENTITY -->\n', 'utf8');
+  await writeFile(path.join(crewRoot, 'config', 'blocks', 'bh.md'), 'Fleet ensign: bh\n', 'utf8');
+  await writeFile(
+    path.join(tempDir, '.fleet.yml'),
+    [
+      'ensign: bh',
+      'crew:',
+      '  agents: crew/agents',
+      '  agents_md: crew/apps/{vessel}/AGENTS.md',
+      '  blocks:',
+      '    - id: IDENTITY',
+      '      source: crew/config/blocks/{ensign}.md',
+      'vessels:',
+      '  - name: api',
+      '    remote: git@example.com:api.git',
+      '    target: repos/api',
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+
+  const fleet = await loadFleetConfig({ cwd: tempDir });
+  await musterVessels(fleet.vessels, {
+    fleetCrew: fleet.crew,
+    rootManifestPath: fleet.manifestPath,
+  });
+
+  const rendered = await readFile(
+    path.join(crewRoot, 'apps', 'api', `AGENTS.${os.hostname()}.md`),
+    'utf8',
+  );
+  assert.match(rendered, /Fleet ensign: bh/);
 });
 
 test('block rendering: common and host blocks render together into the host variant', async () => {

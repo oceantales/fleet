@@ -143,7 +143,7 @@ function printUsage(topic) {
     return;
   }
 
-  console.log(`Fleet CLI\n\nUsage:\n  fleet <command> [options]\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  acquire         Acquire a vessel or include a sub-fleet (.fleet.yml)\n  abandon         Remove a vessel (adrift or scuttle)\n  checkout        Clone all missing vessels to their target paths\n  crew            Manage coding assistant crew (init, muster)\n  muster          Alias for \"crew muster\"\n  logbooks        Manage and search agent logbooks (research, reviews, etc.)\n  status          Show visible vessel status (flags: -a|--all, --with-shadow, -v|--verbose, --show-rebase, --backlog, --crew)\n  update          Rebase clean vessels onto their origin branch\n  push            Push clean branches that are ahead of origin\n  vessel          Vessel operations (flag, backlog, reanchor, transfer, commission, sail, anchor)\n  version         Print the installed Fleet version\n\nUse \"fleet help <command>\" for detailed examples and flags.`);
+  console.log(`Fleet CLI\n\nUsage:\n  fleet <command> [options]\n\nCommands:\n  init            Scaffold a commented .fleet.yml in the current directory\n  acquire         Acquire a vessel or include a sub-fleet (.fleet.yml)\n  abandon         Remove a vessel (adrift or scuttle)\n  checkout        Clone all missing vessels to their target paths\n  crew            Manage coding assistant crew (init, muster)\n  muster          Alias for \"crew muster\"\n  ensign          Print this fleet's declared ensign\n  logbooks        Manage and search agent logbooks (research, reviews, etc.)\n  status          Show visible vessel status (flags: -a|--all, --with-shadow, -v|--verbose, --show-rebase, --backlog, --crew)\n  update          Rebase clean vessels onto their origin branch\n  push            Push clean branches that are ahead of origin\n  vessel          Vessel operations (flag, backlog, reanchor, transfer, commission, sail, anchor)\n  version         Print the installed Fleet version\n\nUse \"fleet help <command>\" for detailed examples and flags.`);
   console.log('  flagship        Resolve content-hub and flagship bearings');
 }
 
@@ -259,6 +259,18 @@ Options:
 
 Description:
   Resolve this fleet's content-hub base and flagship overlay roots as JSON.
+
+Options:
+  -h, --help    Show this help message`);
+      return true;
+    }
+    case 'ensign': {
+      console.log(`Usage:
+  fleet ensign
+
+Description:
+  Print the ensign declared in the active fleet manifest. Exits non-zero when
+  this fleet declares no ensign.
 
 Options:
   -h, --help    Show this help message`);
@@ -942,6 +954,24 @@ async function main() {
     }
     case 'muster': {
       await runMusterFromArgs(commandArgs);
+      break;
+    }
+    case 'ensign': {
+      if (commandArgs.length > 0) {
+        console.error('Usage: fleet ensign');
+        process.exitCode = 1;
+        break;
+      }
+      if (fleet.ensign === null) {
+        console.error(
+          `This fleet declares no ensign. Add a top-level value to ${fleet.manifestPath}:\n\n`
+          + '  ensign: my-fleet\n\n'
+          + 'An ensign must be a lowercase slug, for example "bh".',
+        );
+        process.exitCode = 1;
+        break;
+      }
+      console.log(fleet.ensign);
       break;
     }
     case 'crew': {

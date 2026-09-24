@@ -30,8 +30,9 @@ fleet version
    Edit the generated `.fleet.yml` stub or replace it with your own manifest:
 
    ```yaml
-   # .fleet.yml
-   vessels:
+    # .fleet.yml
+    ensign: ocean-tales # Optional fleet-scoped configuration identifier
+    vessels:
      - name: ocean-app
        remote: git@github.com:oceantales/ocean-app.git
        # target omitted: defaults to ./ocean-app next to this .fleet.yml
@@ -68,6 +69,7 @@ fleet version
 
    ```bash
    fleet version       # Print the CLI version and exit
+   fleet ensign        # Print the manifest's declared ensign
    fleet checkout      # Clone missing vessels into their configured targets
    fleet status        # Actionable status summary per vessel (-a for all vessels)
    fleet status -v     # Add vessel berth path and remote URL lines
@@ -90,6 +92,8 @@ fleet version
    ```
 
 By default Fleet looks for `.fleet.yml` in the current directory. If not found, it falls back to `~/.config/fleet/fleet.yml`.
+
+An optional top-level `ensign` is a short lowercase slug (`[a-z0-9][a-z0-9-]*`) that identifies the fleet's configuration namespace, such as `~/.config/<ensign>/`. It is declared only: Fleet never derives or defaults it from a path, remote, or display name. `fleet ensign` prints the slug for scripts and exits non-zero when it is unset.
 
 When a vessel omits `target`, Fleet conventionally uses a folder with the same name as the vessel in the directory containing the `.fleet.yml` that defined it. For example, `name: api` in `/work/.fleet.yml` resolves to `/work/api`; `name: api` in `/work/platform/.fleet.yml` resolves to `/work/platform/api`.
 

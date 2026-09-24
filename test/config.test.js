@@ -25,6 +25,41 @@ test('loads local manifest before home manifest', async () => {
   assert.equal(config.vessels[0].shadow, false);
 });
 
+test('loads a declared ensign without deriving one when absent', async () => {
+  const tempDir = await createTempDir();
+  await writeFile(
+    path.join(tempDir, '.fleet.yml'),
+    'ensign: bh\nvessels:\n  - name: app\n    remote: git@example.com:app.git\n',
+    'utf8',
+  );
+
+  const declared = await loadFleetConfig({ cwd: tempDir });
+  assert.equal(declared.ensign, 'bh');
+  assert.equal(declared.vessels[0].ensign, 'bh');
+
+  await writeFile(
+    path.join(tempDir, '.fleet.yml'),
+    'vessels:\n  - name: app\n    remote: git@example.com:app.git\n',
+    'utf8',
+  );
+  const absent = await loadFleetConfig({ cwd: tempDir });
+  assert.equal(absent.ensign, null);
+  assert.equal(absent.vessels[0].ensign, null);
+});
+
+for (const invalidEnsign of ['BH', 'bh/config', 'bh.config', 'bh config', '-bh']) {
+  test(`rejects invalid ensign ${invalidEnsign}`, async () => {
+    const tempDir = await createTempDir();
+    await writeFile(
+      path.join(tempDir, '.fleet.yml'),
+      `ensign: "${invalidEnsign}"\nvessels: []\n`,
+      'utf8',
+    );
+
+    await assert.rejects(() => loadFleetConfig({ cwd: tempDir }), /ensign must match/);
+  });
+}
+
 test('normalizes explicit shadow booleans and retains shadows in the canonical fleet collection', async () => {
   const tempDir = await createTempDir();
   await writeFile(
