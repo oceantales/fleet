@@ -281,6 +281,10 @@ When a vessel is removed from the manifest, its permission entries remain in the
 
 `fleet crew muster` is idempotent: running it multiple times on the same manifest produces the same cargo file contents.
 
+## Post-Muster Hook
+
+`crew.hooks.post_muster` runs one command after mustering, for assets that have to be generated on the machine. It belongs to the manifest's `crew`; vessels cannot declare hooks, and hooks of included manifests never run. See the README for values, failure handling and trust.
+
 ## Commands
 
 - `fleet crew init` scaffolds the agents vessel and wires default crew paths.

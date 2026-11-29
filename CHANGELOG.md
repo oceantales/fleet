@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- Added `crew.hooks.post_muster`, one command that runs once after mustering. Only the root manifest's hook runs; a failing hook makes Fleet exit non-zero.
+
 ### Removed
 - Removed the `postUpdate` code from `fleet update`. It never ran: the manifest parser has always dropped the field, so no manifest is affected.
 

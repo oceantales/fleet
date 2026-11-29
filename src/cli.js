@@ -14,6 +14,7 @@ import { initFleetManifest } from './commands/init.js';
 import { acquireVessel } from './commands/acquire.js';
 import { flagVessel, runVesselBacklog, runVesselScript } from './commands/vessel.js';
 import { musterVessels } from './commands/muster.js';
+import { runPostMusterHook } from './lib/hooks.js';
 import { crewInit } from './commands/crew-init.js';
 import { listLogbooks, searchLogbooks } from './commands/logbooks.js';
 import { reanchorVessel } from './commands/reanchor.js';
@@ -246,7 +247,8 @@ Description:
   with local context and store findings.
 
 Options:
-  --dry-run   Show planned symlink and stowage changes without writing
+  --dry-run   Show planned symlink and stowage changes and the post_muster
+              hook without writing or running anything
   --fit-out   Fit out missing per-vessel crew stubs before symlinking
   --no-stow   Stow this run's ignore rules in .git/info/exclude, not .gitignore
   --no-color  Disable colored muster output
@@ -315,7 +317,8 @@ Description:
   project, enabling them to work with local context and store findings.
 
 Options:
-  --dry-run   Show planned symlink and stowage changes without writing
+  --dry-run   Show planned symlink and stowage changes and the post_muster
+              hook without writing or running anything
   --fit-out   Fit out missing per-vessel crew stubs before symlinking
   --no-stow   Stow this run's ignore rules in .git/info/exclude, not .gitignore
   --no-color  Disable colored muster output
@@ -611,6 +614,12 @@ async function main() {
 
   const vessels = fleet.vessels;
 
+  async function finishMuster(postMuster, options) {
+    if (!(await runPostMusterHook(postMuster, options))) {
+      process.exitCode = 1;
+    }
+  }
+
   async function runMusterFromArgs(args) {
     let dryRun = false;
     let fitOut = false;
@@ -648,6 +657,7 @@ async function main() {
         rootManifestPath: fleet.manifestPath,
       }),
     );
+    await finishMuster(fleet.postMuster, { dryRun });
   }
 
   switch (normalizedCommand) {
@@ -889,10 +899,13 @@ async function main() {
           if (newlyAcquired.length === 0) {
             console.log('[skip] acquire: no newly added vessels to checkout');
           } else {
-            await checkoutVessels(newlyAcquired, {
+            const mustered = await checkoutVessels(newlyAcquired, {
               muster: musterAfterCheckout,
               fleetCrew: updatedFleet.crew,
             });
+            if (mustered > 0) {
+              await finishMuster(updatedFleet.postMuster);
+            }
           }
         }
       } catch (error) {
@@ -949,7 +962,13 @@ async function main() {
         return;
       }
 
-      await checkoutVessels(vessels, { muster: musterAfterCheckout, fleetCrew: fleet.crew });
+      const mustered = await checkoutVessels(vessels, {
+        muster: musterAfterCheckout,
+        fleetCrew: fleet.crew,
+      });
+      if (mustered > 0) {
+        await finishMuster(fleet.postMuster);
+      }
       break;
     }
     case 'muster': {
