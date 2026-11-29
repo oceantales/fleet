@@ -10,6 +10,7 @@
 
 ## 3. Documentation
 - [x] 3.1 README, crew provisioning guide, `--help` and CHANGELOG
+- [x] 3.2 Fleet skill (`skill/fleet`)
 
 ## 4. Completion
 - [ ] 4.1 Archive the change (`openspec archive add-post-muster-hook`)
