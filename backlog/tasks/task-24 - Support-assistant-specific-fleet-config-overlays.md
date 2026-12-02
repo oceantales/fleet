@@ -36,5 +36,5 @@ Muster must preserve this configuration in generated Claude settings while retai
 - [ ] #4 OpenCode-specific overlays follow the same assistants namespace without regressing existing OpenCode configuration passthrough.
 - [ ] #5 Tests cover the prompt-caching environment-variable example and per-vessel overlay precedence.
 - [ ] #6 Crew provisioning documentation describes the assistants overlay schema and generated-file ownership.
-- [ ] #7 An assistants.claude.hooks overlay survives muster regeneration and lands in the generated Claude settings, enabling a PreToolUse guard (prior art: ~/bh/agents/tmp/fleet-claude-hooks-handoff.md). OpenCode and Codex have no hooks mechanism, so this overlay is Claude-only by nature.
+- [ ] #7 An assistants.claude.hooks overlay survives muster regeneration and lands in the generated Claude settings, enabling a PreToolUse guard. OpenCode and Codex have no hooks mechanism, so this overlay is Claude-only by nature.
 <!-- AC:END -->

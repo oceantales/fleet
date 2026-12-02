@@ -117,7 +117,7 @@
 - [x] 8.5 Second run leaves `.gitignore` byte-identical. *Verified on the live fleet:* a real
       second muster left all eight vessel `.gitignore` checksums unchanged. Also covered by 6.3.
 - [x] 8.6 Drop the now-unnecessary `!/apps/*/AGENTS.md` negation from `agents/.gitignore`.
-      *Done by the crew repo's owner in `~/bh/agents`,* together with every hand-written rule the
+      *Done by the crew repo's owner,* together with every hand-written rule the
       region now supersedes: `/AGENTS.md`, `**/AGENTS.*.md`, `/opencode.json`,
       `/.claude/settings.local.json`, the four `/.{assistant}/skills/` directory rules, and the
       two comment blocks describing fleet's old unanchored `.git/info/exclude` rule. The
