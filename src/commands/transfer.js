@@ -1,8 +1,14 @@
 import { writeFile, rename, mkdir, stat, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { FleetConfigError } from '../lib/config.js';
-import { parseManifestFile, serializeManifest } from './add.js';
-import { loadManifest, manifestExists, pathExists, isPathInside } from '../lib/manifest.js';
+import {
+  loadManifest,
+  manifestExists,
+  pathExists,
+  isPathInside,
+  parseManifestFile,
+  serializeManifest,
+} from '../lib/manifest.js';
 
 async function atomicWrite(filePath, content) {
   const tempPath = `${filePath}.tmp.${Date.now()}`;
@@ -69,7 +75,7 @@ export async function transferVessel({
   const nextSourceVessels = parsedSource.vessels.filter((_, index) => index !== vesselIndex);
 
   let targetRaw = '';
-  let parsedTarget = { includes: [], crew: undefined, vessels: [] };
+  let parsedTarget = parseManifestFile('', resolvedTargetManifestPath);
   const targetExists = await manifestExists(resolvedTargetManifestPath);
 
   if (targetExists) {
@@ -94,8 +100,7 @@ export async function transferVessel({
   }
 
   const serializedSource = serializeManifest({
-    includes: parsedSource.includes,
-    crew: parsedSource.crew,
+    document: parsedSource.document,
     vessels: nextSourceVessels,
   });
 
@@ -104,8 +109,7 @@ export async function transferVessel({
     target: finalTarget,
   };
   const serializedTarget = serializeManifest({
-    includes: parsedTarget.includes,
-    crew: parsedTarget.crew,
+    document: parsedTarget.document,
     vessels: [...parsedTarget.vessels, newVessel],
   });
 

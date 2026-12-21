@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { detectVesselFromCwd } from '../lib/vessel-context.js';
 import { streamBacklogCommand } from '../lib/backlog.js';
 import { runGit } from '../lib/git.js';
-import { parseManifestFile, serializeManifest } from './add.js';
+import { parseManifestFile, serializeManifest } from '../lib/manifest.js';
 
 function formatAvailableVessels(vessels) {
   const names = (vessels ?? []).map((v) => v.name).filter(Boolean);
@@ -110,6 +110,17 @@ function updateManifestRemote(rawContent, vesselName, remoteUrl) {
 
   lines.splice(vesselLineIndex + 1, 0, remoteLine);
   return `${lines.join('\n')}`.replace(/\n*$/, '\n');
+}
+
+// The text edit only looks at `- name:` lines. Accept it only when the result
+// still parses and the vessel carries the new remote; otherwise rewrite.
+function remoteEditApplied(content, manifestPath, vesselName, remoteUrl) {
+  try {
+    const { vessels } = parseManifestFile(content, manifestPath);
+    return vessels.find((entry) => entry?.name === vesselName)?.remote === remoteUrl;
+  } catch {
+    return false;
+  }
 }
 
 async function resolveVessel({ vessels, vesselName, cwd }) {
@@ -270,12 +281,11 @@ export async function flagVessel({
   };
 
   const updatedManifest = updateManifestRemote(manifestContent, vessel.name, cleanRemoteUrl);
-  if (updatedManifest) {
+  if (updatedManifest && remoteEditApplied(updatedManifest, manifestPath, vessel.name, cleanRemoteUrl)) {
     await writeFile(manifestPath, updatedManifest, 'utf8');
   } else {
     const fallback = serializeManifest({
-      includes: manifestData.includes,
-      crew: manifestData.crew,
+      document: manifestData.document,
       vessels: manifestVessels,
     });
     await writeFile(manifestPath, fallback, 'utf8');
