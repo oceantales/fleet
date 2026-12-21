@@ -13,4 +13,4 @@
 - [x] 3.2 Fleet skill (`skill/fleet`)
 
 ## 4. Completion
-- [ ] 4.1 Archive the change (`openspec archive add-post-muster-hook`)
+- [x] 4.1 Archive the change (`openspec archive add-post-muster-hook --skip-specs`)
