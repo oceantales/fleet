@@ -125,7 +125,7 @@ crew:
     # post_muster: [crew/bin/provide-generated-assets, --quiet] # one command with arguments, no shell
 ```
 
-- Runs once per `fleet crew muster`, `fleet checkout --muster` or `fleet acquire --checkout --muster`, also when the run is scoped. A checkout that musters nothing does not run it.
+- Runs once per `fleet crew muster`, `fleet checkout --muster` or `fleet acquire --checkout --muster`, also when the run is scoped. `fleet crew muster` runs it every time; a checkout that musters nothing does not run it.
 - Runs in the manifest's directory. `--dry-run` shows it without running it.
 - Only the root manifest's hook runs. Hooks of included manifests are reported and skipped, because an include may belong to someone else. The root is the manifest found from the working directory, so running Fleet inside an included fleet runs that fleet's hook.
 - If the hook fails, the distributed files stay in place and Fleet exits non-zero.

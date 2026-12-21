@@ -152,7 +152,9 @@ test('checkout --muster runs the hook once, and not when nothing was mustered', 
 
 test('checkout without --muster does not run the hook', async () => {
   const { root, runs } = await setupFleet({ hook: 'node hook.mjs', checkedOut: [] });
-  await fleet(root, 'checkout');
+  const result = await fleet(root, 'checkout');
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, /\[done\] web: cloned successfully/);
   assert.deepEqual(await runs(), []);
 });
 
@@ -183,8 +185,26 @@ test('a failing hook is reported and keeps the distribution', async () => {
 });
 
 test('a failing hook makes checkout --muster exit non-zero', async () => {
-  const { root } = await setupFleet({ hook: 'exit 3', checkedOut: [] });
-  assert.equal((await fleet(root, 'checkout', '--muster')).code, 1);
+  const { root, skill } = await setupFleet({ hook: 'exit 3', checkedOut: [] });
+  const result = await fleet(root, 'checkout', '--muster');
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /post_muster failed: exited with code 3/);
+  assert.equal(await pathExists(skill('web')), true);
+});
+
+test('a vessel that fails to muster during checkout is reported as such and not counted', async () => {
+  const { root, runs } = await setupFleet({ hook: 'node hook.mjs', vessels: ['web'], checkedOut: [] });
+  // A file where muster needs the .claude directory makes it fail after the clone.
+  const origin = path.join(root, 'origins', 'web');
+  await writeFile(path.join(origin, '.claude'), 'not a directory\n');
+  const git = (...args) => execFileAsync('git', args, { cwd: origin });
+  await git('add', '.claude');
+  await git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'block .claude');
+
+  const result = await fleet(root, 'checkout', '--muster');
+  assert.match(result.stderr, /\[error\] web: failed to muster/);
+  assert.doesNotMatch(result.stderr, /failed to clone/);
+  assert.deepEqual(await runs(), []);
 });
 
 test('a hook that cannot be started or is killed is a failure', async () => {
@@ -199,9 +219,20 @@ test('a hook that cannot be started or is killed is a failure', async () => {
   assert.match(killedResult.stderr, /post_muster failed: terminated by signal SIGKILL/);
 });
 
+test('the hook does not run when the scope is invalid', async () => {
+  const { root, runs } = await setupFleet({ hook: 'node hook.mjs' });
+  const result = await fleet(root, 'muster', 'no-such-vessel');
+  assert.notEqual(result.code, 0);
+  assert.match(result.stderr, /no-such-vessel/);
+  assert.deepEqual(await runs(), []);
+});
+
 test('the hook does not run when distribution fails', async () => {
   const { root, runs } = await setupFleet({ hook: 'node hook.mjs' });
-  assert.notEqual((await fleet(root, 'muster', 'no-such-vessel')).code, 0);
+  await writeFile(path.join(root, 'web', '.claude'), 'not a directory\n');
+  const result = await fleet(root, 'muster');
+  assert.notEqual(result.code, 0);
+  assert.match(result.stderr, /ENOTDIR/);
   assert.deepEqual(await runs(), []);
 });
 
@@ -219,4 +250,16 @@ test("an included manifest's hook is skipped and reported, and never replaces th
     }
     assert.deepEqual((await runs()).map((r) => r.args), expected);
   }
+});
+
+test("an included manifest's hooks are not validated, since they never run", async () => {
+  const { root, runs } = await setupFleet({ hook: 'node hook.mjs root', head: 'includes:\n  - partner/.fleet.yml\n' });
+  const partner = path.join(root, 'partner', '.fleet.yml');
+  await mkdir(path.dirname(partner));
+  await writeFile(partner, 'crew:\n  hooks:\n    post_checkout: bin/x\n    post_muster: 42\nvessels: []\n');
+
+  const result = await fleet(root, 'muster');
+  assert.equal(result.code, 0, result.stderr);
+  assert.ok(result.stdout.includes(`skipped post_muster of included manifest ${partner}`), result.stdout);
+  assert.deepEqual((await runs()).map((r) => r.args), [['root']]);
 });

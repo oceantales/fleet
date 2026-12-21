@@ -157,15 +157,17 @@ export class FleetConfigLoader {
       this.rootCrew = manifestCrew;
     }
 
-    const hooks = this.normalizeHooks(parsed?.crew?.hooks, `Manifest ${resolved} crew.hooks`);
-    if (hooks.post_muster !== undefined) {
-      // Only the root manifest may execute code; an include can belong to someone else.
-      if (resolved === this.rootManifestPath) {
+    // Only the root manifest may execute code; an include can belong to someone else.
+    if (resolved === this.rootManifestPath) {
+      const hooks = this.normalizeHooks(parsed?.crew?.hooks, `Manifest ${resolved} crew.hooks`);
+      if (hooks.post_muster !== undefined) {
         this.postMuster.command = hooks.post_muster;
         this.postMuster.cwd = path.dirname(resolved);
-      } else {
-        this.postMuster.skipped.push(resolved);
       }
+    } else if (parsed?.crew?.hooks?.post_muster !== undefined) {
+      // Not validated: the hook never runs here, and an include may target a
+      // newer Fleet whose hooks this version would reject.
+      this.postMuster.skipped.push(resolved);
     }
 
     const manifestScripts = this.normalizeScripts(parsed?.scripts, `Manifest ${resolved} scripts`);

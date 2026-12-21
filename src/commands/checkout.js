@@ -51,13 +51,18 @@ export async function checkoutVessels(
         capture: false,
       });
       console.log(`[done] ${vessel.name}: cloned successfully`);
-
-      if (muster) {
-        await musterVessel(vessel, fleetCrew, { dryRun });
-        mustered += 1;
-      }
     } catch (error) {
       console.error(`[error] ${vessel.name}: failed to clone - ${error.message}`);
+      continue;
+    }
+
+    if (muster) {
+      try {
+        await musterVessel(vessel, fleetCrew, { dryRun });
+        mustered += 1;
+      } catch (error) {
+        console.error(`[error] ${vessel.name}: failed to muster - ${error.message}`);
+      }
     }
   }
 
