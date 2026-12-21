@@ -2,8 +2,9 @@ import { execFileSync } from 'node:child_process';
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { FleetConfigError } from '../lib/config.js';
-import { parseManifestFile, serializeManifest } from '../lib/manifest.js';
+import { formatScalar, parseManifestFile, serializeManifest } from '../lib/manifest.js';
 import { expandHomePath } from '../lib/paths.js';
 
 const DEFAULT_ASSISTANTS = ['claude', 'opencode', 'codex', 'gemini', 'hermes'];
@@ -146,23 +147,6 @@ async function pathExists(filePath) {
   } catch {
     return false;
   }
-}
-
-function formatScalar(value) {
-  if (value === null) {
-    return 'null';
-  }
-  if (typeof value === 'number' || typeof value === 'boolean') {
-    return String(value);
-  }
-  if (typeof value !== 'string') {
-    return JSON.stringify(value);
-  }
-
-  if (/^[A-Za-z0-9@._~\-/:+]+$/.test(value)) {
-    return value;
-  }
-  return JSON.stringify(value);
 }
 
 function isObject(value) {
@@ -439,12 +423,11 @@ function updateCrewInitManifest({ rawContent, vesselKey, newVessel, fleetCrew, v
   return ensureTrailingNewline(lines.join('\n'));
 }
 
-// The text edit assumes block-style lists. Accept it only when the result
-// still parses and lists the new vessel; otherwise rewrite the manifest.
-function crewInitEditApplied(content, manifestPath, vesselName) {
+// The text edit assumes block-style lists and maps. Accept it only when it
+// reads back as the intended manifest; otherwise rewrite the manifest.
+function crewInitEditApplied(content, manifestPath, expected) {
   try {
-    const { vessels } = parseManifestFile(content, manifestPath);
-    return vessels.some((entry) => entry?.name === vesselName);
+    return isDeepStrictEqual(parseManifestFile(content, manifestPath).document, expected);
   } catch {
     return false;
   }
@@ -613,7 +596,8 @@ export async function crewInit({ manifestPath, vessels, name, target }) {
     fleetCrew,
     vesselCrewUpdates,
   });
-  if (updatedManifest && crewInitEditApplied(updatedManifest, manifestPath, vesselName)) {
+  const expectedManifest = { ...manifest, crew: fleetCrew, [vesselKey]: manifestVessels };
+  if (updatedManifest && crewInitEditApplied(updatedManifest, manifestPath, expectedManifest)) {
     await writeFile(manifestPath, updatedManifest, 'utf8');
   } else {
     const fallback = serializeManifest({

@@ -5,27 +5,17 @@ import { spawn } from 'node:child_process';
 import { detectVesselFromCwd } from '../lib/vessel-context.js';
 import { streamBacklogCommand } from '../lib/backlog.js';
 import { runGit } from '../lib/git.js';
-import { parseManifestFile, serializeManifest } from '../lib/manifest.js';
+import { isDeepStrictEqual } from 'node:util';
+import {
+  formatScalar,
+  parseManifestFile,
+  resolveVesselKey,
+  serializeManifest,
+} from '../lib/manifest.js';
 
 function formatAvailableVessels(vessels) {
   const names = (vessels ?? []).map((v) => v.name).filter(Boolean);
   return names.length > 0 ? `Available vessels: ${names.join(', ')}` : 'No vessels configured.';
-}
-
-function formatScalar(value) {
-  if (value === null) {
-    return 'null';
-  }
-  if (typeof value === 'number' || typeof value === 'boolean') {
-    return String(value);
-  }
-  if (typeof value !== 'string') {
-    return JSON.stringify(value);
-  }
-  if (/^[A-Za-z0-9@._~\-/:+]+$/.test(value)) {
-    return value;
-  }
-  return JSON.stringify(value);
 }
 
 function isScpLikeUrl(value) {
@@ -112,12 +102,11 @@ function updateManifestRemote(rawContent, vesselName, remoteUrl) {
   return `${lines.join('\n')}`.replace(/\n*$/, '\n');
 }
 
-// The text edit only looks at `- name:` lines. Accept it only when the result
-// still parses and the vessel carries the new remote; otherwise rewrite.
-function remoteEditApplied(content, manifestPath, vesselName, remoteUrl) {
+// The text edit matches the first `- name:` line anywhere in the file. Accept
+// it only when it reads back as the intended manifest; otherwise rewrite.
+function remoteEditApplied(content, manifestPath, expected) {
   try {
-    const { vessels } = parseManifestFile(content, manifestPath);
-    return vessels.find((entry) => entry?.name === vesselName)?.remote === remoteUrl;
+    return isDeepStrictEqual(parseManifestFile(content, manifestPath).document, expected);
   } catch {
     return false;
   }
@@ -281,7 +270,11 @@ export async function flagVessel({
   };
 
   const updatedManifest = updateManifestRemote(manifestContent, vessel.name, cleanRemoteUrl);
-  if (updatedManifest && remoteEditApplied(updatedManifest, manifestPath, vessel.name, cleanRemoteUrl)) {
+  const expectedManifest = {
+    ...manifestData.document,
+    [resolveVesselKey(manifestData.document)]: manifestVessels,
+  };
+  if (updatedManifest && remoteEditApplied(updatedManifest, manifestPath, expectedManifest)) {
     await writeFile(manifestPath, updatedManifest, 'utf8');
   } else {
     const fallback = serializeManifest({

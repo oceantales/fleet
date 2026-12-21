@@ -211,8 +211,35 @@ test('vessel flag fallback rewrite keeps every other manifest key', async () => 
   ]);
 });
 
-async function runCrewInit(vesselLines) {
-  const fleet = await setupFleet(manifestText(vesselLines));
+test('vessel flag rewrites when the text edit would touch another list', async () => {
+  // An unknown list holds `- name: lanyard` before `vessels:`. The text edit
+  // would put the remote there; the vessel already has the same remote.
+  const content = manifestText([
+    'muster:',
+    '  - name: lanyard',
+    '    role: bosun',
+    'vessels:',
+    '  - name: lanyard',
+    '    remote: git@example.com:org/lanyard.git',
+    '    target: lanyard',
+  ]);
+  const { root, manifestPath, before } = await setupFleet(content);
+  const repoDir = path.join(root, 'lanyard');
+  await mkdir(repoDir, { recursive: true });
+  createRepo(repoDir);
+
+  await captureOutput(() => flagVessel({
+    vessels: [{ name: 'lanyard', target: repoDir }],
+    vesselArg: 'lanyard',
+    remoteUrl: 'git@example.com:org/lanyard.git',
+    manifestPath,
+  }));
+
+  await assertKeysKept(manifestPath, before, []);
+});
+
+async function runCrewInit(vesselLines, header = HEADER) {
+  const fleet = await setupFleet([...header, ...vesselLines, ''].join('\n'));
   await captureOutput(() => crewInit({
     manifestPath: fleet.manifestPath,
     vessels: [{ name: 'dogwatch', remote: 'local', target: path.join(fleet.root, 'dogwatch') }],
@@ -254,6 +281,23 @@ test('crew init fallback rewrite keeps every other manifest key', async () => {
   assertCrewWired(after, before);
 });
 
+test('crew init rewrites when the text edit would misplace crew keys', async () => {
+  // A flow-style crew map defeats the text edit, which would add the new crew
+  // keys at the top level.
+  const header = HEADER
+    .filter((line) => !['  assistants: [claude]', '  agents: shared/agents/'].includes(line))
+    .map((line) => (line === 'crew:' ? 'crew: {assistants: [claude], agents: shared/agents/}' : line));
+  const { manifestPath, before } = await runCrewInit([
+    'vessels:',
+    '  - name: dogwatch',
+    '    remote: local',
+    '    target: dogwatch',
+  ], header);
+
+  const after = await assertKeysKept(manifestPath, before, ['crew', 'vessels']);
+  assertCrewWired(after, before);
+});
+
 test('serializeManifest round-trips values the parser would read as other types', () => {
   const content = manifestText();
   const parsed = parseManifestFile(content, 'fleet.yml');
@@ -276,4 +320,27 @@ test('serializeManifest gives an empty manifest the starter shape', () => {
     serializeManifest({ document: {}, vessels: [{ name: 'dogwatch', remote: 'local' }] }),
     'includes: []\n\nvessels:\n  - name: dogwatch\n    remote: local\n\n',
   );
+});
+
+test('serializeManifest round-trips lists the block form cannot hold', () => {
+  const document = {
+    lookout: [
+      { ports: ['8080', '8443'], watch: 'dogwatch' },
+      { tags: [{ deep: [1, 2] }], name: 'lanyard' },
+    ],
+    mixed: ['8080:80', { bells: 8 }, ['a:b']],
+    nested: [['a:b', 'c'], []],
+    vessels: [{ tags: ['web', 'api'], name: 'dogwatch' }],
+  };
+  assert.deepEqual(parseSimpleYaml(serializeManifest({ document })), document);
+});
+
+test('serializeManifest prefers filled legacy boats over an empty vessels list', () => {
+  const parsed = parseManifestFile(
+    'vessels: []\nboats:\n  - name: dogwatch\n    remote: local\n',
+    'fleet.yml',
+  );
+  assert.deepEqual(parsed.vessels, [{ name: 'dogwatch', remote: 'local' }]);
+  const written = parseSimpleYaml(serializeManifest({ document: parsed.document, vessels: [] }));
+  assert.deepEqual(written, { vessels: [] });
 });

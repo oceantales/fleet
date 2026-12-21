@@ -114,20 +114,25 @@ export function formatScalar(value) {
 }
 
 // parseSimpleYaml reads any block list item containing a colon as a mapping,
-// so a list of scalars with such a string is written in flow style instead.
+// so a list holding such a string is written in flow style instead.
 function needsFlowList(value) {
   return Array.isArray(value)
-    && value.length > 0
-    && value.every((item) => !isContainer(item))
     && value.some((item) => typeof item === 'string' && item.includes(':'));
 }
 
-function formatInline(value) {
-  if (needsFlowList(value)) {
-    return `[${value.map((item) => formatScalar(item)).join(', ')}]`;
+function formatFlow(value) {
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => formatFlow(item)).join(', ')}]`;
   }
-  if (isContainer(value)) {
-    return Array.isArray(value) ? '[]' : '{}';
+  if (isMapping(value)) {
+    return `{${definedEntries(value).map(([key, entry]) => `${key}: ${formatFlow(entry)}`).join(', ')}}`;
+  }
+  return formatScalar(value);
+}
+
+function formatInline(value) {
+  if (needsFlowList(value) || isContainer(value)) {
+    return formatFlow(value);
   }
   return formatScalar(value);
 }
@@ -166,6 +171,14 @@ function serializeValue(value, indentLevel) {
           lines.push(`${indent}- {}`);
           continue;
         }
+        // parseSimpleYaml opens `- key:` as a mapping, so an item whose first
+        // value is a block list starts on its own line after a bare dash.
+        const [, firstValue] = entries[0];
+        if (Array.isArray(firstValue) && firstValue.length > 0 && !needsFlowList(firstValue)) {
+          lines.push(`${indent}-`);
+          lines.push(serializeValue(item, indentLevel + 1));
+          continue;
+        }
         entries.forEach(([key, entryValue], index) => {
           const prefix = index === 0 ? `${indent}- ` : `${indent}  `;
           pushEntry(lines, prefix, key, entryValue, indentLevel + 2);
@@ -196,12 +209,15 @@ function serializeValue(value, indentLevel) {
 
 /**
  * The key a manifest keeps its vessels under: "vessels", or the legacy
- * "boats" alias. Null when the manifest has neither.
+ * "boats" alias, chosen as the config loader does. Null when the manifest
+ * has neither.
  */
-function resolveVesselKey(document) {
-  if (Array.isArray(document.vessels)) return 'vessels';
+export function resolveVesselKey(document) {
+  const vessels = Array.isArray(document.vessels) ? document.vessels : [];
+  const boats = Array.isArray(document.boats) ? document.boats : [];
+  if (vessels.length === 0 && boats.length > 0) return 'boats';
+  if (Array.isArray(document.vessels) || Object.hasOwn(document, 'vessels')) return 'vessels';
   if (Array.isArray(document.boats)) return 'boats';
-  if (Object.hasOwn(document, 'vessels')) return 'vessels';
   return null;
 }
 
@@ -243,6 +259,7 @@ export function parseManifestFile(rawContent, manifestPath) {
  * Top-level keys keep their order. includes, crew and vessels take the given
  * values when passed and their document values otherwise; every other key is
  * written as it was read. Legacy "boats" is written as "vessels" in its place.
+ * A full rewrite does not keep comments or formatting.
  * A manifest without keys gets the starter shape (includes and vessels).
  *
  * @param {{document?: object, includes?: Array, crew?: unknown, vessels?: Array<object>}} manifest
@@ -257,7 +274,7 @@ export function serializeManifest({ document = {}, includes, crew, vessels } = {
   const nextVessels = vessels ?? (vesselKey && Array.isArray(source[vesselKey]) ? source[vesselKey] : []);
 
   for (const vessel of nextVessels) {
-    if (!isMapping(vessel) || vessel.name === undefined) {
+    if (!isMapping(vessel) || vessel.name === undefined || vessel.name === null) {
       throw new FleetConfigError('Cannot serialize vessel without a name.');
     }
   }
@@ -274,6 +291,10 @@ export function serializeManifest({ document = {}, includes, crew, vessels } = {
       if (nextCrew !== undefined) sections.push(['crew', nextCrew]);
     } else if (key === vesselKey) {
       sections.push(['vessels', nextVessels]);
+    } else if (key === 'vessels' && vesselKey === 'boats') {
+      // An empty or malformed "vessels" beside legacy "boats" is replaced by
+      // the boats list, which is written as "vessels".
+      continue;
     } else if (source[key] !== undefined) {
       sections.push([key, source[key]]);
     }
