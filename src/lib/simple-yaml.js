@@ -198,4 +198,4 @@ export function parseSimpleYaml(content) {
   return root;
 }
 
-export { SimpleYamlError };
+export { SimpleYamlError, parseScalar };

@@ -5,27 +5,17 @@ import { spawn } from 'node:child_process';
 import { detectVesselFromCwd } from '../lib/vessel-context.js';
 import { streamBacklogCommand } from '../lib/backlog.js';
 import { runGit } from '../lib/git.js';
-import { parseManifestFile, serializeManifest } from './add.js';
+import { isDeepStrictEqual } from 'node:util';
+import {
+  formatScalar,
+  parseManifestFile,
+  resolveVesselKey,
+  serializeManifest,
+} from '../lib/manifest.js';
 
 function formatAvailableVessels(vessels) {
   const names = (vessels ?? []).map((v) => v.name).filter(Boolean);
   return names.length > 0 ? `Available vessels: ${names.join(', ')}` : 'No vessels configured.';
-}
-
-function formatScalar(value) {
-  if (value === null) {
-    return 'null';
-  }
-  if (typeof value === 'number' || typeof value === 'boolean') {
-    return String(value);
-  }
-  if (typeof value !== 'string') {
-    return JSON.stringify(value);
-  }
-  if (/^[A-Za-z0-9@._~\-/:+]+$/.test(value)) {
-    return value;
-  }
-  return JSON.stringify(value);
 }
 
 function isScpLikeUrl(value) {
@@ -110,6 +100,16 @@ function updateManifestRemote(rawContent, vesselName, remoteUrl) {
 
   lines.splice(vesselLineIndex + 1, 0, remoteLine);
   return `${lines.join('\n')}`.replace(/\n*$/, '\n');
+}
+
+// The text edit matches the first `- name:` line anywhere in the file. Accept
+// it only when it reads back as the intended manifest; otherwise rewrite.
+function remoteEditApplied(content, manifestPath, expected) {
+  try {
+    return isDeepStrictEqual(parseManifestFile(content, manifestPath).document, expected);
+  } catch {
+    return false;
+  }
 }
 
 async function resolveVessel({ vessels, vesselName, cwd }) {
@@ -270,12 +270,15 @@ export async function flagVessel({
   };
 
   const updatedManifest = updateManifestRemote(manifestContent, vessel.name, cleanRemoteUrl);
-  if (updatedManifest) {
+  const expectedManifest = {
+    ...manifestData.document,
+    [resolveVesselKey(manifestData.document)]: manifestVessels,
+  };
+  if (updatedManifest && remoteEditApplied(updatedManifest, manifestPath, expectedManifest)) {
     await writeFile(manifestPath, updatedManifest, 'utf8');
   } else {
     const fallback = serializeManifest({
-      includes: manifestData.includes,
-      crew: manifestData.crew,
+      document: manifestData.document,
       vessels: manifestVessels,
     });
     await writeFile(manifestPath, fallback, 'utf8');

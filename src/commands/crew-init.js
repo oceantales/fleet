@@ -2,8 +2,9 @@ import { execFileSync } from 'node:child_process';
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { FleetConfigError } from '../lib/config.js';
-import { parseSimpleYaml, SimpleYamlError } from '../lib/simple-yaml.js';
+import { formatScalar, parseManifestFile, serializeManifest } from '../lib/manifest.js';
 import { expandHomePath } from '../lib/paths.js';
 
 const DEFAULT_ASSISTANTS = ['claude', 'opencode', 'codex', 'gemini', 'hermes'];
@@ -148,23 +149,6 @@ async function pathExists(filePath) {
   }
 }
 
-function formatScalar(value) {
-  if (value === null) {
-    return 'null';
-  }
-  if (typeof value === 'number' || typeof value === 'boolean') {
-    return String(value);
-  }
-  if (typeof value !== 'string') {
-    return JSON.stringify(value);
-  }
-
-  if (/^[A-Za-z0-9@._~\-/:+]+$/.test(value)) {
-    return value;
-  }
-  return JSON.stringify(value);
-}
-
 function isObject(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -198,87 +182,6 @@ function appendObject(lines, object, indent = '') {
     }
 
     lines.push(`${indent}${key}: ${formatScalar(value)}`);
-  }
-}
-
-function serializeManifest({ includes, vessels, crew }) {
-  const lines = [];
-
-  if (includes.length === 0) {
-    lines.push('includes: []');
-  } else {
-    lines.push('includes:');
-    for (const include of includes) {
-      if (isObject(include)) {
-        lines.push(`  - path: ${formatScalar(include.path)}`);
-        if (include.name !== undefined) {
-          lines.push(`    name: ${formatScalar(include.name)}`);
-        }
-      } else {
-        lines.push(`  - ${formatScalar(include)}`);
-      }
-    }
-  }
-
-  lines.push('');
-  if (vessels.length === 0) {
-    lines.push('vessels: []');
-  } else {
-    lines.push('vessels:');
-    for (const vessel of vessels) {
-      lines.push(`  - name: ${formatScalar(vessel.name)}`);
-      if (vessel.remote !== undefined) {
-        lines.push(`    remote: ${formatScalar(vessel.remote)}`);
-      }
-      if (vessel.target !== undefined) {
-        lines.push(`    target: ${formatScalar(vessel.target)}`);
-      }
-      if (vessel.description !== undefined) {
-        lines.push(`    description: ${formatScalar(vessel.description)}`);
-      }
-      if (vessel.branch !== undefined) {
-        lines.push(`    branch: ${formatScalar(vessel.branch)}`);
-      }
-
-      for (const [key, value] of Object.entries(vessel)) {
-        if (['name', 'remote', 'target', 'description', 'branch', 'crew'].includes(key)) {
-          continue;
-        }
-        if (value === undefined || isObject(value) || Array.isArray(value)) {
-          continue;
-        }
-        lines.push(`    ${key}: ${formatScalar(value)}`);
-      }
-
-      if (isObject(vessel.crew) && Object.keys(vessel.crew).length > 0) {
-        lines.push('    crew:');
-        appendObject(lines, vessel.crew, '      ');
-      }
-    }
-  }
-
-  if (isObject(crew) && Object.keys(crew).length > 0) {
-    lines.push('');
-    lines.push('crew:');
-    appendObject(lines, crew, '  ');
-  }
-
-  lines.push('');
-  return `${lines.join('\n')}\n`;
-}
-
-function parseManifest(raw, manifestPath) {
-  if (!raw.trim()) {
-    return {};
-  }
-
-  try {
-    return parseSimpleYaml(raw);
-  } catch (error) {
-    if (error instanceof SimpleYamlError) {
-      throw new FleetConfigError(`Failed to parse ${manifestPath}: ${error.message}`);
-    }
-    throw error;
   }
 }
 
@@ -520,6 +423,16 @@ function updateCrewInitManifest({ rawContent, vesselKey, newVessel, fleetCrew, v
   return ensureTrailingNewline(lines.join('\n'));
 }
 
+// The text edit assumes block-style lists and maps. Accept it only when it
+// reads back as the intended manifest; otherwise rewrite the manifest.
+function crewInitEditApplied(content, manifestPath, expected) {
+  try {
+    return isDeepStrictEqual(parseManifestFile(content, manifestPath).document, expected);
+  } catch {
+    return false;
+  }
+}
+
 function joinCrewPath(basePath, ...parts) {
   const joined = path.posix.join(basePath, ...parts);
   return toPosixPath(joined);
@@ -537,8 +450,7 @@ export async function crewInit({ manifestPath, vessels, name, target }) {
   }
 
   const manifestRaw = await readFile(manifestPath, 'utf8');
-  const manifest = parseManifest(manifestRaw, manifestPath);
-  const includes = Array.isArray(manifest.includes) ? manifest.includes : [];
+  const manifest = parseManifestFile(manifestRaw, manifestPath).document;
   const vesselKey = Array.isArray(manifest.vessels)
     ? 'vessels'
     : Array.isArray(manifest.boats)
@@ -684,11 +596,12 @@ export async function crewInit({ manifestPath, vessels, name, target }) {
     fleetCrew,
     vesselCrewUpdates,
   });
-  if (updatedManifest) {
+  const expectedManifest = { ...manifest, crew: fleetCrew, [vesselKey]: manifestVessels };
+  if (updatedManifest && crewInitEditApplied(updatedManifest, manifestPath, expectedManifest)) {
     await writeFile(manifestPath, updatedManifest, 'utf8');
   } else {
     const fallback = serializeManifest({
-      includes,
+      document: manifest,
       vessels: manifestVessels,
       crew: fleetCrew,
     });

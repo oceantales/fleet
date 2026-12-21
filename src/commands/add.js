@@ -1,7 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { FleetConfigError } from '../lib/config.js';
-import { parseSimpleYaml, SimpleYamlError } from '../lib/simple-yaml.js';
+import { parseManifestFile, serializeManifest } from '../lib/manifest.js';
 
 export function deriveNameFromRemote(remote) {
   if (!remote || typeof remote !== 'string') {
@@ -30,179 +30,6 @@ export function deriveNameFromRemote(remote) {
 
   const last = segments[segments.length - 1];
   return last.replace(/\.git$/i, '');
-}
-
-function formatScalar(value) {
-  if (value === null) {
-    return 'null';
-  }
-  if (typeof value === 'number' || typeof value === 'boolean') {
-    return String(value);
-  }
-  if (typeof value !== 'string') {
-    return JSON.stringify(value);
-  }
-
-  if (/^[A-Za-z0-9@._~\-/:+]+$/.test(value)) {
-    return value;
-  }
-  return JSON.stringify(value);
-}
-
-function serializeValue(value, indentLevel) {
-  const indent = '  '.repeat(indentLevel);
-  if (Array.isArray(value)) {
-    if (value.length === 0) {
-      return `${indent}[]`;
-    }
-
-    const lines = [];
-    for (const item of value) {
-      if (item !== null && typeof item === 'object') {
-        if (Array.isArray(item)) {
-          if (item.length === 0) {
-            lines.push(`${indent}- []`);
-          } else {
-            lines.push(`${indent}-`);
-            lines.push(serializeValue(item, indentLevel + 1));
-          }
-          continue;
-        }
-
-        const entries = Object.entries(item);
-        if (entries.length === 0) {
-          lines.push(`${indent}- {}`);
-          continue;
-        }
-
-        const [firstKey, firstValue] = entries[0];
-        if (firstValue !== null && typeof firstValue === 'object') {
-          lines.push(`${indent}- ${firstKey}:`);
-          lines.push(serializeValue(firstValue, indentLevel + 2));
-        } else {
-          lines.push(`${indent}- ${firstKey}: ${formatScalar(firstValue)}`);
-        }
-
-        for (const [key, entryValue] of entries.slice(1)) {
-          if (entryValue !== null && typeof entryValue === 'object') {
-            lines.push(`${indent}  ${key}:`);
-            lines.push(serializeValue(entryValue, indentLevel + 2));
-          } else {
-            lines.push(`${indent}  ${key}: ${formatScalar(entryValue)}`);
-          }
-        }
-        continue;
-      }
-
-      lines.push(`${indent}- ${formatScalar(item)}`);
-    }
-    return lines.join('\n');
-  }
-
-  if (value !== null && typeof value === 'object') {
-    const entries = Object.entries(value);
-    if (entries.length === 0) {
-      return `${indent}{}`;
-    }
-
-    const lines = [];
-    for (const [key, entryValue] of entries) {
-      if (entryValue !== null && typeof entryValue === 'object') {
-        lines.push(`${indent}${key}:`);
-        lines.push(serializeValue(entryValue, indentLevel + 1));
-      } else {
-        lines.push(`${indent}${key}: ${formatScalar(entryValue)}`);
-      }
-    }
-    return lines.join('\n');
-  }
-
-  return `${indent}${formatScalar(value)}`;
-}
-
-export function serializeManifest({ includes = [], crew = undefined, vessels = [] }) {
-  const lines = [];
-  if (includes.length > 0) {
-    lines.push('includes:');
-    for (const entry of includes) {
-      if (typeof entry === 'object' && entry !== null) {
-        const { path: includePath, name } = entry;
-        lines.push('  - path: ' + formatScalar(includePath));
-        if (name) {
-          lines.push('    name: ' + formatScalar(name));
-        }
-      } else {
-        lines.push(`  - ${formatScalar(entry)}`);
-      }
-    }
-  } else {
-    lines.push('includes: []');
-  }
-
-  if (crew !== undefined) {
-    lines.push('');
-    lines.push('crew:');
-    lines.push(serializeValue(crew, 1));
-  }
-
-  if (vessels.length === 0) {
-    if (lines.length > 0) {
-      lines.push('');
-    }
-    lines.push('vessels: []');
-  } else {
-    if (lines.length > 0) {
-      lines.push('');
-    }
-    lines.push('vessels:');
-    for (const vessel of vessels) {
-      const keys = Object.keys(vessel);
-      if (!keys.includes('name')) {
-        throw new FleetConfigError('Cannot serialize vessel without a name.');
-      }
-
-      keys.forEach((key, index) => {
-        const value = vessel[key];
-        if (value === undefined) {
-          return;
-        }
-        const prefix = index === 0 ? '  - ' : '    ';
-        if (value !== null && typeof value === 'object') {
-          lines.push(`${prefix}${key}:`);
-          lines.push(serializeValue(value, 3));
-          return;
-        }
-        lines.push(`${prefix}${key}: ${formatScalar(value)}`);
-      });
-    }
-  }
-
-  lines.push('');
-  return `${lines.join('\n')}\n`;
-}
-
-export function parseManifestFile(rawContent, manifestPath) {
-  if (!rawContent.trim()) {
-    return { includes: [], crew: undefined, vessels: [] };
-  }
-
-  try {
-    const parsed = parseSimpleYaml(rawContent);
-    return {
-      includes: Array.isArray(parsed.includes) ? parsed.includes : [],
-      crew: parsed.crew,
-      vessels: Array.isArray(parsed.vessels)
-        ? parsed.vessels
-        : Array.isArray(parsed.boats)
-          ? parsed.boats
-          : [],
-    };
-  } catch (error) {
-    if (error instanceof SimpleYamlError) {
-      throw new FleetConfigError(`Failed to parse ${manifestPath}: ${error.message}`);
-    }
-    throw error;
-  }
 }
 
 function normalizeIncludePath(includePath, manifestDir) {
@@ -285,8 +112,7 @@ export async function appendVesselToManifest({
   });
 
   const serialized = serializeManifest({
-    includes: manifestData.includes,
-    crew: manifestData.crew,
+    document: manifestData.document,
     vessels: updatedVessels,
   });
 
@@ -343,15 +169,9 @@ export async function appendIncludeToManifest({ manifestPath, includePath, inclu
     updatedIncludes.push(includeName ? { path: normalizedPath, name: includeName } : normalizedPath);
   }
 
-  const existingVessels = Array.isArray(manifestData.vessels)
-    ? manifestData.vessels
-    : Array.isArray(manifestData.boats)
-      ? manifestData.boats
-      : [];
-
   const serialized = serializeManifest({
+    document: manifestData.document,
     includes: updatedIncludes,
-    vessels: existingVessels,
   });
 
   await writeFile(manifestPath, serialized, 'utf8');

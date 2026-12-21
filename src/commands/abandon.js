@@ -2,30 +2,7 @@ import { readFile, writeFile, rm, access } from 'node:fs/promises';
 import path from 'node:path';
 import readline from 'node:readline';
 import { FleetConfigError } from '../lib/config.js';
-import { parseSimpleYaml, SimpleYamlError } from '../lib/simple-yaml.js';
-import { serializeManifest } from './add.js';
-import { loadManifest } from '../lib/manifest.js';
-
-function parseManifest(raw, manifestPath) {
-  if (!raw.trim()) {
-    return { includes: [], vessels: [] };
-  }
-  try {
-    const parsed = parseSimpleYaml(raw);
-    const includes = Array.isArray(parsed.includes) ? parsed.includes : [];
-    const vessels = Array.isArray(parsed.vessels)
-      ? parsed.vessels
-      : Array.isArray(parsed.boats)
-        ? parsed.boats
-        : [];
-    return { includes, vessels };
-  } catch (error) {
-    if (error instanceof SimpleYamlError) {
-      throw new FleetConfigError(`Failed to parse ${manifestPath}: ${error.message}`);
-    }
-    throw error;
-  }
-}
+import { loadManifest, parseManifestFile, serializeManifest } from '../lib/manifest.js';
 
 async function confirm(question) {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
@@ -49,7 +26,7 @@ export async function abandonVessel({ manifestPath, vesselName, scuttle = false,
   }
 
   const raw = await loadManifest(manifestPath);
-  const parsed = parseManifest(raw, manifestPath);
+  const parsed = parseManifestFile(raw, manifestPath);
   const idx = parsed.vessels.findIndex((v) => v.name === vesselName);
   if (idx === -1) {
     const names = parsed.vessels.map((v) => v.name).join(', ');
@@ -58,7 +35,7 @@ export async function abandonVessel({ manifestPath, vesselName, scuttle = false,
 
   const [removed] = parsed.vessels.splice(idx, 1);
 
-  const serialized = serializeManifest({ includes: parsed.includes, vessels: parsed.vessels });
+  const serialized = serializeManifest({ document: parsed.document, vessels: parsed.vessels });
   await writeFile(manifestPath, serialized, 'utf8');
 
   if (!scuttle) {

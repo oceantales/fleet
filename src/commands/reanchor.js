@@ -1,8 +1,13 @@
 import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { FleetConfigError } from '../lib/config.js';
-import { parseManifestFile, serializeManifest } from './add.js';
-import { loadManifest, pathExists, isPathInside } from '../lib/manifest.js';
+import {
+  loadManifest,
+  pathExists,
+  isPathInside,
+  parseManifestFile,
+  serializeManifest,
+} from '../lib/manifest.js';
 
 /**
  * Reanchors a vessel to a new target location within a fleet manifest.
@@ -96,7 +101,7 @@ export async function reanchorVessel({
     target: effectiveTarget,
   };
 
-  const serialized = serializeManifest({ includes: parsed.includes, crew: parsed.crew, vessels: parsed.vessels });
+  const serialized = serializeManifest({ document: parsed.document, vessels: parsed.vessels });
   await writeFile(manifestPath, serialized, 'utf8');
 
   if (isRenaming) {
