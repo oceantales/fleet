@@ -123,4 +123,4 @@ Manifests can include other manifests for layering (e.g. personal + work fleets)
 
 - Read `references/commands.md` for full CLI reference with all flags, options, and examples.
 - Read `references/manifest.md` for `.fleet.yml` schema, includes, environment variables, and configuration patterns.
-- Read `references/crew.md` for crew provisioning: muster workflow, agent routing, cross-vessel permissions, config composition, and coupled groups.
+- Read `references/crew.md` for crew provisioning: muster workflow, agent routing, cross-vessel permissions, config composition, coupled groups, and the post-muster hook.

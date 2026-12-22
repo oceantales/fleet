@@ -56,6 +56,8 @@ crew:
   blocks:
     - id: SECURITY
       source: config/security.md
+  hooks:
+    post_muster: crew/bin/provide-generated-assets
 ```
 
 ### 3. Run Muster
@@ -82,8 +84,9 @@ Fleet-level `crew:` applies to every vessel in the same manifest. Vessel-level `
 | `agents_md` | Vessel value overrides fleet value |
 | `claude_md` | Vessel value overrides fleet value |
 | `writable_paths` | Vessel paths listed first, then fleet paths (deduplicated) |
+| `hooks` | Manifest level only; rejected in a vessel's `crew:` |
 
-Included sub-fleet manifests can define their own `crew:` which applies to vessels in that sub-fleet instead of the root crew.
+Included sub-fleet manifests can define their own `crew:` which applies to vessels in that sub-fleet instead of the root crew. Their `hooks` never run (see Post-Muster Hook).
 
 ## Agent Routing
 
@@ -110,6 +113,24 @@ When `fleet crew muster` runs, it:
 6. **Blocks**: Injects content into AGENTS.md using `<!-- ID:START -->` / `<!-- ID:END -->` markers
 7. **Permissions**: Compiles cross-vessel permissions into assistant config files
 8. **Git excludes**: Manages `.git/info/exclude` entries for all symlinked files
+
+## Post-Muster Hook
+
+`crew.hooks.post_muster` runs one command after all files are distributed, for assets that have to be generated on the machine:
+
+```yaml
+crew:
+  hooks:
+    post_muster: crew/bin/provide-generated-assets             # runs in a shell
+    # post_muster: [crew/bin/provide-generated-assets, --quiet] # one command with arguments, no shell
+```
+
+- Runs once per `fleet crew muster`, `fleet checkout --muster` or `fleet acquire --checkout --muster`, also when the run is scoped. `fleet crew muster` runs it every time; a checkout that musters nothing does not run it.
+- Runs in the manifest's directory. `--dry-run` shows it without running it.
+- Only the root manifest's hook runs. Hooks of included manifests are reported and skipped, because an include may belong to someone else. The root is the manifest found from the working directory, so running Fleet inside an included fleet runs that fleet's hook.
+- If the hook fails, the distributed files stay in place and Fleet exits non-zero.
+
+Never add or change a hook without the user's approval: it executes code on every muster.
 
 ## Cross-Vessel Permissions
 
@@ -263,7 +284,7 @@ When a vessel is removed from the manifest, its permission entries remain in car
 
 ## Idempotency
 
-`fleet crew muster` is idempotent: running it multiple times on the same manifest produces identical results.
+`fleet crew muster` is idempotent: running it multiple times on the same manifest produces identical results. A `post_muster` hook runs every time, so it has to be safe to repeat.
 
 ## Block Injection
 
@@ -302,4 +323,5 @@ Logbook directories are tracked per vessel. Use `fleet logbooks` to list them an
 - **Missing crew source paths**: Emit warnings but do not block config load. Muster skips missing sources.
 - **Vessel outside fleet root**: Warning emitted, vessel excluded from permission injection.
 - **Unknown agent suffix**: Skipped with a warning during muster.
+- **`[hook-error] post_muster failed`**: The hook could not start, exited non-zero, or was killed. The distribution itself succeeded.
 - **Cargo identifier validation**: Must match `^[A-Za-z0-9._-]+$`, no path separators or `..`.

@@ -154,6 +154,21 @@ vessels:
 
 Script values may be a string (executed in a shell) or an array of strings (executed directly). Vessel-level values override fleet-level defaults.
 
+### Post-Muster Hook
+
+`crew.hooks.post_muster` names one command that runs once after `fleet crew muster`, `fleet checkout --muster` or `fleet acquire --checkout --muster` has distributed all files, also when only some vessels are mustered. `fleet crew muster` runs it on every run, even when every vessel in scope is skipped; `checkout --muster` and `acquire --checkout --muster` run it only if they mustered at least one vessel. It takes the same values as `scripts` and runs in the manifest's directory. Make it safe to repeat.
+
+```yaml
+crew:
+  hooks:
+    post_muster: crew/bin/provide-generated-assets
+    # or with arguments: [crew/bin/provide-generated-assets, --quiet]
+```
+
+If the hook fails, the distributed files stay in place and Fleet exits non-zero. `--dry-run` shows the hook without running it.
+
+Only the root manifest's hook runs. Hooks of included manifests are reported and skipped without being validated, because an include may belong to someone else. The root is the manifest Fleet finds from the working directory: running Fleet inside an included fleet makes that manifest the root. Older Fleet versions ignore `crew.hooks` silently.
+
 ### Vessel Flagship Hierarchy
 
 Vessels can declare a `flagship` to establish ownership chains within a single
@@ -239,6 +254,8 @@ crew:
   blocks:
     - id: SECURITY
       source: config/security.md
+  hooks:
+    post_muster: crew/bin/provide-generated-assets
   stowage: gitignore
   excludes:
     - tmp/*.log

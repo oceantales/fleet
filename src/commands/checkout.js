@@ -19,6 +19,11 @@ async function ensureParentDirectory(dirPath) {
   await mkdir(parent, { recursive: true });
 }
 
+/**
+ * Clone missing vessels, optionally mustering each one.
+ *
+ * @returns {Promise<number>} How many vessels were mustered.
+ */
 export async function checkoutVessels(
   vessels,
   { muster = false, fleetCrew = null, dryRun = false } = {},
@@ -28,6 +33,7 @@ export async function checkoutVessels(
     ? [crewVessel, ...vessels.filter((v) => v.name !== crewVessel.name)]
     : vessels;
 
+  let mustered = 0;
   for (const vessel of orderedVessels) {
     const destination = vessel.target;
     const alreadyExists = await exists(destination);
@@ -45,12 +51,20 @@ export async function checkoutVessels(
         capture: false,
       });
       console.log(`[done] ${vessel.name}: cloned successfully`);
-
-      if (muster) {
-        await musterVessel(vessel, fleetCrew, { dryRun });
-      }
     } catch (error) {
       console.error(`[error] ${vessel.name}: failed to clone - ${error.message}`);
+      continue;
+    }
+
+    if (muster) {
+      try {
+        await musterVessel(vessel, fleetCrew, { dryRun });
+        mustered += 1;
+      } catch (error) {
+        console.error(`[error] ${vessel.name}: failed to muster - ${error.message}`);
+      }
     }
   }
+
+  return mustered;
 }

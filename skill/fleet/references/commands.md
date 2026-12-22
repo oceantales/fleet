@@ -245,7 +245,9 @@ Muster performs:
 
 When `--fit-out` is provided, muster also creates missing per-vessel crew stubs. Today this creates `apps/<vessel>/AGENTS.md` with a vessel-specific placeholder comment. Without the flag, missing `agents_md` sources still warn and are skipped.
 
-Muster is idempotent: running it multiple times produces the same result.
+After distributing, muster runs the root manifest's `crew.hooks.post_muster` command, if any (see `crew.md`).
+
+Muster is idempotent: running it multiple times produces the same result. The hook runs each time.
 
 See `references/crew.md` for the full crew provisioning model.
 

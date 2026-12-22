@@ -55,6 +55,7 @@ export class FleetConfigLoader {
     this.rootCrew = null;
     this.rootScripts = null;
     this.rootEnsign = null;
+    this.postMuster = { command: null, cwd: null, skipped: [] };
   }
 
   async load() {
@@ -71,6 +72,7 @@ export class FleetConfigLoader {
       crew: this.rootCrew,
       scripts: this.rootScripts,
       ensign: this.rootEnsign,
+      postMuster: this.postMuster,
       hierarchy: {
         chainOf: (vessel) => getFlagshipChain(vessel, this.vesselMap),
         squadronOf: (vessel) => getSquadron(vessel, this.vesselMap),
@@ -155,6 +157,19 @@ export class FleetConfigLoader {
       this.rootCrew = manifestCrew;
     }
 
+    // Only the root manifest may execute code; an include can belong to someone else.
+    if (resolved === this.rootManifestPath) {
+      const hooks = this.normalizeHooks(parsed?.crew?.hooks, `Manifest ${resolved} crew.hooks`);
+      if (hooks.post_muster !== undefined) {
+        this.postMuster.command = hooks.post_muster;
+        this.postMuster.cwd = path.dirname(resolved);
+      }
+    } else if (parsed?.crew?.hooks?.post_muster !== undefined) {
+      // Not validated: the hook never runs here, and an include may target a
+      // newer Fleet whose hooks this version would reject.
+      this.postMuster.skipped.push(resolved);
+    }
+
     const manifestScripts = this.normalizeScripts(parsed?.scripts, `Manifest ${resolved} scripts`);
     this.manifestScriptsMap.set(resolved, manifestScripts);
     if (resolved === this.rootManifestPath) {
@@ -235,6 +250,12 @@ export class FleetConfigLoader {
         );
       }
       this.assertSafeIdentifier(flagship.trim(), `Vessel "${name}" flagship`);
+    }
+
+    if (vessel?.crew?.hooks !== undefined) {
+      throw new FleetConfigError(
+        `Vessel "${name}" in ${sourcePath} declares crew.hooks. Hooks are only allowed in the manifest's crew.`,
+      );
     }
 
     const vesselCrew = await this.parseVesselCrew(vessel?.crew, sourcePath, name, fleetCrew);
@@ -692,6 +713,41 @@ export class FleetConfigLoader {
     }
 
     return scripts;
+  }
+
+  /**
+   * Normalize `crew.hooks`. Values follow `scripts`: a string runs in a shell,
+   * an array is one command with its arguments.
+   *
+   * @param {unknown} value
+   * @param {string} contextLabel
+   * @returns {{post_muster?: string|string[]}}
+   */
+  normalizeHooks(value, contextLabel) {
+    if (value === undefined) {
+      return {};
+    }
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      throw new FleetConfigError(`${contextLabel} must be an object.`);
+    }
+
+    const isCommand = (entry) => typeof entry === 'string' && entry.trim().length > 0;
+    const hooks = {};
+    for (const [key, entry] of Object.entries(value)) {
+      if (key !== 'post_muster') {
+        throw new FleetConfigError(
+          `${contextLabel} contains unknown key "${key}". Allowed: post_muster.`,
+        );
+      }
+      const valid = Array.isArray(entry) ? entry.length > 0 && entry.every(isCommand) : isCommand(entry);
+      if (!valid) {
+        throw new FleetConfigError(
+          `${contextLabel}.${key} must be a non-empty string or a non-empty array of non-empty strings.`,
+        );
+      }
+      hooks[key] = Array.isArray(entry) ? [...entry] : entry.trim();
+    }
+    return hooks;
   }
 
   normalizeCrewRaw(crewConfig, { contextLabel, defaultAssistants, allowVesselPlaceholder = false }) {
