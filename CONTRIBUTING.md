@@ -7,6 +7,7 @@ Thanks for your interest in improving the Fleet CLI! Contributions of all sizes 
 1. Fork the repository and clone your fork locally.
 2. Install dependencies with `npm install` (Node.js 18+ and Git are required).
 3. Run `npm test` to ensure everything passes before you start.
+4. If you work with a coding agent, copy `AGENTS.md.sample` to `AGENTS.md` or use your own. Git ignores `AGENTS.md` and `CLAUDE.md`, so your setup stays local.
 
 ## Making Changes
 

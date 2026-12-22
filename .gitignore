@@ -5,6 +5,10 @@ npm-debug.log*
 tmp/
 .env
 
+# Agent instructions are personal; AGENTS.md.sample holds the project's suggestion
+/AGENTS.md
+/CLAUDE.md
+
 # FLEET:STOWAGE:START — managed by fleet crew muster; do not edit
 /opencode.json
 /.claude/settings.local.json
