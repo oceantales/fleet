@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Removed
+- Removed the `postUpdate` code from `fleet update`. It never ran: the manifest parser has always dropped the field, so no manifest is affected.
+
 ## [3.1.0] - 2026-09-24
 
 ### Added
