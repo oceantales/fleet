@@ -4,6 +4,7 @@ import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
 import { mkdir, readFile, lstat, readlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { crewInit } from '../src/commands/crew-init.js';
 import { loadFleetConfig } from '../src/lib/config.js';
 import { musterVessels } from '../src/commands/muster.js';
@@ -11,6 +12,7 @@ import { runGit } from '../src/lib/git.js';
 import { cleanupTempPaths, createTempDir, pathExists } from './helpers/test-helpers.js';
 
 const execFileAsync = promisify(execFile);
+const CLI = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 
 afterEach(cleanupTempPaths);
 
@@ -293,9 +295,7 @@ test('crew init updates manifest with vessel entry and crew wiring', async () =>
 });
 
 test('fleet crew help lists subcommands', async () => {
-  const { stdout } = await execFileAsync(process.execPath, ['src/cli.js', 'crew'], {
-    cwd: '/home/t/fleet',
-  });
+  const { stdout } = await execFileAsync(process.execPath, [CLI, 'crew']);
 
   assert.match(stdout, /Manage coding assistant crew operations/);
   assert.match(stdout, /init/);
@@ -333,10 +333,10 @@ test('fleet crew muster and fleet muster alias both route to muster', async () =
     ].join('\n'),
   );
 
-  const first = await execFileAsync(process.execPath, ['/home/t/fleet/src/cli.js', 'crew', 'muster', '--dry-run', '--no-color'], {
+  const first = await execFileAsync(process.execPath, [CLI, 'crew', 'muster', '--dry-run', '--no-color'], {
     cwd: rootDir,
   });
-  const second = await execFileAsync(process.execPath, ['/home/t/fleet/src/cli.js', 'muster', '--dry-run', '--no-color'], {
+  const second = await execFileAsync(process.execPath, [CLI, 'muster', '--dry-run', '--no-color'], {
     cwd: rootDir,
   });
 
